@@ -10,6 +10,9 @@ import {
   listAgentClients,
   setupAgentClients,
   getProjects,
+  integrityReport,
+  exportMemoryPack,
+  importMemoryPack,
 } from '../../api/client'
 import type {
   AgentFileResult,
@@ -17,11 +20,13 @@ import type {
   AgentSetupReport,
   BackupCopyTargetCode,
   BackupCopyTargetReport,
+  IntegrityReport,
   Project,
 } from '../../api/types'
 import { useApiData } from '../../hooks/useApiData'
 import { useScanPolling } from '../../hooks/useScanPolling'
 import CodeText from '../../components/CodeText'
+import { openFirstRunGuide } from '../../components/FirstRunGuide'
 import s from './ActionsTab.module.css'
 
 interface Props {
@@ -85,7 +90,13 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
     progress: scanProgress, total: scanTotal, start: startScanPolling,
   } = useScanPolling(() => {})
   const [importing, setImporting] = useState(false)
+  const [exportingPack, setExportingPack] = useState(false)
+  const [importingPack, setImportingPack] = useState(false)
+  const [packFile, setPackFile] = useState<File | null>(null)
+  const [packTarget, setPackTarget] = useState('')
   const [backingUp, setBackingUp] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [health, setHealth] = useState<IntegrityReport | null>(null)
   // Remote backup (ADR-0025 L2): an S3-compatible push of the daily snapshot.
   // Defaults all empty = zero egress; nothing here dials anything, the form
   // only persists config keys for the backend's upload flow to consult.
@@ -180,6 +191,17 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       startScanPolling(t('common.scanning', { defaultValue: 'Scanning…' }))
     } catch (e: unknown) {
       showMessage(t('settings.rescanFailedMsg', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    }
+  }
+
+  const handleHealthCheck = async () => {
+    setChecking(true)
+    try {
+      setHealth(await integrityReport())
+    } catch (e: unknown) {
+      showMessage(t('settings.healthFailed', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    } finally {
+      setChecking(false)
     }
   }
 
@@ -291,6 +313,40 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
     }
   }
 
+  // A pack is a normal file download. The backend only assembles the string;
+  // keeping the save on this side means no native dialog binding and the same
+  // code path works in the browser runtime.
+  const handlePackExport = async () => {
+    setExportingPack(true)
+    try {
+      const raw = await exportMemoryPack()
+      const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }))
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `cinder-memory-pack-${new Date().toISOString().slice(0, 10)}.json`
+      link.click()
+      URL.revokeObjectURL(url)
+      showMessage(t('settings.memoryPackExported'))
+    } catch (e: unknown) {
+      showMessage(t('settings.memoryPackFailed', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    } finally {
+      setExportingPack(false)
+    }
+  }
+
+  const handlePackImport = async () => {
+    if (!packFile || !packTarget) return
+    setImportingPack(true)
+    try {
+      const r = await importMemoryPack(Number(packTarget), await packFile.text())
+      showMessage(t('settings.memoryPackImported', { created: r.synced, skipped: r.skipped }))
+    } catch (e: unknown) {
+      showMessage(t('settings.memoryPackFailed', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    } finally {
+      setImportingPack(false)
+    }
+  }
+
   // Registering the MCP server is the whole point of the button: after it,
   // the agent sees the memory. The scan is optional — a project the user
   // never scanned has nothing in the knowledge base yet, and the agent
@@ -336,6 +392,42 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
               the completion notice has to outlive it. */}
           <span className="visually-hidden" role="status" aria-live="polite">{scanDoneMsg}</span>
           {scanDoneMsg && <span className="message-banner" role="status">{scanDoneMsg}</span>}
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-group-title">{t('settings.healthTitle')}</h2>
+        <p className="section-desc">{t('settings.healthDesc')}</p>
+        <div className={s.actionRow}>
+          <button className="btn btn-secondary" onClick={() => void handleHealthCheck()} disabled={checking}>
+            {checking ? t('settings.healthRunning') : t('settings.healthRun')}
+          </button>
+          {health && (
+            <span className={s.healthScore} role="status">
+              {t('settings.healthScore', { score: Math.round(health.score), verdict: health.verdict })}
+            </span>
+          )}
+        </div>
+        {health && health.checks.length > 0 && (
+          <ul className={s.healthList}>
+            {health.checks.map(c => (
+              <li key={c.name} className={s.healthRow}>
+                <span className={`${s.healthBadge} ${s[c.status] ?? ''}`}>{c.status}</span>
+                <strong>{c.title}</strong>
+                <span>{c.detail}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-group-title">{t('settings.guideTitle')}</h2>
+        <p className="section-desc">{t('settings.guideDesc')}</p>
+        <div className={s.actionRow}>
+          <button className="btn btn-secondary" onClick={openFirstRunGuide}>
+            {t('settings.guideReplay')}
+          </button>
         </div>
       </section>
 
@@ -459,6 +551,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
             <span>{t('settings.agentClientsProject')}</span>
             <select
               className="form-input"
+              aria-label={t('settings.agentClientsProject')}
               value={targetProject}
               onChange={(e) => {
                 setTargetProject(e.target.value)
@@ -604,6 +697,51 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
             {importing ? t('settings.importing') : t('settings.importClaudeAction')}
           </button>
           <Link to="/knowledge" className="btn btn-secondary">{t('settings.gotoKnowledge')}</Link>
+        </div>
+      </section>
+
+      <section className="settings-group">
+        <h2 className="settings-group-title">{t('settings.memoryPackTitle')}</h2>
+        <p className="section-desc">{t('settings.memoryPackDesc')}</p>
+        <div className={s.actionRow}>
+          <button className="btn btn-primary" onClick={handlePackExport} disabled={exportingPack}>
+            {exportingPack ? t('settings.memoryPackExporting') : t('settings.memoryPackExport')}
+          </button>
+        </div>
+        <div className={s.packBlock}>
+          <p className="section-desc">{t('settings.memoryPackImportHint')}</p>
+          <label className={s.packLabel}>
+            <span>{t('settings.memoryPackTarget')}</span>
+            <select
+              className="form-input"
+              aria-label={t('settings.memoryPackTarget')}
+              value={packTarget}
+              onChange={(e) => setPackTarget(e.target.value)}
+            >
+              <option value="">{t('settings.memoryPackPickProject')}</option>
+              {connectableProjects.map(p => (
+                <option key={p.id} value={p.id}>{p.name}</option>
+              ))}
+            </select>
+          </label>
+          <label className={s.packLabel}>
+            <span>{t('settings.memoryPackPickFile')}</span>
+            <input
+              className="form-input"
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => setPackFile(e.target.files?.[0] ?? null)}
+            />
+          </label>
+          <div className={s.actionRow}>
+            <button
+              className="btn btn-secondary"
+              onClick={handlePackImport}
+              disabled={importingPack || !packFile || !packTarget}
+            >
+              {importingPack ? t('settings.memoryPackImporting') : t('settings.memoryPackImport')}
+            </button>
+          </div>
         </div>
       </section>
     </div>

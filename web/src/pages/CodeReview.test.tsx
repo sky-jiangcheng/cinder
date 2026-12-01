@@ -151,7 +151,21 @@ describe('CodeReview page', () => {
     const card = within(await screen.findByRole('article'))
     expect(card.getByText('feign_missing_body')).toBeTruthy()
     expect(card.getByText('codeReview.verdict.unverified')).toBeTruthy()
-    expect(card.getByText('codeReview.severity.medium')).toBeTruthy()
+    expect(card.getByText('codeReview.severityLabel.medium')).toBeTruthy()
+  })
+
+  it('excludes dismissed findings from severity counts and the report', async () => {
+    mockLatest.mockResolvedValue(
+      snapshot([
+        finding({ id: 1, severity: 'high', verdict: 'dismissed' }),
+        finding({ id: 2, severity: 'low', verdict: 'dismissed' }),
+      ]),
+    )
+    renderReady(<CodeReview />)
+
+    expect(await screen.findByText('codeReview.dismissedCount')).toBeTruthy()
+    expect(screen.queryByRole('article')).toBeNull()
+    expect(screen.getByText('codeReview.dismissedCount')).toBeTruthy()
   })
 
   it('says so when the run was already done today', async () => {

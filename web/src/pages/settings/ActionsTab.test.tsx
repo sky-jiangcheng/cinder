@@ -10,6 +10,8 @@ vi.mock('../../api/client', async (importOriginal) => {
     ...actual,
     triggerScan: vi.fn(),
     importClaudeMemory: vi.fn(),
+    exportMemoryPack: vi.fn(),
+    importMemoryPack: vi.fn(),
     runBackupNow: vi.fn(),
     updateConfig: vi.fn(),
     checkBackupCopyTarget: vi.fn(),
@@ -25,18 +27,28 @@ vi.mock('react-i18next', () => ({
   }),
 }))
 
-import { checkBackupCopyTarget, updateConfig, listAgentClients, setupAgentClients, getProjects } from '../../api/client'
+import {
+  checkBackupCopyTarget,
+  importMemoryPack,
+  updateConfig,
+  listAgentClients,
+  setupAgentClients,
+  getProjects,
+} from '../../api/client'
 import type { Project } from '../../api/types'
 import { invalidateCache } from '../../hooks/useApiData'
 import ActionsTab from './ActionsTab'
 
 const baseConfig: Record<string, string> = {}
 
-function renderTab(config: Record<string, string> = baseConfig) {
+function renderTab(
+  config: Record<string, string> = baseConfig,
+  showMessage: (msg: string) => void = () => {},
+) {
   // The tab renders a react-router <Link>, so it needs a router in scope.
   return render(
     <MemoryRouter>
-      <ActionsTab initialConfig={config} showMessage={() => {}} />
+      <ActionsTab initialConfig={config} showMessage={showMessage} />
     </MemoryRouter>,
   )
 }
@@ -209,7 +221,7 @@ describe('ActionsTab AI client wiring', () => {
   it('offers only the projects that can receive client configuration', async () => {
     renderTab()
 
-    expect(await screen.findByRole('option', { name: 'demo' })).toBeTruthy()
+    expect(await screen.findAllByRole('option', { name: 'demo' })).toBeTruthy()
     // A scan-time container and the synthetic bucket are refused by the
     // backend, so offering them would be offering a dead end.
     expect(screen.queryByRole('option', { name: 'home-container' })).toBeNull()
@@ -222,8 +234,8 @@ describe('ActionsTab AI client wiring', () => {
   // handler early-returns, so waiting for the select alone is a race the test
   // can lose (it did, on CI). Wait for the option itself.
   const pickDemoAndConnect = async () => {
-    const picker = await screen.findByRole('combobox')
-    await screen.findByRole('option', { name: 'demo' })
+    const picker = await screen.findByRole('combobox', { name: 'settings.agentClientsProject' })
+    await screen.findAllByRole('option', { name: 'demo' })
     fireEvent.change(picker, { target: { value: '1' } })
     fireEvent.click(screen.getByRole('checkbox', { name: 'settings.agentClientClaude' }))
     fireEvent.click(screen.getByRole('button', { name: 'settings.agentClientsConnect' }))
@@ -331,5 +343,42 @@ describe('ActionsTab AI client wiring', () => {
     await pickDemoAndConnect()
 
     expect(await screen.findByText('/code/demo/.mcp.json')).toBeTruthy()
+  })
+})
+
+describe('ActionsTab memory pack', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    invalidateCache('projects:all')
+  })
+
+  it('imports the picked file into the project the user chose', async () => {
+    vi.mocked(getProjects).mockResolvedValue([{
+      id: 1,
+      name: 'demo',
+      root_path: '/code/demo',
+      level_override: 0,
+      is_auto_grouped: false,
+      is_starred: false,
+      created_at: '2026-10-01',
+      project_kind: 'scanned',
+    } as Project])
+    vi.mocked(importMemoryPack).mockResolvedValue({ synced: 2, updated: 0, skipped: 1 })
+    const messages: string[] = []
+    renderTab(baseConfig, msg => messages.push(msg))
+
+    expect(await screen.findAllByRole('option', { name: 'demo' })).toBeTruthy()
+    fireEvent.change(
+      screen.getByRole('combobox', { name: 'settings.memoryPackTarget' }),
+      { target: { value: '1' } },
+    )
+    const payload = '{"format":"cinder-memory-pack"}'
+    fireEvent.change(screen.getByLabelText('settings.memoryPackPickFile'), {
+      target: { files: [new File([payload], 'pack.json', { type: 'application/json' })] },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'settings.memoryPackImport' }))
+
+    await waitFor(() => expect(importMemoryPack).toHaveBeenCalledWith(1, payload))
+    expect(messages).toContain('settings.memoryPackImported')
   })
 })

@@ -113,16 +113,26 @@ function CodeReview() {
   }
 
   const run = snapshot?.run
-  const visible = useMemo(() => {
-    const all = snapshot?.findings ?? []
-    return severity === 'all' ? all : all.filter(f => f.severity === severity)
-  }, [snapshot, severity])
+  // A dismissed finding is a resolved false positive: keep it on record but
+  // out of severity counts and filters, otherwise the header keeps crying wolf.
+  const active = useMemo(
+    () => (snapshot?.findings ?? []).filter(f => f.verdict !== 'dismissed'),
+    [snapshot],
+  )
+  const dismissed = useMemo(
+    () => (snapshot?.findings ?? []).filter(f => f.verdict === 'dismissed'),
+    [snapshot],
+  )
+  const visible = useMemo(
+    () => (severity === 'all' ? active : active.filter(f => f.severity === severity)),
+    [active, severity],
+  )
   const groups = useMemo(() => groupByFile(visible), [visible])
   const counts = useMemo(() => {
     const c: Record<string, number> = { high: 0, medium: 0, low: 0 }
-    for (const f of snapshot?.findings ?? []) c[f.severity] = (c[f.severity] ?? 0) + 1
+    for (const f of active) c[f.severity] = (c[f.severity] ?? 0) + 1
     return c
-  }, [snapshot])
+  }, [active])
 
   if (loading && !snapshot) {
     return (
@@ -162,7 +172,7 @@ function CodeReview() {
                   onClick={() => setSeverity(sev)}
                 >
                   {sev === 'all'
-                    ? t('codeReview.severityAll', { count: snapshot?.findings?.length ?? 0 })
+                    ? t('codeReview.severityAll', { count: active.length })
                     : t(`codeReview.severity.${sev}`, { count: counts[sev] ?? 0 })}
                 </button>
               ))}
@@ -197,6 +207,17 @@ function CodeReview() {
         </div>
       )}
 
+      {dismissed.length > 0 && (
+        <details className={s.dismissed}>
+          <summary>{t('codeReview.dismissedCount', { count: dismissed.length })}</summary>
+          {dismissed.map(f => (
+            <p key={f.id}>
+              <code>{f.rule}</code> · {f.repo_path}/{f.file_path}:{f.line} — {f.message}
+            </p>
+          ))}
+        </details>
+      )}
+
       {groups.map(g => (
         <section key={g.key} className={s.fileGroup}>
           <h2 className={s.fileHead} title={g.repo}>
@@ -207,7 +228,7 @@ function CodeReview() {
           {g.findings.map(f => (
             <article key={f.id} className={`${s.finding} ${s[f.severity] ?? ''}`}>
               <div className={s.findingHead}>
-                <span className={`${s.sev} ${s[f.severity] ?? ''}`}>{t(`codeReview.severity.${f.severity}`)}</span>
+                <span className={`${s.sev} ${s[f.severity] ?? ''}`}>{t(`codeReview.severityLabel.${f.severity}`)}</span>
                 <code className={s.rule}>{f.rule}</code>
                 {f.line > 0 && <a className={s.line} href={`vscode://file/${g.repo}/${g.file}#${f.line}`} title={t('project.openEditor')}>:{f.line}</a>}
                 <span className={`${s.verdict} ${s[f.verdict] ?? ''}`}>{t(`codeReview.verdict.${f.verdict}`)}</span>

@@ -385,6 +385,15 @@
     "previewFailed": "预览失败: {{msg}}",
     "actionsDesc": "手动触发全量重新扫描，刷新所有仓库的统计数据。",
     "rescanAll": "立即重新扫描所有项目",
+    "guideTitle": "新手引导",
+    "guideDesc": "三步了解 Cinder 的核心路径。随时可以重看，不会修改已有配置。",
+    "guideReplay": "重看首次引导",
+    "healthTitle": "知识库体检",
+    "healthDesc": "只读检查索引漂移、孤儿数据、扫描覆盖与缓存新鲜度。FTS 漂移会让搜索悄悄漏结果，这是唯一能发现它的地方。",
+    "healthRun": "运行体检",
+    "healthRunning": "检查中…",
+    "healthScore": "健康度 {{score}} · {{verdict}}",
+    "healthFailed": "体检失败：{{msg}}",
     "backupTitle": "数据库备份",
     "backupDesc": "立即生成今天的本地数据库快照（存于数据目录 backups/ 下）。每天首个快照成功后，当天的后续手动/自动备份都不会重复生成。",
     "backupNow": "立即备份",
@@ -1348,6 +1357,8 @@
     "lintNeedsProject": "模型检查按项目运行，请先在上方选择一个项目",
     "startLintHint": "模型侧检查会把页面内容发给模型，需先设 wiki_lint_llm=1 才会运行",
     "cancelJob": "取消",
+    "retryJob": "重试",
+
     "kindCompile": "编译",
     "kindLint": "模型检查",
     "progress": "已完成 {{done}} / {{total}} 条笔记",
@@ -1479,6 +1490,11 @@
       "medium": "中危 {{count}}",
       "low": "提示 {{count}}"
     },
+    "severityLabel": {
+      "high": "高危",
+      "medium": "中危",
+      "low": "提示"
+    },
     "verdict": {
       "confirmed": "已确认",
       "unverified": "待复核",
@@ -1490,6 +1506,7 @@
     "nothingFound": "{{date}} 的提交没有发现问题。",
     "nothingFoundHint": "只报本次变更引入的问题；历史欠债不在日常报告里。",
     "findingCount": "{{count}} 条",
+    "dismissedCount": "已驳回 {{count}} 条（不计入筛选）",
     "showEvidence": "看证据行",
     "alreadyDone": "这一天已经审过了",
     "runFinished": "审查完成",

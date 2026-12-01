@@ -177,3 +177,21 @@
   font-size: 12px;
   line-height: 1.5;
 }
+
+.dismissed {
+  margin-bottom: 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 6px);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.dismissed summary {
+  cursor: pointer;
+}
+
+.dismissed p {
+  margin: 6px 0 0;
+  line-height: 1.5;
+}

@@ -85,6 +85,27 @@
   color: var(--danger);
 }
 
+/* Memory pack import is deliberately a two-part decision: choose the file,
+   then choose the project that will own its content. No default target — a
+   wrong project here is a knowledge write that cannot be inferred. */
+.packBlock {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.packLabel {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.packLabel span {
+  color: var(--text-tertiary);
+}
+
 /* The AI client wiring block. It is a form with a picker, a set of clients
    and two switches, so it needs its own grid rather than the action row the
    one-button groups use. */
@@ -181,3 +202,45 @@
   font-size: 13px;
   color: var(--danger);
 }
+
+.healthScore {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.healthList {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.healthRow {
+  display: grid;
+  grid-template-columns: 52px 1fr 2fr;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.healthRow > span:last-child {
+  color: var(--text-tertiary);
+}
+
+.healthBadge {
+  font-size: 10px;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+}
+
+.healthBadge.pass { color: #157347; }
+.healthBadge.warn { color: #b54708; }
+.healthBadge.fail,
+.healthBadge.error { color: #b42318; }

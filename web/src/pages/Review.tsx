@@ -241,6 +241,14 @@ function ReviewPage() {
   // disabled on "all projects" rather than failing after the click.
   const onStartLint = () => void runGuarded(() => startLintJob(projectFilter))
   const onCancel = (id: number) => void runGuarded(() => cancelCompileJob(id))
+  // Retry re-queues the same project and kind: a restart-killed job has no
+  // trustworthy stopping point, so acting on its notes_done count would
+  // silently skip work. The compiler is idempotent on already-compiled notes.
+  const onRetry = (job: CompileJob) => void runGuarded(() =>
+    job.kind === 'lint'
+      ? startLintJob(job.project_id)
+      : startCompileJob(job.project_id, job.requested_notes || maxNotesPerRun),
+  )
 
   // ADR-0019 决策 1: this click is the only path to the merge transaction in the
   // whole product — no job, no ticker reaches it. The row arms the button first
@@ -524,7 +532,7 @@ function ReviewPage() {
             {jobs.length > 0 ? (
               <ul className={s.jobList}>
                 {jobs.map(j => (
-                  <JobRow key={j.id} job={j} projectLabel={projectLabel} busy={busy} onCancel={onCancel} />
+                  <JobRow key={j.id} job={j} projectLabel={projectLabel} busy={busy} onCancel={onCancel} onRetry={onRetry} />
                 ))}
               </ul>
             ) : !community ? (
@@ -568,12 +576,13 @@ function ReviewPage() {
 }
 
 function JobRow({
-  job, projectLabel, busy, onCancel,
+  job, projectLabel, busy, onCancel, onRetry,
 }: {
   job: CompileJob
   projectLabel: (pid: number) => string
   busy: boolean
   onCancel: (id: number) => void
+  onRetry: (job: CompileJob) => void
 }) {
   const { t } = useTranslation()
   const active = job.status === 'queued' || job.status === 'running'
@@ -590,6 +599,11 @@ function JobRow({
         {active && (
           <button className={`btn btn-sm ${s.cancel}`} onClick={() => onCancel(job.id)} disabled={busy}>
             {t('review.cancelJob')}
+          </button>
+        )}
+        {job.status === 'failed' && job.project_id > 0 && (
+          <button className={`btn btn-sm ${s.cancel}`} onClick={() => onRetry(job)} disabled={busy}>
+            {t('review.retryJob')}
           </button>
         )}
       </div>

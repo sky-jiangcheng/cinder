@@ -1356,6 +1356,8 @@
     "startLint": "Run model checks",
     "projectRequired": "Pick a project above before starting a compile",
     "cancelJob": "Cancel",
+    "retryJob": "Retry",
+
     "startLintHint": "The model-backed checks read your pages — they are off unless wiki_lint_llm=1.",
     "lintNeedsProject": "Model checks run per project — pick one above first",
     "kindCompile": "compile",
@@ -1489,6 +1491,11 @@
       "medium": "Medium {{count}}",
       "low": "Low {{count}}"
     },
+    "severityLabel": {
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low"
+    },
     "verdict": {
       "confirmed": "Confirmed",
       "unverified": "Unverified",
@@ -1500,6 +1507,7 @@
     "nothingFound": "No problems found in the commits from {{date}}.",
     "nothingFoundHint": "Only problems this change introduced are reported; existing debt is out of scope.",
     "findingCount": "{{count}} findings",
+    "dismissedCount": "{{count}} dismissed (excluded from filters)",
     "showEvidence": "Show evidence",
     "alreadyDone": "That day was already reviewed",
     "runFinished": "Review finished",
