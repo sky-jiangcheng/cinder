@@ -6,7 +6,8 @@
 repotory_agent_score()
 repotory_ai_audit(limit: number)
 repotory_ai_review_rules()
-repotory_ask(query*: string, project_id: number, path: string)
+repotory_ask(query*: string, project_id: number, path: string,
+              history: array)
 repotory_chat(content: string, id: string, operation*: string, path: string,
               reply_to: string, role: string, source: string, thread_id: string, title: string)
 repotory_config_get()
@@ -83,7 +84,7 @@ repotory_workspace_resolve(path*: string)
 
 ## 读工具
 
-### `repotory_ask(query*, project_id?, path?)`
+### `repotory_ask(query*, project_id?, path?, history?)`
 
 自然语言提问，返回**带出处的答案**：答案正文 + `Sources:` 清单（每行给 ref / 类型 / 标题 / id / slug / 所属项目）。
 
@@ -92,6 +93,7 @@ repotory_workspace_resolve(path*: string)
 - **未配 AI 端点时**返回关键词匹配列表，且开头明写「this is a keyword match list, NOT an answer」——那不是答案，别当结论用。
 - **配了端点但调用失败时返回 `error: …`**，不是回退：「没配端点」和「端点挂了」是两件事。
 - `project_id` 优先；`path` 由服务端用与 `repotory_context` 同一个匹配器解析；都不给 = 跨项目问答。
+- **追问要带 `history`**：`[{question, answer}, …]`（旧到新）。不带的话，「那 staging 呢？」这类问句没有任何指代对象——检索只找得到字面命中，追问的字面什么都不命中。服务端把每一对拼成真正的 user/assistant 消息放在本次提问之前，只保留最近 8 轮并按长度裁剪；早先答案里的 `[P1]` 会被剥掉（那套出处清单不会重发，留着就会指到本次第一个来源上），所以追问里**只应引用本次 `Sources`**。
 - 想要精确命中用 `notes_search`；想要项目全景用 `context`；想要已批准的**知识页**用 `wiki_search`。
 
 ### `repotory_wiki_search(query?, project_id?, path?, limit?)`

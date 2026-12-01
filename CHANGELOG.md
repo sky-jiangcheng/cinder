@@ -4,6 +4,21 @@
 
 版本号 SSOT 为 `wails.json` 的 `info.productVersion`，由 `scripts/bump-version.sh` 同步至 `web/package.json`、`internal/version/version.go` 与文档站徽章。
 
+## [Unreleased]
+
+## [2.48.1] - 2026-12-01
+
+### 修复
+- **知识页工具栏文字折叠（2026-12-01）**：搜索框占位符「搜索笔记与待办…（首屏即搜）」超出输入框宽度被横向截断，精简为「搜索笔记与待办…」；向量检索状态胶囊「向量检索开」缺字且被 flex 布局压缩截尾，文案补全为「向量检索开启」并为胶囊加 `flex: none` 防止挤压。前端 lint 一处 `testing-library` 直接 DOM 访问违规改为标准文本查询。
+
+### 新增
+- **模型侧的多轮上下文：`repotory_ask` 接受 `history`，追问终于有指代对象（2026-11-30，CoreVersion 2.5.0 → 2.6.0）**：此前每次提问都是一次独立的检索，服务端的 messages 只有「system + 这一次的问题」，所以「那 staging 呢？」这种追问在模型眼里没有任何前文——检索只找得到字面命中，而追问的字面什么都不命中。现在 `repotory_ask` 多一个可选参数 `history`：`[{question, answer}, …]`（旧到新），服务端把每一对拼成真正的 user/assistant 消息插在本次提问之前，只保留最近 8 轮、每个问题裁到 600 字符、每个答案裁到 1600 字符。**两条诚实规则写在代码里**：① 早先答案里的 `[P1]` / `[N3]` 会被剥掉，末尾的 `Sources:` 段也被切掉——那套出处清单不会重发，留下一个 `[P1]` 只会指到本次「第一个来源」上，即引用错页；system 提示词里明写这件事，并要求依赖早先结论时说明是「本次对话早些时候」。② 没答上的回合不进历史（两个连续的 user 消息有些 provider 会直接拒绝），notes/pages 模式的命中也不进（那是检索结果，不是模型说过的话）。不传 `history` 的老客户端拿到的 prompt 与原来逐字相同——所以是 minor。
+
+- **桌面面板与流式问答也续接对话（2026-11-30）**：`repotory_ask` 的 `history` 不只给 IDE——`StartAskStream(projectID, question, history)`、HTTP 的 `POST /api/ai/ask-stream`（body 多一个可选 `history`）与 `AskAIWithEvidenceStream` 都收同一份。**读的是面板自己那份 feed**，不是后端记忆：同一段对话从本地快照重开后仍然续得上，第二个窗口也不会继承第一个窗口的上下文。发之前按三条规则清洗：只有同 scope 的问答（换个项目追问却带着上个项目的答案，是最容易答错仓库的一种上下文）、notes/pages 的命中不进（那是检索结果）、`localFallback` 的匹配列表不进（那是带标签的拒绝，不是模型说过的话）；只留最近 8 轮。输入框跟着说话：有已完成问答时占位符从「问点什么…」变成「继续追问…」，清空对话后回到第一问的措辞——同一份 `askHistoryFromDialogue` 既决定措辞也决定请求体，两者不可能不一致。
+
+### 变更
+- **两端 IDE 面板的对话历史落地，输入框开始说明它是否在续接对话（2026-11-30）**：JetBrains 的 `ChatHistory.kt` 与 VS Code 的 `chatHistory.ts` 同一套规则——单文件 JSON、临时文件 + rename 原子写、写操作串行排队、最多 50 条、坏条目只跳过那一条；卡片正文不落盘（重新点开时再取，冻结的副本会悄悄过期），仍在 PENDING 的回合不写盘、打开时显示为失败并说明原因。头部的历史图标打开一张 sheet：`THIS PANEL`（＋ New / Clear all / 每行 ✕ /「3 turns · 2h ago · current」）与 `SHARED WITH CINDER`（＋ New / ↻）两组，搜索由宿主做（标题 + 提问 + 答案 + 错误文本，只过滤标题会漏掉「答案里含这个词」的对话），webview 只负责渲染与 160ms 防抖。删除与清空都走 `confirm`（宿主没有确认能力 = 不同意，默认拒绝）。同一轮把输入框的措辞跟上多轮上下文：有已完成问答时会话继续，占位符变成 `Ask a follow-up…`、tooltip 说清「早先的问题与答案会随这次提问一起发出去」，两处「新建对话」的 tooltip 也改成承诺「下一问不带早先的轮次」。服务端把历史读进 prompt 之后，JetBrains 的 `callToolText` 顺手补了结构化参数的序列化——它原先把非标量一律 `toString()`，一个 List 会变成 Kotlin 的 `[{question=x, answer=y}]`，看着像 JSON 其实不是，工具只会静默丢掉。
+
 ## [2.47.0] - 2026-11-27
 
 ### 变更

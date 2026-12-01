@@ -145,7 +145,7 @@ ls -la ~/Library/Application\ Support/repotory/repotory.db   # macOS
 | `repotory_config_get` | 读全部配置（密钥掩码为 `************`） | 面板 provider 设置的读取入口（ADR-0063） |
 | `repotory_config_update` | 写单个配置键（键名须在服务端白名单内，数值键拒绝非数值） | 面板 provider 设置的保存入口；写操作经单写者契约路由 |
 
-| `repotory_ask` | 「关于 X 我知道什么？」—— 自然语言提问 | 返回**带出处的答案**（答案正文 + Sources 清单）；未配 AI 端点时退化为关键词匹配，且**会标明那不是答案** |
+| `repotory_ask` | 「关于 X 我知道什么？」—— 自然语言提问 | 返回**带出处的答案**（答案正文 + Sources 清单）；**追问带 `history`**（旧到新，最多 8 轮），否则「那 staging 呢？」没有指代对象；未配 AI 端点时退化为关键词匹配，且**会标明那不是答案** |
 | `repotory_wiki_search` | 查**已批准**的知识页（概念 / 实体 / 综合页） | 未批准过的页不会出现；空 `query` = 列出已批准页（按时间倒序） |
 | `repotory_wiki_read` | 读一页的正文 + 出处页 + 来源笔记 | 按 id |
 | `repotory_notes_search` | 精确全文检索 | FTS5 trigram + bm25 排序，支持 CJK |
