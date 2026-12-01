@@ -49,24 +49,24 @@ describe('AnswerHead', () => {
 
 describe('AssistantAnswerBody', () => {
   it('folds the model reasoning above the answer', async () => {
-    const { container } = render(
+    render(
       <AssistantAnswerBody
         content={'<think>plan: read the note first</think>The retry budget was raised.'}
         warningTitle="注意"
       />,
     )
-    const details = container.querySelector('details.think-block')
-    expect(details).toBeTruthy()
+    // The fold row is the summary itself; its body still holds the notes.
+    const summary = screen.getByText('Thinking')
+    expect(summary).toBeTruthy()
     // The notes are still there, one click away — not deleted, not the answer.
-    expect(details?.querySelector('summary')?.textContent).toBe('Thinking')
-    expect(details?.textContent).toContain('plan: read the note first')
+    expect(screen.getByText(/plan: read the note first/)).toBeTruthy()
     expect(await screen.findByText(/The retry budget was raised/)).toBeTruthy()
   })
 
-  it('does not draw a disclosure when there is no reasoning', async () => {
-    const { container } = render(
+  it('does not draw a disclosure when there is no reasoning', () => {
+    render(
       <AssistantAnswerBody content={'The retry budget was raised.'} warningTitle="注意" />,
     )
-    expect(container.querySelector('details.think-block')).toBeNull()
+    expect(screen.queryByText('Thinking')).toBeNull()
   })
 })

@@ -503,6 +503,9 @@
   color: var(--text-secondary);
   white-space: nowrap;
   align-self: center;
+  /* Never let the toolbar's flex row squeeze this pill: a compressed pill
+     clips its last glyph instead of wrapping, so it holds its own width. */
+  flex: none;
 }
 
 .hitRecall {
