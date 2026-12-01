@@ -617,6 +617,34 @@
   color: var(--text-muted);
 }
 
+.truncatedNotice {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.truncatedNotice button {
+  border: 0;
+  background: none;
+  color: var(--accent, #b4532a);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.truncatedNotice button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* The answer is read, not scanned: it sets the prose face (ADR-0050 §⑤ 加注
    2026-11-16 — the Claude-desktop reference: large, loose, serif). Doubled
    so it beats the single-class rules regardless of bundle order. */
@@ -1213,4 +1241,10 @@
   .hitAsk {
     align-self: flex-end;
   }
+}
+
+.feedbackActive {
+  border-color: var(--accent, #b4532a);
+  color: var(--accent, #b4532a);
+  background: var(--bg-tertiary);
 }

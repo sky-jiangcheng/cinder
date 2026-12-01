@@ -79,7 +79,7 @@ describe('Home route continuity', () => {
     expect(screen.getByTitle('停止')).toBeTruthy()
     expect(screen.getAllByText(question)).toHaveLength(1)
 
-    const handlers = mockAskStream.mock.calls[0][2]
+    const handlers = mockAskStream.mock.calls[0][3]
     act(() => handlers.onDelta('已经'))
     expect(screen.getByText('已经')).toBeTruthy()
 

@@ -16,15 +16,16 @@ package version
 //
 // The value is pinned next to the tool list in cmd/mcp/main_test.go, and
 // scripts/check-version-drift.mjs fails if the two drift apart.
-const CoreVersion = "2.5.0"
+const CoreVersion = "2.6.0"
 
 // CoreVersionPrevious / CoreVersionChange make the bump itself checkable.
 // The old gate only compared two copies of the number, so "deleted a tool but
 // only bumped minor" passed. scripts/check-version-drift.mjs now validates
 // that the declared change kind matches the actual distance between the two
-// versions. The previous bump was a minor (search hits gained recall /
-// source_type, ADR-0072); the current one is a minor too: the tool face gains
-// repotory_notes_duplicates — one additive read-only tool, no existing name,
-// schema or field changes meaning.
-const CoreVersionPrevious = "2.4.0"
+// versions. The previous bump was a minor (repotory_notes_duplicates, one
+// additive read-only tool); the current one is a minor too: repotory_ask gains
+// an optional `history` argument — a new optional field, no existing name,
+// schema or field changes meaning. A client that never sends it gets exactly
+// the prompt it used to get.
+const CoreVersionPrevious = "2.5.0"
 const CoreVersionChange = "minor" // major | minor | patch

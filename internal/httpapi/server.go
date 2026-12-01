@@ -128,8 +128,9 @@ func (h *handler) aiAskStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ProjectID int64  `json:"project_id"`
-		Question  string `json:"question"`
+		ProjectID int64             `json:"project_id"`
+		Question  string            `json:"question"`
+		History   []service.AskTurn `json:"history"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"})
@@ -162,7 +163,7 @@ func (h *handler) aiAskStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
 
-	ans, err := h.svc.AskAIWithEvidenceStream(r.Context(), req.ProjectID, req.Question, service.DefaultEvidenceBudget, func(delta string) {
+	ans, err := h.svc.AskAIWithEvidenceStream(r.Context(), req.ProjectID, req.Question, service.DefaultEvidenceBudget, req.History, func(delta string) {
 		_ = writeEvent(map[string]any{"delta": delta})
 	}, func(_id, _name string) {}, func(_id string, _result any) {})
 	if err != nil {

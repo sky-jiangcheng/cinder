@@ -58,11 +58,12 @@ var rpcBlockedMethods = func() map[string]bool {
 	return blocked
 }()
 
-// maxRPCBodyBytes caps the request body. Args decode fully into memory, and
-// the largest legitimate payload (a handoff note) is bounded far below this by
-// db.MaxNoteContentLen; anything bigger is a local process trying to OOM the
-// service through its own loopback port.
-const maxRPCBodyBytes = 1 << 20 // 1 MiB
+// maxRPCBodyBytes caps the request body. The largest legitimate payload is a
+// memory pack import: the service caps the pack at 50 MiB, and 64 MiB leaves
+// room for the JSON envelope and escaped non-ASCII content. Args decode fully
+// into memory, so anything bigger is a local process trying to OOM the service
+// through its own loopback port.
+const maxRPCBodyBytes = 64 << 20 // 64 MiB
 
 type rpcRequest struct {
 	Method string            `json:"method"`

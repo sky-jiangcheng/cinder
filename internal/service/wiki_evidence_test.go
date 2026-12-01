@@ -611,7 +611,7 @@ func TestEvidenceMessages_UnscopedCarriesContext(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	msgs := svc.evidenceMessages(context.Background(), 0, "我有哪些项目", "EVIDENCE-BLOCK")
+	msgs := svc.evidenceMessages(context.Background(), 0, "我有哪些项目", "EVIDENCE-BLOCK", nil)
 	if len(msgs) != 2 {
 		t.Fatalf("expected a system message plus the question, got %d messages", len(msgs))
 	}
@@ -648,7 +648,7 @@ func TestEvidenceMessages_HeaderNamesDateAndTools(t *testing.T) {
 		{"bare", -1, ""},            // nothing but the header must survive
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			msgs := svc.evidenceMessages(context.Background(), tc.projectID, "q", tc.ev)
+			msgs := svc.evidenceMessages(context.Background(), tc.projectID, "q", tc.ev, nil)
 			if len(msgs) != 2 || msgs[0].Role != "system" {
 				t.Fatalf("messages = %+v", msgs)
 			}

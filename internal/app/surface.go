@@ -81,10 +81,12 @@ type BindingSurface struct {
 // TestBindingSurfaceRegistryIsComplete.
 var bindingSurfaces = map[string]BindingSurface{
 	// ---- lifecycle -----------------------------------------------------------
-	"Startup":  {SurfaceLifecycle, "", "process start; a remote call would boot subsystems the caller never asked for"},
-	"Shutdown": {SurfaceLifecycle, "", "closes the database — one POST must not be able to do that"},
-	"Service":  {SurfaceLifecycle, "", "returns the *Service itself; not a serialisable capability"},
-	"Health":   {SurfaceMCPBacked, "repotory_integrity", "liveness probe; /health is its REST twin"},
+	"Startup":              {SurfaceLifecycle, "", "process start; a remote call would boot subsystems the caller never asked for"},
+	"Shutdown":             {SurfaceLifecycle, "", "closes the database — one POST must not be able to do that"},
+	"Service":              {SurfaceLifecycle, "", "returns the *Service itself; not a serialisable capability"},
+	"Health":               {SurfaceMCPBacked, "repotory_integrity", "liveness probe; /health is its REST twin"},
+	"IntegrityReport":      {SurfaceMCPBacked, "repotory_integrity", "structured sibling of the agent's plain-text integrity report; the same read-only checks"},
+	"RecordAnswerFeedback": {SurfaceDesktopOnly, "", "a person grading an answer must not be reproducible by an agent grading its own output; the vote only retunes retrieval ranking"},
 
 	// ---- projects ------------------------------------------------------------
 	"GetProjects":            {SurfaceMCPBacked, "repotory_projects_list", ""},
@@ -192,6 +194,7 @@ var bindingSurfaces = map[string]BindingSurface{
 	"GenerateLLMsTxt":       {SurfaceDesktopOnly, "", "the /api/ai_context REST twin serves agents and the dsh plugin; the binding feeds the UI preview"},
 	"ExportNoteAsMarkdown":  {SurfaceDesktopOnly, "", "writes to a path chosen in a native save dialog; an agent should not pick where user files land"},
 	"ExportMemoryJSON":      {SurfaceDesktopOnly, "", "file save; OMP export is provisional (ADR-0011)"},
+	"ExportMemoryPack":      {SurfaceDesktopOnly, "", "assembles the portable pack; the file save is a desktop act and the format is not an agent surface"},
 	"RunBackupNow":          {SurfaceDesktopOnly, "", "writes a local snapshot file; the hourly ticker already covers the cadence (ADR-0025 L1)"},
 	"CheckBackupCopyTarget": {SurfaceDesktopOnly, "", "inspects a candidate off-disk backup directory before the user points the product at it; it reveals where the user's data lives, so an agent has no business asking (ADR-0025 L3)"},
 
@@ -222,6 +225,7 @@ var bindingSurfaces = map[string]BindingSurface{
 	"PreviewKnowledgeImport":     {SurfaceDesktopOnly, "", "read-only dry-run of one import; same human opt-in surface as the trigger it previews (ADR-0011 privacy gate)"},
 	"TriggerAllKnowledgeImports": {SurfaceDesktopOnly, "", "batch import of other tools' memory files; same per-click consent as the single-source triggers"},
 	"ImportClaudeMemory":         {SurfaceDesktopOnly, "", "reads another tool's memory files off disk; the explicit per-click consent is the point (ADR-0011 decision 4)"},
+	"ImportMemoryPack":           {SurfaceDesktopOnly, "", "writes another instance's memory into the local database; the human picks the target project and an agent must not choose it"},
 	"CreateHandoff":              {SurfaceMCPBacked, "repotory_handoff", ""},
 	"CaptureClaudeHandoff":       {SurfaceDesktopOnly, "", "reads another tool's session transcript; consent is per-click in settings"},
 	"ListRecentHandoffs":         {SurfaceDesktopOnly, "", "memory-ring chrome: content-free entries, reading a handoff stays behind notes_read"},
@@ -329,6 +333,8 @@ var bindingWrites = map[string]bool{
 	// that cache is in the shared SQLite file: a non-writer process must route
 	// it like any other write rather than touch the file behind the writer.
 	"GenerateNoteInsights": true,
+	// answer feedback writes the shared DB, but only a human may cast a vote.
+	"RecordAnswerFeedback": true,
 	// todos
 	"CreateTodo": true, "ToggleTodo": true, "DeleteTodo": true, "ReorderTodos": true,
 	// config / scan roots
@@ -340,6 +346,7 @@ var bindingWrites = map[string]bool{
 	// knowledge imports / handoff
 	"TriggerKnowledgeImport": true, "TriggerAllKnowledgeImports": true,
 	"ImportClaudeMemory": true, "CaptureClaudeHandoff": true, "CreateHandoff": true,
+	"ImportMemoryPack": true,
 	// embeddings
 	"RebuildEmbeddings": true, "RebuildPageEmbeddings": true,
 	// review

@@ -1175,3 +1175,25 @@ export interface ReviewResult {
   dry_run: boolean
   already_done?: boolean
 }
+
+/** Read-only data-integrity report (twin of `repotory_integrity`). */
+export interface IntegrityCheck {
+  name: string
+  title: string
+  status: 'pass' | 'warn' | 'fail' | 'error'
+  detail: string
+  metrics?: Record<string, number>
+  offenders?: number[]
+  error?: string
+}
+
+export interface IntegrityReport {
+  checks: IntegrityCheck[]
+  total: number
+  passed: number
+  warned: number
+  failed: number
+  errored: number
+  score: number
+  verdict: string
+}

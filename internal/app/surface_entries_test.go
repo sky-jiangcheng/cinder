@@ -646,7 +646,7 @@ func TestSurfaceRemainingBindings(t *testing.T) {
 	// StartAskStream is Wails-events-only; the RPC bridge BLOCKS it
 	// (rpcBlockedMethods) and the desktop hands it a real ctx. Here the
 	// contract is "no panic with a nil ctx" — the emitEvent path drops.
-	if _, err := a.StartAskStream(1, "q"); err != nil {
+	if _, err := a.StartAskStream(1, "q", nil); err != nil {
 		t.Logf("StartAskStream without a Wails ctx: %v", err)
 	}
 }

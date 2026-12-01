@@ -14,6 +14,8 @@ import {
   fileAnswerAsPage,
   getConfig,
   listAllTags,
+  recordAnswerFeedback,
+  type AskHistoryTurn,
   type Project,
   type Evidence,
   type EvidenceItem,
@@ -68,6 +70,12 @@ export interface DialogueMessage {
   kind?: 'ask' | 'search'
   /** 未配置 AI 端点时的本地回退——这条回复是关键词匹配，不是答案。 */
   localFallback?: boolean
+  /** Server hit finish_reason=length: the text is a half-answer. */
+  truncated?: boolean
+  /** The question this answer belongs to; a continued answer inherits it. */
+  question?: string
+  /** Local mirror of the recorded vote, kept with the dialogue snapshot. */
+  feedback?: -1 | 1
 }
 
 // The console stays mounted after its first visit, so tab switches preserve the
@@ -139,6 +147,47 @@ export function loadDialogue(): DialogueMessage[] {
   } catch {
     return []
   }
+}
+
+/**
+ * How many earlier exchanges ride along with the next question.
+ *
+ * Eight is the server's own ceiling (service.askHistoryMaxTurns) and a prompt
+ * budget, not a UI rule: every turn adds a whole answer the model must read
+ * before it can answer the new one. The tail is what a follow-up refers to, so
+ * the oldest turns are the ones left out.
+ */
+export const ASK_HISTORY_TURNS = 8
+
+/**
+ * The tail of this console's dialogue, in the shape the ask endpoint continues
+ * from.
+ *
+ * Only answered ask turns from the SAME scope: a search result is not something
+ * the model said, a local fallback is a match list wearing a warning label, and
+ * an answer about another project is exactly the context that makes a follow-up
+ * answer about the wrong repository. The question is the recorded one when the
+ * turn has it (a continued answer inherits its parent's), otherwise the user
+ * bubble directly above.
+ */
+export function askHistoryFromDialogue(
+  messages: DialogueMessage[],
+  scopeProjectId: number,
+): AskHistoryTurn[] {
+  const turns: AskHistoryTurn[] = []
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i]
+    if (m.role !== 'assistant' || m.kind === 'search') continue
+    if (m.isStreaming || m.localFallback) continue
+    if ((m.scopeProjectId ?? 0) !== scopeProjectId) continue
+    const answer = (m.content ?? '').trim()
+    if (!answer) continue
+    const above = messages[i - 1]
+    const question = (m.question || (above?.role === 'user' ? above.content : '')).trim()
+    if (!question) continue
+    turns.push({ question, answer })
+  }
+  return turns.slice(-ASK_HISTORY_TURNS)
 }
 
 interface Props {
@@ -592,8 +641,21 @@ export default function HomeKnowledgeAssistant({
     try { localStorage.removeItem(HISTORY_KEY) } catch { /* ignore */ }
   }
 
+  // A length-limited answer is a half-sentence. Send the unfinished text back
+  // as evidence so the model can pick up mid-thought; the transcript shows a
+  // short label instead of the synthetic prompt.
+  const handleContinue = (msg: DialogueMessage) => {
+    const idx = messages.findIndex(m => m.id === msg.id)
+    const question = idx > 0 ? messages[idx - 1].content : ''
+    void handleAsk(
+      `${t('home.continuePromptPrefix', { defaultValue: 'Continue the answer below from where it stopped' })}\n\nQ: ${question}\n\nPartial answer:\n${msg.content}`,
+      t('home.continueLabel', { defaultValue: '继续上一条回答' }),
+      msg.question ?? question,
+    )
+  }
+
   // Ask the knowledge base. Reuses the existing streaming contract.
-  const handleAsk = async (overridePrompt?: string) => {
+  const handleAsk = async (overridePrompt?: string, displayOverride?: string, sourceQuestion?: string) => {
     const promptText = (overridePrompt ?? input).trim()
     if (!promptText || asking) return
 
@@ -608,7 +670,7 @@ export default function HomeKnowledgeAssistant({
     const userMsg: DialogueMessage = {
       id: userMsgId,
       role: 'user',
-      content: promptText,
+      content: displayOverride ?? promptText,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       scopeProjectId,
       scopeProjectName: targetProject ? targetProject.name : undefined,
@@ -624,6 +686,7 @@ export default function HomeKnowledgeAssistant({
       isStreaming: true,
       scopeProjectId,
       kind: 'ask',
+      question: sourceQuestion ?? promptText,
     }
 
     setMessages(prev => [...prev, userMsg, initialAssistantMsg])
@@ -631,7 +694,11 @@ export default function HomeKnowledgeAssistant({
 
     // Direct LLM mode when configured
     if (configured) {
-      const cancel = askAIWithEvidenceStream(scopeProjectId, promptText, {
+      // The earlier exchanges of THIS console, read before the new turn is
+      // appended: a follow-up ("那 staging 呢？") otherwise reaches a fresh
+      // model call with nothing to attach its pronoun to — retrieval matches
+      // words, and a follow-up's words match nothing.
+      const cancel = askAIWithEvidenceStream(scopeProjectId, promptText, historyTurns, {
       // Multi-round tool use: each round's preamble must not accumulate into
       // the visible message — the final round's text is the answer.
       onToolCall: () => {
@@ -668,6 +735,7 @@ export default function HomeKnowledgeAssistant({
                     ...m,
                     isStreaming: false,
                     content: res.reply,
+                    truncated: res.truncated ?? false,
                     evidence: res.evidence,
                     projectCards: matchedProjs,
                     knowledgeCards: enrichedItems,
@@ -802,6 +870,24 @@ export default function HomeKnowledgeAssistant({
     window.setTimeout(() => textareaRef.current?.focus(), 0)
   }
 
+  // A human vote on the answer. Only the recorded citations are sent: the
+  // backend retunes evidence ranking from them, so a "not helpful" on an
+  // answer demotes the sources it actually used, not the whole knowledge base.
+  const handleFeedback = async (msg: DialogueMessage, vote: -1 | 1) => {
+    if (msg.feedback === vote) return
+    const refs = (msg.evidence?.items ?? []).slice(0, 8).map(it => `${it.type}:${it.id}`)
+    try {
+      await recordAnswerFeedback(msg.question ?? '', msg.content, vote, refs)
+      setMessages(prev => prev.map(m => (m.id === msg.id ? { ...m, feedback: vote } : m)))
+      onToast({
+        kind: 'success',
+        title: t('home.feedbackSaved', { defaultValue: '已记录反馈，后续检索会据此调整' }),
+      })
+    } catch {
+      onToast({ kind: 'error', title: t('home.feedbackFailed', { defaultValue: '反馈记录失败' }) })
+    }
+  }
+
   // Copy reply content to clipboard
   const handleCopy = async (content: string) => {
     try {
@@ -903,6 +989,26 @@ export default function HomeKnowledgeAssistant({
 
   const idle = messages.length === 0
   const busy = asking || searching
+
+  // One computation, two readers: the hint below and the request in handleAsk.
+  const historyTurns = useMemo(
+    () => askHistoryFromDialogue(messages, scopeProjectId),
+    [messages, scopeProjectId],
+  )
+
+  // The composer says whether the next question CONTINUES this conversation.
+  // The panel has always kept the feed on screen, so "the answer knows what I
+  // asked before" was an assumption the reader could not check — and after
+  // 清空 it was false. One word in the placeholder states it, and the same
+  // rule decides the payload (askHistoryFromDialogue), so the wording cannot
+  // promise context the request does not carry.
+  const continues = mode === 'ask' && historyTurns.length > 0
+  const composerPlaceholder =
+    mode === 'search'
+      ? t('home.searchPlaceholder', { defaultValue: '搜笔记、待办与项目…' })
+      : continues
+        ? t('home.followUpPlaceholder', { defaultValue: '继续追问…' })
+        : t('home.askPlaceholder', { defaultValue: '问点什么…' })
 
   // One shortcut hint, one place. "Enter 发送 / Shift+Enter 换行" used to appear
   // twice (inside the placeholder AND as a footer chip) while the footer's
@@ -1034,11 +1140,7 @@ export default function HomeKnowledgeAssistant({
             <ConsoleInput
               variant="hero"
               value={input}
-              placeholder={
-                mode === 'search'
-                  ? t('home.searchPlaceholder', { defaultValue: '搜笔记、待办与项目…' })
-                  : t('home.askPlaceholder', { defaultValue: '问点什么…' })
-              }
+              placeholder={composerPlaceholder}
               busy={busy}
               stoppable={false}
               textareaRef={textareaRef}
@@ -1237,6 +1339,15 @@ export default function HomeKnowledgeAssistant({
                           </span>
                         )}
 
+                        {msg.truncated && !msg.isStreaming && (
+                          <div className={s.truncatedNotice} role="status">
+                            <span>{t('home.truncatedNotice', { defaultValue: '回答因长度上限被截断' })}</span>
+                            <button type="button" onClick={() => handleContinue(msg)} disabled={asking}>
+                              {t('home.continueAnswer', { defaultValue: '继续生成' })}
+                            </button>
+                          </div>
+                        )}
+
                         <AssistantReferences
                           projectCards={msg.projectCards ?? []}
                           knowledgeCards={msg.knowledgeCards ?? []}
@@ -1247,6 +1358,32 @@ export default function HomeKnowledgeAssistant({
                         {/* Reply Actions */}
                         {!msg.isStreaming && msg.content && (
                           <div className={s.msgActions}>
+                            {!msg.localFallback && (
+                              <>
+                                <button
+                                  type="button"
+                                  className={`${s.actionBtn} ${msg.feedback === 1 ? s.feedbackActive : ''}`}
+                                  aria-pressed={msg.feedback === 1}
+                                  aria-label={t('home.feedbackUp', { defaultValue: '有帮助' })}
+                                  title={t('home.feedbackUp', { defaultValue: '有帮助' })}
+                                  onClick={() => void handleFeedback(msg, 1)}
+                                >
+                                  <Icon name="check" size={12} />
+                                  <span>{t('home.feedbackUp', { defaultValue: '有帮助' })}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  className={`${s.actionBtn} ${msg.feedback === -1 ? s.feedbackActive : ''}`}
+                                  aria-pressed={msg.feedback === -1}
+                                  aria-label={t('home.feedbackDown', { defaultValue: '没帮助' })}
+                                  title={t('home.feedbackDown', { defaultValue: '没帮助' })}
+                                  onClick={() => void handleFeedback(msg, -1)}
+                                >
+                                  <Icon name="close" size={12} />
+                                  <span>{t('home.feedbackDown', { defaultValue: '没帮助' })}</span>
+                                </button>
+                              </>
+                            )}
                             <button
                               type="button"
                               className={s.actionBtn}
@@ -1285,11 +1422,7 @@ export default function HomeKnowledgeAssistant({
             <ConsoleInput
               variant="docked"
               value={input}
-              placeholder={
-                mode === 'search'
-                  ? t('home.searchPlaceholder', { defaultValue: '搜笔记、待办与项目…' })
-                  : t('home.askPlaceholder', { defaultValue: '问点什么…' })
-              }
+              placeholder={composerPlaceholder}
               busy={busy}
               stoppable={asking}
               textareaRef={textareaRef}

@@ -12,6 +12,7 @@ import { startUpdateCheck } from './api/updateStatus'
 import UpdateDownloadUI from './components/UpdateDownloadUI'
 import SideRail from './components/SideRail'
 import ContextRail from './components/ContextRail'
+import FirstRunGuide from './components/FirstRunGuide'
 import { ToastContext } from './hooks/useToast'
 import s from './App.module.css'
 
@@ -26,6 +27,7 @@ const Knowledge = lazy(() => import('./pages/Knowledge'))
 const WikiDetail = lazy(() => import('./pages/wiki/WikiDetail'))
 const NoteDetail = lazy(() => import('./pages/notes/NoteDetail'))
 const Review = lazy(() => import('./pages/Review'))
+const Inbox = lazy(() => import('./pages/Inbox'))
 const CodeReview = lazy(() => import('./pages/CodeReview'))
 const NotFound = lazy(() => import('./pages/NotFound'))
 
@@ -265,6 +267,7 @@ function App() {
               disappears when the user leaves the settings page is not a
               progress indicator. */}
           <UpdateDownloadUI />
+          <FirstRunGuide />
         </div>
       </ToastContext.Provider>
     </AppRouter>
@@ -314,6 +317,7 @@ export function RoutedApp() {
               old links and the "open in project" hop keep working. */}
           <Route path="/note/:id" element={<NoteDetail />} />
           <Route path="/review" element={<Review />} />
+          <Route path="/inbox" element={<Inbox />} />
           <Route path="/code-review" element={<CodeReview />} />
           <Route path="/settings" element={<Settings />} />
           {/* Catch-all: without it an unmatched URL renders nothing at all —

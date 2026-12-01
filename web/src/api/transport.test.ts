@@ -146,7 +146,7 @@ describe('askAIWithEvidenceStream (browser/standalone, SSE)', () => {
     const errs: Error[] = []
 
     await new Promise<void>((resolve) => {
-      askAIWithEvidenceStream(9, 'how does this work?', {
+      askAIWithEvidenceStream(9, 'how does this work?', [], {
         onDelta: d => deltas.push(d),
         onToolCall: (_id, _name) => {},
         onToolResult: (_id, _result) => {},
@@ -163,7 +163,7 @@ describe('askAIWithEvidenceStream (browser/standalone, SSE)', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('/api/ai/ask-stream', expect.objectContaining({
       method: 'POST',
-      body: JSON.stringify({ project_id: 9, question: 'how does this work?' }),
+      body: JSON.stringify({ project_id: 9, question: 'how does this work?', history: [] }),
     }))
     expect(deltas.join('')).toBe('你好')
     expect(done).toEqual({ reply: '你好', truncated: false })
@@ -183,7 +183,7 @@ describe('askAIWithEvidenceStream (browser/standalone, SSE)', () => {
     const deltas: string[] = []
     let errMsg = ''
     await new Promise<void>((resolve) => {
-      askAIWithEvidenceStream(9, 'q', {
+      askAIWithEvidenceStream(9, 'q', [], {
         onDelta: d => deltas.push(d),
         onToolCall: (_id, _name) => {},
         onToolResult: (_id, _result) => {},
@@ -198,7 +198,7 @@ describe('askAIWithEvidenceStream (browser/standalone, SSE)', () => {
   it('does not call handlers after cancel', async () => {
     vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {}))) // never resolves
     let called = false
-    const cancel = askAIWithEvidenceStream(9, 'q', {
+    const cancel = askAIWithEvidenceStream(9, 'q', [], {
       onDelta: () => { called = true },
       onToolCall: (_id, _name) => {},
       onToolResult: (_id, _result) => {},
@@ -230,7 +230,7 @@ describe('askAIWithEvidenceStream (Wails)', () => {
     let doneReply = ''
     const errs: Error[] = []
     await new Promise<void>((resolve) => {
-      askAIWithEvidenceStream(9, 'q', {
+      askAIWithEvidenceStream(9, 'q', [], {
         onDelta: d => deltas.push(d),
         onToolCall: (_id, _name) => {},
         onToolResult: (_id, _result) => {},
@@ -246,7 +246,7 @@ describe('askAIWithEvidenceStream (Wails)', () => {
         listener!({ stream_id: 'ask-123', done: true, reply: '归来', evidence: { items: [], dropped: 0, elapsed_ms: 0, truncated: false }, truncated: false })
       }, 0)
     })
-    expect(appMethod).toHaveBeenCalledWith(9, 'q')
+    expect(appMethod).toHaveBeenCalledWith(9, 'q', [])
     expect(deltas.join('')).toBe('归来')
     expect(doneReply).toBe('归来')
     expect(errs).toHaveLength(0)
@@ -258,7 +258,7 @@ describe('askAIWithEvidenceStream (Wails)', () => {
     }
     let errMsg = ''
     await new Promise<void>((resolve) => {
-      askAIWithEvidenceStream(9, 'q', {
+      askAIWithEvidenceStream(9, 'q', [], {
         onDelta: () => {},
         onToolCall: (_id, _name) => {},
         onToolResult: (_id, _result) => {},

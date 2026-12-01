@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -42,6 +43,8 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 			"Retrieves relevant knowledge pages and notes, sends them to the configured AI endpoint, and returns the reply " +
 			"plus a numbered source list (the bracketed refs in the answer point into it). " +
 			"Pass project_id (or path) to scope the answer to one project; omit both for a cross-project answer. " +
+			"Pass history (the earlier question/answer pairs of the same conversation) for a FOLLOW-UP: without it " +
+			"a question like \"and that one?\" has nothing to refer to. " +
 			"If no AI endpoint is configured, this returns keyword matches instead — clearly labelled, never as an answer.",
 		InputSchema: mcp.ToolInputSchema{
 			Type: "object",
@@ -58,6 +61,21 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 					"type": "string",
 					"description": "Optional absolute directory (IDE workspace folder / agent cwd). " +
 						"Used to resolve the project server-side when project_id is not given.",
+				},
+				"history": map[string]any{
+					"type": "array",
+					"description": "Optional earlier exchanges of the same conversation, oldest first. " +
+						"They are sent to the model as prior turns, which is what makes a follow-up answerable. " +
+						"Only the text is used (earlier source lists are not re-retrieved) and only the most " +
+						"recent few are kept, so pass the whole tail rather than trimming it yourself.",
+					"items": map[string]any{
+						"type": "object",
+						"properties": map[string]any{
+							"question": map[string]any{"type": "string", "description": "The question that was asked"},
+							"answer":   map[string]any{"type": "string", "description": "The answer that was given"},
+						},
+						"required": []string{"question", "answer"},
+					},
 				},
 			},
 			Required: []string{"query"},
@@ -76,7 +94,7 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 			return makeInvalidResult(msg), nil
 		}
 
-		answer, err := svc.AskAIWithEvidence(ctx, projectID, query, service.DefaultEvidenceBudget)
+		answer, err := svc.AskAIWithEvidence(ctx, projectID, query, service.DefaultEvidenceBudget, askHistoryFromArgs(args["history"]))
 		if err != nil {
 			if errors.Is(err, service.ErrAIChatNotConfigured) {
 				fallback, fbErr := keywordFallback(ctx, svc, query)
@@ -91,6 +109,44 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 		}
 		return makeTextResult(formatEvidenceAnswer(answer)), nil
 	})
+}
+
+// askHistoryFromArgs reads the optional `history` argument.
+//
+// Defensive, not creative: a client may send the array it built or the same
+// array stringified (agents do this), and either way the entries are maps that
+// may be missing a key. Anything that is not a question-and-answer pair is
+// DROPPED rather than rejected: the question is answerable without its history,
+// and failing the call over a malformed context field would take the answer
+// away for a reason the reader can neither see nor fix.
+func askHistoryFromArgs(raw any) []service.AskTurn {
+	if raw == nil {
+		return nil
+	}
+	// A stringified array is the shape an agent produces when it serializes its
+	// own state into a tool argument.
+	if text, ok := raw.(string); ok {
+		var decoded []any
+		if err := json.Unmarshal([]byte(text), &decoded); err != nil {
+			return nil
+		}
+		raw = decoded
+	}
+	list, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	turns := make([]service.AskTurn, 0, len(list))
+	for _, entry := range list {
+		item, ok := entry.(map[string]any)
+		if !ok {
+			continue
+		}
+		question, _ := item["question"].(string)
+		answer, _ := item["answer"].(string)
+		turns = append(turns, service.AskTurn{Question: question, Answer: answer})
+	}
+	return turns
 }
 
 // keywordFallback is what an install without an AI endpoint gets: the FTS

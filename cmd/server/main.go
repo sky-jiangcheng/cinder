@@ -19,11 +19,13 @@ package main
 import (
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"repotory/internal/aiaudit"
 	"strings"
 	"syscall"
@@ -68,13 +70,19 @@ func main() {
 	platform.SetupLogging("server", true)
 
 	port := flag.String("port", envOr("REPOTORY_HTTP_PORT", "18765"), "HTTP port for the headless API (loopback only)")
-	// webDist serves the built frontend (web/dist) from this process so a
+	// webDist serves the built frontend (web/dist-server) from this process so a
 	// browser can reach the SPA and the /api JSON-RPC bridge on a single
 	// origin — no separate dev server or cross-origin proxy required. Used by
 	// the rehearsal stack (.annotation-prep/rehearse) against a copy DB.
 	// Empty (default) leaves the server API-only, exactly as production runs.
-	webDist := flag.String("web-dist", envOr("REPOTORY_WEB_DIST", ""), "directory of the built web frontend to serve (optional, API-only when empty)")
+	webDist := flag.String("web-dist", envOr("REPOTORY_WEB_DIST", ""), "directory of the built web frontend (server build) to serve (optional, API-only when empty)")
 	flag.Parse()
+
+	if *webDist != "" {
+		if err := validateWebDist(*webDist); err != nil {
+			log.Fatalf("invalid --web-dist %q: %v", *webDist, err)
+		}
+	}
 
 	log.Printf("Cinder headless server %s starting on 127.0.0.1:%s (memory-layer contract %s)",
 		version.Version, *port, version.CoreVersion)
@@ -205,6 +213,28 @@ func envOr(key, def string) string {
 // payload). TestNewWebHandlerRouting pins this against httpapi's route set.
 func isAPIPath(p string) bool {
 	return p == "/api" || strings.HasPrefix(p, "/api/") || p == "/health"
+}
+
+// The desktop build uses vite's relative base ('./') so it can load from a
+// file:// URL. Served over HTTP that same relative base resolves against the
+// route (/project/assets/...), so every deep link is a blank page. Fail at
+// startup instead of making the user diagnose 404s in the browser console.
+var htmlAssetRef = regexp.MustCompile(`(?:src|href)="([^"]+)"`)
+
+func validateWebDist(dist string) error {
+	data, err := os.ReadFile(filepath.Join(dist, "index.html"))
+	if err != nil {
+		return fmt.Errorf("read index.html: %w", err)
+	}
+	for _, m := range htmlAssetRef.FindAllStringSubmatch(string(data), -1) {
+		ref := m[1]
+		if ref == "" || strings.HasPrefix(ref, "/") || strings.HasPrefix(ref, "#") ||
+			strings.Contains(ref, "://") || strings.HasPrefix(ref, "data:") {
+			continue
+		}
+		return fmt.Errorf("index.html references %q with a relative base; deep links will 404 — run `npm run build:server` in web/ and pass web/dist-server", ref)
+	}
+	return nil
 }
 
 // newWebHandler wraps the RPC mux with optional static SPA serving.

@@ -151,3 +151,32 @@ func TestIsAPIPathCoversHTTPAPIRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestValidateWebDist(t *testing.T) {
+	t.Run("absolute base accepted", func(t *testing.T) {
+		dist := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte(`<script src="/assets/app.js"></script>`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := validateWebDist(dist); err != nil {
+			t.Fatalf("server build rejected: %v", err)
+		}
+	})
+
+	t.Run("relative base rejected before serving", func(t *testing.T) {
+		dist := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte(`<script src="./assets/app.js"></script>`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		err := validateWebDist(dist)
+		if err == nil || !strings.Contains(err.Error(), "build:server") {
+			t.Fatalf("expected actionable error, got %v", err)
+		}
+	})
+
+	t.Run("missing index rejected", func(t *testing.T) {
+		if err := validateWebDist(t.TempDir()); err == nil {
+			t.Fatal("expected error for missing index.html")
+		}
+	})
+}

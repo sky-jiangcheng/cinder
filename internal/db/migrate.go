@@ -494,6 +494,10 @@ func upgradeSchema(db *sql.DB) error {
 		// additive; content_hash is stored next to the summary so an edited
 		// note is reported as stale rather than silently mis-quoted.
 		{id: 33, fn: EnsureNoteInsights},
+		// v34: answer feedback. One row per cited evidence item so the ranking
+		// ranking query is a single GROUP BY; no backfill, no change to existing
+		// content. Feedback is human-only and never edits the evidence itself.
+		{id: 34, fn: EnsureAnswerFeedback},
 	}
 
 	for _, m := range migrations {

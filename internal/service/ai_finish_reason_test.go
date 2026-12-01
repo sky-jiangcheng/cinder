@@ -99,7 +99,7 @@ func TestAskAIWithEvidenceReportsTruncation(t *testing.T) {
 	// encoding/json rather than a hand-escaped literal, which is where this kind
 	// of fixture usually goes wrong.
 	reply = mustJSON("length", `[{"type":"create_page","title":"很长的标题"}`)
-	ans, err := svc.AskAIWithEvidence(context.Background(), 0, "问题", EvidenceBudget{MaxItems: 1})
+	ans, err := svc.AskAIWithEvidence(context.Background(), 0, "问题", EvidenceBudget{MaxItems: 1}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestAskAIWithEvidenceReportsTruncation(t *testing.T) {
 	}
 
 	reply = mustJSON("stop", "完整答案")
-	ans, err = svc.AskAIWithEvidence(context.Background(), 0, "问题", EvidenceBudget{MaxItems: 1})
+	ans, err = svc.AskAIWithEvidence(context.Background(), 0, "问题", EvidenceBudget{MaxItems: 1}, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestAskAIWithEvidence_SlowAnswerStillArrives(t *testing.T) {
 	if err := db.SetConfig(svc.db, "ai_chat_model", "test-model"); err != nil {
 		t.Fatal(err)
 	}
-	ans, err := svc.AskAIWithEvidence(context.Background(), 0, "问题", EvidenceBudget{MaxItems: 1})
+	ans, err := svc.AskAIWithEvidence(context.Background(), 0, "问题", EvidenceBudget{MaxItems: 1}, nil)
 	if err != nil {
 		t.Fatalf("a slow answer inside the ceiling must not fail: %v", err)
 	}

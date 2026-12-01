@@ -171,6 +171,19 @@ initOnlineDetection()
 
 import type { Evidence, EvidenceAnswer } from './types'
 
+/**
+ * One earlier exchange of the panel's conversation, as `repotory_ask` and the
+ * streaming ask take it: oldest first, question and answer only.
+ *
+ * The words are the whole payload: the earlier evidence is NOT resent. Re-
+ * retrieving it would rank differently today and the model would cite pages
+ * that are not in this request's source list.
+ */
+export interface AskHistoryTurn {
+  question: string
+  answer: string
+}
+
 export interface AskStreamHandlers {
   /** Called once per content fragment as it decodes. */
   onDelta: (delta: string) => void
@@ -192,10 +205,18 @@ function normalizeDone(ev: Record<string, unknown>): EvidenceAnswer {
   }
 }
 
-function wailAskStream(projectId: number, question: string, handlers: AskStreamHandlers): () => void {
+function wailAskStream(
+  projectId: number,
+  question: string,
+  history: AskHistoryTurn[],
+  handlers: AskStreamHandlers,
+): () => void {
   let disposed = false
   let off: (() => void) | null = null
-  wail<{ stream_id: string }>('StartAskStream', projectId, question)
+  // Three positional arguments, not a request object: the Wails binding for
+  // StartAskStream takes (projectID, question, history), and a wrapper that
+  // reshapes it here would be a second contract to keep in step.
+  wail<{ stream_id: string }>('StartAskStream', projectId, question, history)
     .then(({ stream_id }) => {
       if (disposed) return
       const w = window as unknown as RuntimeGlobal
@@ -228,12 +249,17 @@ function wailAskStream(projectId: number, question: string, handlers: AskStreamH
   }
 }
 
-function httpAskStream(projectId: number, question: string, handlers: AskStreamHandlers): () => void {
+function httpAskStream(
+  projectId: number,
+  question: string,
+  history: AskHistoryTurn[],
+  handlers: AskStreamHandlers,
+): () => void {
   const ctrl = new AbortController()
   fetch(`${BASE}/ai/ask-stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project_id: projectId, question }),
+    body: JSON.stringify({ project_id: projectId, question, history }),
     signal: ctrl.signal,
   })
     .then(async (res) => {
@@ -296,10 +322,11 @@ function httpAskStream(projectId: number, question: string, handlers: AskStreamH
 export function askAIWithEvidenceStream(
   projectId: number,
   question: string,
+  history: AskHistoryTurn[],
   handlers: AskStreamHandlers,
 ): () => void {
-  if (isWails()) return wailAskStream(projectId, question, handlers)
-  return httpAskStream(projectId, question, handlers)
+  if (isWails()) return wailAskStream(projectId, question, history, handlers)
+  return httpAskStream(projectId, question, history, handlers)
 }
 
 // --- Wails runtime events -----------------------------------------------------

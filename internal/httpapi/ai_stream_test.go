@@ -86,3 +86,24 @@ func TestAskStreamErrorFrameWhenNotConfigured(t *testing.T) {
 		t.Fatalf("error path must not emit delta frames: %s", body)
 	}
 }
+
+// `history` is context, never the question: a body that carries it must reach
+// the same place as one that does not. A 400 here would make a client's
+// follow-up fail on a shape the server already accepts.
+func TestAskStreamAcceptsHistory(t *testing.T) {
+	h := newTestHandler(t)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/ai/ask-stream",
+		strings.NewReader(`{"project_id":1,"question":"and staging?","history":[{"question":"why 503?","answer":"it retries"}]}`))
+	req.Host = "127.0.0.1:18765"
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (history is optional context)", rec.Code)
+	}
+	// No endpoint is configured here, so the run ends in the error frame — the
+	// point is that it got that far instead of being rejected while decoding.
+	if !strings.Contains(rec.Body.String(), `"error"`) {
+		t.Fatalf("expected the not-configured error frame, got: %s", rec.Body.String())
+	}
+}

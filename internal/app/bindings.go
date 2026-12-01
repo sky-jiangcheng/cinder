@@ -12,6 +12,7 @@ import (
 	pluginruntime "repotory/internal/core/plugin/runtime"
 	"repotory/internal/db"
 	"repotory/internal/domain"
+	"repotory/internal/integrity"
 	"repotory/internal/service"
 	"repotory/internal/stats"
 	"repotory/internal/writerapi"
@@ -568,6 +569,18 @@ func (a *App) ExportNoteAsMarkdown(noteID int64) string { return a.svc.ExportNot
 // JSON array (ADR-0013 interop seam; provisional, OMP is pre-v1). limit<=0 = all.
 func (a *App) ExportMemoryJSON(limit int64) string { return a.svc.ExportMemoryJSON(int(limit)) }
 
+// ExportMemoryPack returns a schema-versioned, checksummed JSON pack of the
+// knowledge layer (notes, wiki pages, links, versions, project provenance).
+// Derived indexes are rebuilt locally, so they are deliberately not carried.
+func (a *App) ExportMemoryPack() (string, error) { return a.svc.ExportMemoryPack() }
+
+// ImportMemoryPack loads a pack into one existing project. Content hashes and
+// page slugs make a repeat import a no-op; links and versions follow remapped
+// ids. An explicit human target is required — no agent may pick it.
+func (a *App) ImportMemoryPack(projectID int64, payload string) (*service.ImportResult, error) {
+	return a.svc.ImportMemoryPack(projectID, payload)
+}
+
 // RunBackupNow produces today's local database snapshot immediately (VACUUM
 // INTO, ADR-0025 L1) and rotates old ones. The hourly ticker calls the same
 // path; this binding exists for a settings-page button and scripted runs.
@@ -775,7 +788,7 @@ func (a *App) AskAI(projectID int64, question string) (string, error) {
 // evidence it used, so the panel can render refs and offer 存为页面. AskAI stays
 // as the plain path (and as the no-evidence fallback inside this one).
 func (a *App) AskAIWithEvidence(projectID int64, question string) (*service.EvidenceAnswer, error) {
-	return a.svc.AskAIWithEvidence(context.Background(), projectID, question, service.DefaultEvidenceBudget)
+	return a.svc.AskAIWithEvidence(context.Background(), projectID, question, service.DefaultEvidenceBudget, nil)
 }
 
 // GetReviewConfig returns the daily-review settings (ADR-0053 D5).
@@ -879,8 +892,14 @@ type AskStreamResult = service.AskStreamResult
 // channel and uses the HTTP SSE endpoint (/api/ai/ask-stream) instead, so this
 // binding is deliberately absent from the /api/rpc bridge (rpcBlockedMethods).
 // The goroutine lifecycle (recover, deadline, dedup) lives in the service.
-func (a *App) StartAskStream(projectID int64, question string) (*AskStreamResult, error) {
-	return a.svc.StartAskStream(a.ctx, projectID, question, a.emitEvent)
+//
+// `history` is the panel's own tail (oldest first), so a follow-up reaches the
+// model with the exchange it refers to. It is a parameter rather than something
+// the backend remembers because the panel is the one holding the conversation:
+// the same questions reopened from local storage must continue the same way,
+// and a second window must not inherit the first one's context.
+func (a *App) StartAskStream(projectID int64, question string, history []service.AskTurn) (*AskStreamResult, error) {
+	return a.svc.StartAskStream(a.ctx, projectID, question, history, a.emitEvent)
 }
 
 // FileAnswerAsPage closes ADR-0014's query loop: a good answer becomes a `query`
@@ -1247,4 +1266,19 @@ func (a *App) OpenBrowserURL(rawURL string) error {
 	}
 	a.open(a.ctx, rawURL)
 	return nil
+}
+
+// IntegrityReport runs the six read-only data checks and returns their
+// structured results. It is the workbench twin of the repotory_integrity MCP
+// tool: FTS drift is the one failure that makes search quietly miss notes,
+// and until now the only way to see it was a terminal.
+func (a *App) IntegrityReport() *integrity.Report {
+	return a.svc.RunIntegrityChecks()
+}
+
+// RecordAnswerFeedback persists a human vote on an AI answer together with the
+// citations it used. An agent must not grade its own output, so this binding is
+// deliberately desktop-only; the vote only retunes future retrieval ranking.
+func (a *App) RecordAnswerFeedback(question, answer string, vote int, refs []string) error {
+	return a.svc.RecordAnswerFeedback(question, answer, vote, refs)
 }

@@ -133,7 +133,7 @@ func TestEvidenceMessagesCarryPrefetchedStats(t *testing.T) {
 	// what the block is, and a bare-phrase assert would trip on that.
 	const blockHeader = "Live measurements (queried from git"
 
-	statsMsgs := svc.evidenceMessages(context.Background(), pid, "昨日代码提交量", "")
+	statsMsgs := svc.evidenceMessages(context.Background(), pid, "昨日代码提交量", "", nil)
 	if len(statsMsgs) == 0 || statsMsgs[0].Role != "system" {
 		t.Fatal("evidenceMessages produced no system message")
 	}
@@ -141,7 +141,7 @@ func TestEvidenceMessagesCarryPrefetchedStats(t *testing.T) {
 		t.Errorf("stats question's system prompt has no measurement block:\n%s", statsMsgs[0].Content)
 	}
 
-	plainMsgs := svc.evidenceMessages(context.Background(), pid, "介绍一下这个项目的架构", "")
+	plainMsgs := svc.evidenceMessages(context.Background(), pid, "介绍一下这个项目的架构", "", nil)
 	if strings.Contains(plainMsgs[0].Content, blockHeader) {
 		t.Errorf("non-stats question got a measurement block:\n%s", plainMsgs[0].Content)
 	}

@@ -67,3 +67,42 @@ func TestAskRejectsOversizedPath(t *testing.T) {
 		t.Errorf("message = %q, want the length refusal", got)
 	}
 }
+
+// The history argument is context, not the question: a malformed one must
+// degrade to "no earlier turns", never to a call that fails without an answer.
+func TestAskHistoryFromArgsAcceptsWhatClientsSend(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  any
+		want int
+	}{
+		{"array of pairs", []any{
+			map[string]any{"question": "why 503?", "answer": "it retries"},
+			map[string]any{"question": "and staging?", "answer": "same"},
+		}, 2},
+		{"stringified array", `[{"question":"q","answer":"a"}]`, 1},
+		{"one bad entry is dropped, not fatal", []any{
+			map[string]any{"question": "kept", "answer": "a"},
+			"not-an-object",
+			map[string]any{"answer": "no question"},
+		}, 2},
+		{"nothing at all", nil, 0},
+		{"not json", "{nope", 0},
+		{"a number", 42.0, 0},
+	}
+	for _, tc := range cases {
+		got := askHistoryFromArgs(tc.raw)
+		if len(got) != tc.want {
+			t.Errorf("%s: got %d turns, want %d (%+v)", tc.name, len(got), tc.want, got)
+		}
+	}
+}
+
+// The parser stays honest about keys: it reads `question`/`answer`, so a caller
+// that sends some other shape gets no history rather than a half-filled one.
+func TestAskHistoryFromArgsReadsTheDocumentedKeys(t *testing.T) {
+	got := askHistoryFromArgs([]any{map[string]any{"query": "q", "reply": "a"}})
+	if len(got) != 1 || got[0].Question != "" {
+		t.Fatalf("got %+v, want one empty turn (the service drops it)", got)
+	}
+}

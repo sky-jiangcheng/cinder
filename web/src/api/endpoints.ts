@@ -23,6 +23,7 @@ import type {
   HeatmapResponse,
   ImportResult,
   ImportRun,
+  IntegrityReport,
   HandoffResult,
   HandoffTimelineEntry,
   KnowledgeSyncStatus,
@@ -1294,4 +1295,29 @@ export function getAppVersion(): Promise<string> {
   return call<{ version?: string }>({ method: 'Health', args: [] })
     .then(h => h?.version ?? '')
     .catch(() => '')
+}
+
+/** Run the six read-only integrity checks. FTS drift silently hides notes. */
+export function integrityReport(): Promise<IntegrityReport> {
+  return call<IntegrityReport>({ method: 'IntegrityReport' })
+}
+
+/** Record a human vote on an answer; refs are "page:12" / "note:7" strings. */
+export function recordAnswerFeedback(
+  question: string,
+  answer: string,
+  vote: -1 | 1,
+  refs: string[],
+): Promise<void> {
+  return call<void>({ method: 'RecordAnswerFeedback', args: [question, answer, vote, refs] })
+}
+
+/** Assemble a schema-versioned, checksummed JSON memory pack. */
+export function exportMemoryPack(): Promise<string> {
+  return call<string>({ method: 'ExportMemoryPack' })
+}
+
+/** Import a pack into one existing project. Content hashes and slugs dedupe. */
+export function importMemoryPack(projectId: number, payload: string): Promise<ImportResult> {
+  return call<ImportResult>({ method: 'ImportMemoryPack', args: [projectId, payload] })
 }

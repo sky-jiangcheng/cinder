@@ -140,6 +140,18 @@ func TestRPCBodySizeLimit(t *testing.T) {
 	}
 }
 
+// A memory pack is far larger than a handoff note. The old 1 MiB bridge cap
+// made the settings UI's import fail in the browser runtime before the
+// service ever saw the payload; the cap must leave room for that legitimate
+// write while still rejecting the oversize case above.
+func TestRPCAcceptsMemoryPackSizedBody(t *testing.T) {
+	h := newRPCHandler(t)
+	body := `{"method":"Echo","args":["` + strings.Repeat("a", 2<<20) + `"]}`
+	if code, _ := rpc(t, h, body); code != 200 {
+		t.Fatalf("memory-pack-sized body code=%d, want 200", code)
+	}
+}
+
 // A method whose context parameter is omitted gets the request context, not a
 // nil interface (which would panic the method on first ctx use).
 func TestRPCNilContextBecomesRequestContext(t *testing.T) {

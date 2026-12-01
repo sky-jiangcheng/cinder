@@ -13,8 +13,10 @@ import {
   captureClaudeHandoff,
   checkComponentUpdates,
   checkUpdate,
+  exportMemoryPack,
   getCommitDiff,
   getCommitFile,
+  importMemoryPack,
   searchCommits,
   fileAnswerAsPage,
   getAppVersion,
@@ -22,6 +24,7 @@ import {
   getProjects,
   listAIModelsConfigured,
   openBrowserURL,
+  recordAnswerFeedback,
   runComponentUpdate,
   searchAll,
   searchNotes,
@@ -225,5 +228,35 @@ describe('update endpoints', () => {
 
     callMock.mockRejectedValueOnce(new Error('backend down'))
     expect(await getAppVersion()).toBe('')
+  })
+})
+
+describe('answer feedback endpoint', () => {
+  it('sends the vote and evidence refs through the binding', async () => {
+    await recordAnswerFeedback('问题', '答案', -1, ['page:12', 'note:7'])
+    expect(callMock).toHaveBeenCalledWith({
+      method: 'RecordAnswerFeedback',
+      args: ['问题', '答案', -1, ['page:12', 'note:7']],
+    })
+  })
+})
+
+describe('memory pack endpoints', () => {
+  it('exportMemoryPack routes to the binding without inventing arguments', async () => {
+    const raw = '{"format":"cinder-memory-pack"}'
+    callMock.mockResolvedValueOnce(raw)
+    expect(await exportMemoryPack()).toBe(raw)
+    expect(callMock).toHaveBeenCalledWith({ method: 'ExportMemoryPack' })
+  })
+
+  it('importMemoryPack forwards the chosen project and the exact file payload', async () => {
+    const result = { synced: 3, updated: 0, skipped: 1 }
+    callMock.mockResolvedValueOnce(result)
+    const payload = '{"format":"cinder-memory-pack","schema":1}'
+    expect(await importMemoryPack(42, payload)).toBe(result)
+    expect(callMock).toHaveBeenCalledWith({
+      method: 'ImportMemoryPack',
+      args: [42, payload],
+    })
   })
 })

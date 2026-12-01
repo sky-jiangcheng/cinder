@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"regexp"
 	"repotory/internal/aiclient"
 	"repotory/internal/aitools"
 	"strings"
@@ -146,6 +147,13 @@ func (s *Service) GatherEvidence(ctx context.Context, projectID int64, query str
 
 	pages := s.evidencePages(query, projectID, lim, budget.Deadline)
 	notes := s.evidenceNotes(ctx, query, projectID, lim, start, budget.Deadline)
+	// Human feedback flows back into the next retrieval: cited pages/notes with a net
+	// positive vote move ahead of equally ranked ones, net negative ones fall
+	// back. With no votes this is a no-op, so every existing ranking contract
+	// (staged FTS prefix, graph expansion, handoff priority) stays byte-identical.
+	feedback := db.AnswerFeedbackScores(s.db)
+	rankByEvidenceFeedback(pages, feedback)
+	rankByEvidenceFeedback(notes, feedback)
 	// Handoff records ride their own channel (ADR-0040 决策 2): they are what
 	// the previous session left behind, and keyword search cannot find them
 	// reliably (English titles, a fixed template body). They lead the note
@@ -699,12 +707,48 @@ type EvidenceAnswer struct {
 	Truncated bool `json:"truncated,omitempty"`
 }
 
+// AskTurn is one earlier exchange of the conversation being continued: the
+// question as the reader asked it, and the answer that was given.
+//
+// Only TEXT travels. The earlier evidence is not re-retrieved — it was already
+// used, and re-running retrieval for an old question would rank differently
+// (that is why EvidenceAnswer carries its evidence in the first place). The
+// bracketed refs in the earlier answer are stripped on the way in: they point
+// into a source list this request does not resend, so a surviving "[P1]" would
+// resolve against whatever THIS turn's first source happens to be, which is a
+// citation to the wrong page.
+type AskTurn struct {
+	Question string `json:"question"`
+	Answer   string `json:"answer"`
+}
+
+const (
+	// askHistoryMaxTurns bounds the earlier exchanges carried into one prompt.
+	// A conversation is a conversation, but the prompt is not free: each turn
+	// adds an answer the model must read before it can answer the new question.
+	askHistoryMaxTurns = 8
+	// askHistoryQuestionRunes / askHistoryAnswerRunes are per-turn clips. An
+	// earlier question is context, not content; an earlier answer may be long,
+	// and its tail is where the detailed reasoning is.
+	askHistoryQuestionRunes = 600
+	askHistoryAnswerRunes   = 1600
+)
+
+// askRefPattern matches the citation form formatEvidenceAnswer produces.
+// Only P/N refs are touched: "[0]" indexing into an array is untouched code.
+var askRefPattern = regexp.MustCompile(`\s?\[[PN][0-9]+\]`)
+
 // evidenceMessages assembles the system/user message list for an
-// evidence-backed ask: L3+L2 orientation, the retrieved evidence block, then
-// the question. Shared by the sync and streaming paths so the answer content
-// cannot drift between transports (the streaming claim is "same answer,
-// delivered sooner", which requires identical prompts).
-func (s *Service) evidenceMessages(ctx context.Context, projectID int64, question, ev string) []aiclient.Message {
+// evidence-backed ask: L3+L2 orientation, the retrieved evidence block, the
+// earlier turns of this conversation, then the question. Shared by the sync and
+// streaming paths so the answer content cannot drift between transports (the
+// streaming claim is "same answer, delivered sooner", which requires identical
+// prompts).
+func (s *Service) evidenceMessages(ctx context.Context, projectID int64, question, ev string, history []AskTurn) []aiclient.Message {
+	// Normalized ONCE, here: the cap and the clipping are prompt budget, and a
+	// caller-supplied 30-turn history is not something each transport should be
+	// trusted to have already trimmed.
+	history = normalizeHistory(history)
 	messages := []aiclient.Message{}
 	// Orientation is assembled for EVERY scope (ADR-0040 决策 1) — it now lives
 	// in contextBlock alongside the pre-L2 fallback; the unscoped case used to
@@ -720,9 +764,95 @@ func (s *Service) evidenceMessages(ctx context.Context, projectID int64, questio
 	// contract matters as much as the list: some providers train models to
 	// emit calls as inline text, which only reaches execution when the model
 	// understands the call→result→continue round-trip.
-	messages = append(messages, aiclient.Message{Role: "system", Content: s.toolHeader() + s.prefetchStatsBlock(ctx, projectID, question) + s.contextBlock(ctx, projectID, ev)})
+	messages = append(messages, aiclient.Message{Role: "system", Content: s.toolHeader() + s.prefetchStatsBlock(ctx, projectID, question) + s.contextBlock(ctx, projectID, ev) + historyHeader(history)})
+	messages = append(messages, historyMessages(history)...)
 	messages = append(messages, aiclient.Message{Role: "user", Content: question})
 	return messages
+}
+
+// historyHeader tells the model what the messages before the question are, and
+// what happened to their citations.
+//
+// Without it the earlier answers read as part of the memory block in the system
+// prompt, and their refs (when a caller passes the tool's raw text) would look
+// like refs into the CURRENT source list. Both are wrong in the same way: the
+// model would cite a page it never retrieved.
+func historyHeader(history []AskTurn) string {
+	if len(history) == 0 {
+		return ""
+	}
+	return "\nThis question continues a conversation: the messages before it are " +
+		"earlier questions and answers of this one. Build on them, and say so " +
+		"when your answer relies on one (\"earlier in this conversation…\"). Their " +
+		"bracketed citations were removed on purpose — those source lists are not " +
+		"repeated here, so cite only the evidence in THIS request."
+}
+
+// historyMessages renders the earlier turns as ordinary user/assistant
+// messages, oldest first.
+func historyMessages(history []AskTurn) []aiclient.Message {
+	if len(history) == 0 {
+		return nil
+	}
+	out := make([]aiclient.Message, 0, len(history)*2)
+	for _, turn := range history {
+		out = append(out,
+			aiclient.Message{Role: "user", Content: turn.Question},
+			aiclient.Message{Role: "assistant", Content: turn.Answer},
+		)
+	}
+	return out
+}
+
+// normalizeHistory keeps the most recent turns, clips them, and removes the
+// parts of an earlier answer that do not survive a resend.
+func normalizeHistory(history []AskTurn) []AskTurn {
+	if len(history) == 0 {
+		return nil
+	}
+	out := make([]AskTurn, 0, len(history))
+	for _, turn := range history {
+		q := strings.TrimSpace(turn.Question)
+		a := strings.TrimSpace(turn.Answer)
+		if q == "" || a == "" {
+			// A question with no answer is not an exchange: it would arrive as
+			// two consecutive user messages, which some providers reject and
+			// none of them should have to guess about.
+			continue
+		}
+		out = append(out, AskTurn{
+			Question: clipText(q, askHistoryQuestionRunes),
+			// Order matters: the source block is cut BEFORE the refs are
+			// stripped, because removing "[P1]" first changes the "Sources:"
+			// line enough that the marker no longer matches.
+			Answer: clipText(askRefPattern.ReplaceAllString(stripSourcesSection(a), ""), askHistoryAnswerRunes),
+		})
+	}
+	if len(out) > askHistoryMaxTurns {
+		out = out[len(out)-askHistoryMaxTurns:]
+	}
+	return out
+}
+
+// stripSourcesSection drops a trailing "Sources:" block.
+//
+// The panel parses the source list out before it stores an answer, but an agent
+// calling the tool directly has the raw text. Resending that block as if the
+// model had written it turns a source list into prose the model might quote.
+func stripSourcesSection(answer string) string {
+	if at := strings.LastIndex(answer, "\n\nSources:\n"); at >= 0 {
+		return strings.TrimSpace(answer[:at])
+	}
+	return answer
+}
+
+// clipText trims to max runes on a rune boundary, marking the cut.
+func clipText(text string, max int) string {
+	runes := []rune(text)
+	if len(runes) <= max {
+		return text
+	}
+	return strings.TrimSpace(string(runes[:max])) + " …"
 }
 
 // toolHeader is the environment half of the system prompt: today's date and
@@ -775,7 +905,14 @@ func (s *Service) contextBlock(ctx context.Context, projectID int64, ev string) 
 	}
 }
 
-func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, question string, budget EvidenceBudget) (*EvidenceAnswer, error) {
+// AskAIWithEvidence answers `question`, optionally continuing a conversation.
+//
+// `history` is the earlier exchanges of the same conversation, oldest first;
+// pass nil for a first question. The model sees them as ordinary user/assistant
+// messages before the new question, which is what makes a follow-up ("and that
+// one?") answerable — retrieval alone only finds what the words match, and the
+// words of a follow-up match nothing.
+func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, question string, budget EvidenceBudget, history []AskTurn) (*EvidenceAnswer, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return nil, fmt.Errorf("question is required")
@@ -785,7 +922,7 @@ func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, questi
 		return nil, err
 	}
 	ev := s.GatherEvidence(ctx, projectID, question, budget)
-	messages := s.evidenceMessages(ctx, projectID, question, ev.Render())
+	messages := s.evidenceMessages(ctx, projectID, question, ev.Render(), history)
 
 	reply, finishReason, err := aitools.Ask(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), s.toolRegistry, aiAskTimeout)
 	if err != nil {
@@ -805,11 +942,15 @@ func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, questi
 // Calling), each tool call start and result is delivered to onToolCall /
 // onToolResult so the UI can render "querying yesterday's code volume" etc.
 // It still returns the fully received answer.
+// AskAIWithEvidenceStream is AskAIWithEvidence with the answer delivered as it
+// forms. `history` is the same earlier-exchange list the synchronous path takes:
+// the stream is a transport, not a different conversation.
 func (s *Service) AskAIWithEvidenceStream(
 	ctx context.Context,
 	projectID int64,
 	question string,
 	budget EvidenceBudget,
+	history []AskTurn,
 	onDelta func(string),
 	onToolCall func(id, name string),
 	onToolResult func(id string, result any),
@@ -823,7 +964,7 @@ func (s *Service) AskAIWithEvidenceStream(
 		return nil, err
 	}
 	ev := s.GatherEvidence(ctx, projectID, question, budget)
-	messages := s.evidenceMessages(ctx, projectID, question, ev.Render())
+	messages := s.evidenceMessages(ctx, projectID, question, ev.Render(), history)
 
 	reply, reason, err := aitools.AskStream(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), s.toolRegistry, onDelta, onToolCall, onToolResult, aiAskTimeout)
 	if err != nil {
@@ -846,7 +987,14 @@ type AskStreamResult struct {
 // background goroutine and returns at once with a stream id. The Wails binding
 // supplies emit, so the transport stays in the UI layer while recover,
 // cancellation and deduplication live here.
-func (s *Service) StartAskStream(ctx context.Context, projectID int64, question string, emit func(string, any)) (*AskStreamResult, error) {
+//
+// `history` is the panel's earlier exchanges (oldest first). The desktop panel
+// used to send one question at a time on the theory that its own feed WAS the
+// conversation — but the feed only holds the words; the model is called fresh
+// each time, so a follow-up ("and staging?") reached it with nothing to attach
+// "and" to. The panel now sends the tail it is showing, and this is where it
+// enters the prompt.
+func (s *Service) StartAskStream(ctx context.Context, projectID int64, question string, history []AskTurn, emit func(string, any)) (*AskStreamResult, error) {
 	if ctx == nil {
 		ctx = s.bgCtx
 	}
@@ -870,7 +1018,7 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 			return
 		}
 		ans, err := s.AskAIWithEvidenceStream(
-			streamCtx, projectID, question, DefaultEvidenceBudget,
+			streamCtx, projectID, question, DefaultEvidenceBudget, history,
 			func(delta string) {
 				send(map[string]any{"type": "delta", "delta": delta})
 			},
