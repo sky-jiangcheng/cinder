@@ -24,6 +24,7 @@ import BrandMark from './BrandMark'
 import { NAV_ENTRIES } from './navEntries'
 import { getUpdateState, subscribeUpdateState } from '../api/updateStatus'
 import { reviewNotifyCount } from '../api/client'
+import { isDigestUnread, loadDigest, onDigestChange, readDigestConfig } from '../api/digest'
 import { getCurrentLanguage, setLanguage } from '../i18n'
 import type { ThemeMode } from '../utils/theme'
 import s from './SideRail.module.css'
@@ -66,6 +67,27 @@ export default function SideRail({ themeMode, onThemeChange }: Props) {
       .then(n => { if (!cancelled) setReviewDot(n) })
       .catch(() => { /* no dot; the page still works */ })
     return () => { cancelled = true }
+  }, [pathname])
+
+  // The weekly digest is an opt-in, local-only summary. Navigation must stay
+  // usable if any of its three feeds fails, so every error means "no dot".
+  const [digestDot, setDigestDot] = useState(false)
+
+  useEffect(() => {
+    let cancelled = false
+    const refresh = () => {
+      const cfg = readDigestConfig()
+      if (!cfg.enabled) {
+        setDigestDot(false)
+        return
+      }
+      loadDigest()
+        .then(d => { if (!cancelled) setDigestDot(isDigestUnread(cfg, d)) })
+        .catch(() => { if (!cancelled) setDigestDot(false) })
+    }
+    refresh()
+    const off = onDigestChange(refresh)
+    return () => { cancelled = true; off() }
   }, [pathname])
 
   useEffect(() => {
@@ -119,6 +141,9 @@ export default function SideRail({ themeMode, onThemeChange }: Props) {
               )}
               {entry.to === '/code-review' && reviewDot > 0 && (
                 <span className={s.updateDot} title={t('nav.reviewNeedsAttention', { count: reviewDot })} />
+              )}
+              {entry.to === '/inbox' && digestDot && (
+                <span className={s.updateDot} title={t('nav.digestUnread')} />
               )}
             </Link>
           )

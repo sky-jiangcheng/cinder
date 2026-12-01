@@ -8,6 +8,9 @@
     "main": "Main navigation",
     "language": "Switch language",
     "review": "Review",
+    "inbox": "Inbox",
+    "digestUnread": "This week has new digest items",
+
     "theme": "Theme",
     "updateAvailable": "Version v{{version}} is available",
     "themes": {
@@ -35,6 +38,62 @@
     "scopeAllShort": "Library",
     "pendingNoneProject": "No pending pages for {{project}}",
     "recentEmptyProject": "No approved pages for {{project}} yet"
+  },
+  "onboarding": {
+    "title": "Welcome to Cinder",
+    "skip": "Skip guide",
+    "next": "Next",
+    "done": "Done",
+    "progress": "Step {{current}} of {{total}}",
+    "step0Hint": "1 / 3 · Pick what you want to do",
+    "step1Hint": "2 / 3 · Check the AI connection",
+    "step2Hint": "3 / 3 · Choose a starting point",
+    "scenarioTitle": "What will you use Cinder for?",
+    "aiTitle": "AI connection",
+    "aiChecking": "Checking AI configuration…",
+    "aiReady": "An AI endpoint and model are configured — you can ask right away.",
+    "aiMissing": "No AI endpoint yet. Search and note-taking still work; you can add one in Settings later.",
+    "aiConfigure": "Configure AI",
+    "startTitle": "Start here",
+    "startDesc": "Ordered by your choice — the left rail leads anywhere else.",
+    "scenario": {
+      "code": "Codebase knowledge",
+      "codeDesc": "Scan repositories so answers cite real code and docs",
+      "notes": "Project notes",
+      "notesDesc": "Capture decisions and handoffs in notes and todos",
+      "explore": "Just exploring",
+      "exploreDesc": "Ask a question and learn while you use it"
+    },
+    "action": {
+      "ask": "Ask a question",
+      "askDesc": "Search the knowledge base in plain language, with sources",
+      "scan": "Scan a repository",
+      "scanDesc": "Add a scan root to turn code and docs into context",
+      "project": "Open projects",
+      "projectDesc": "Browse projects, notes and recent knowledge pages"
+    }
+  },
+  "digest": {
+    "title": "This week",
+    "desc": "Subscribe to handoffs, new ADRs and high-severity findings. Everything is read live from the owning pages — nothing is generated or written to notes.",
+    "enable": "Subscribe",
+    "empty": "Nothing recorded this week",
+    "markRead": "Mark as read",
+    "source": {
+      "handoff": "Handoffs",
+      "adr": "New ADRs",
+      "alert": "High findings"
+    }
+  },
+  "inbox": {
+    "title": "Action inbox",
+    "desc": "Everything that needs a decision, in one place.",
+    "total": "{{count}} open items",
+    "todos": "Open todos",
+    "pending": "Pages awaiting review",
+    "merge": "Merge suggestions",
+    "jobs": "Failed jobs",
+    "code": "Code review findings"
   },
   "home": {
     "title": "Home",
@@ -327,6 +386,15 @@
     "previewFailed": "Preview failed: {{msg}}",
     "actionsDesc": "Manually trigger a full rescan to refresh all repository statistics.",
     "rescanAll": "Rescan all projects now",
+    "guideTitle": "Getting started",
+    "guideDesc": "A three-step tour of the core paths. Safe to replay; it never changes existing configuration.",
+    "guideReplay": "Replay first-run guide",
+    "healthTitle": "Knowledge base health",
+    "healthDesc": "Read-only checks for index drift, orphans, scan coverage and cache freshness. FTS drift is the one failure that silently hides notes from search.",
+    "healthRun": "Run checks",
+    "healthRunning": "Checking…",
+    "healthScore": "Health {{score}} · {{verdict}}",
+    "healthFailed": "Check failed: {{msg}}",
     "backupTitle": "Database backup",
     "backupDesc": "Take today's local database snapshot right away (stored under backups/ in the data directory). After the first successful snapshot of the day, further manual or automatic backups that day are no-ops.",
     "backupNow": "Back up now",

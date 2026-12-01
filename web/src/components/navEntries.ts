@@ -14,6 +14,7 @@ export interface NavEntry {
 
 export const NAV_ENTRIES: NavEntry[] = [
   { to: '/', labelKey: 'nav.home', icon: 'home', active: p => p === '/' },
+  { to: '/inbox', labelKey: 'nav.inbox', icon: 'layers', active: p => p.startsWith('/inbox') },
   { to: '/dashboard', labelKey: 'nav.dashboard', icon: 'grid', active: p => p.startsWith('/dashboard') || p.startsWith('/project') },
   { to: '/knowledge', labelKey: 'nav.knowledge', icon: 'book', active: p => p.startsWith('/knowledge') || p.startsWith('/wiki') },
   { to: '/review', labelKey: 'nav.review', icon: 'check', active: p => p.startsWith('/review') },
