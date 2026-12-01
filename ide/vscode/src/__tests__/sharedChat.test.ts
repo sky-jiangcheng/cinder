@@ -195,6 +195,24 @@ test("the webview script compiles and supports IME-safe submit and shared topics
   assert.ok(script);
   assert.doesNotThrow(() => new Script(script));
   assert.match(html, /ev\.isComposing/);
-  assert.match(html, /Conversation topic/);
+  assert.match(html, /aria-label="Shared conversations"/);
   assert.match(html, /type: 'sharedSelect'/);
+});
+
+// A shared thread is a conversation on every machine that opens it: a follow-up
+// asked here must see what the other panel answered, so the tail comes from the
+// server's read rather than from this panel's memory.
+test("a shared follow-up carries the thread's own tail", async () => {
+  const f = fixture();
+  await f.chat.create("Architecture");
+  await f.chat.send("Why this design?", async () => "A shared store avoids divergent histories.");
+  const seen: Array<Array<{ question: string; answer: string }>> = [];
+  await f.chat.send("And the trade-off?", async (_question, history) => {
+    seen.push(history);
+    return "More writes on the critical path.";
+  });
+  assert.deepEqual(seen[0], [
+    { question: "Why this design?", answer: "A shared store avoids divergent histories." },
+  ]);
+  f.chat.dispose();
 });

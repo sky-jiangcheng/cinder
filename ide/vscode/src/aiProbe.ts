@@ -60,6 +60,45 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 }
 
 /**
+ * Extra sends allowed when the endpoint answers 429 (provider quota, not the
+ * path). Three retries at 1s/2s/4s: a "max connections" rejection clears only
+ * when the server's own pool drains, so a sub-second backoff just re-hits the
+ * full pool. Mirrors the JetBrains ProviderProbe.
+ */
+const PROBE_RETRY_MAX = 3;
+const PROBE_RETRY_BASE_MS = 1000;
+const PROBE_RETRY_WAIT_CAP_MS = 5000;
+
+/**
+ * Backoff before retry N: honour a numeric Retry-After when the server sends
+ * one, otherwise double from the base. Both stay inside the wait cap so a
+ * throttled endpoint cannot stall the settings page.
+ */
+function retryDelayMs(attempt: number, retryAfter: string | null): number {
+  const secs = retryAfter === null ? NaN : Number(retryAfter.trim());
+  if (Number.isFinite(secs)) return Math.min(Math.max(secs * 1000, 0), PROBE_RETRY_WAIT_CAP_MS);
+  return Math.min(PROBE_RETRY_BASE_MS * 2 ** attempt, PROBE_RETRY_WAIT_CAP_MS);
+}
+
+/**
+ * Send a probe request, re-sending the SAME url on 429 up to PROBE_RETRY_MAX
+ * times. A 429 is the account's concurrency/quota behind the endpoint, not a
+ * property of the path, so walking to the next candidate would be wrong:
+ * unlike a 404, no sibling URL can answer it. Probe bodies are fixed, so
+ * re-sending never double-bills. Mirrors the JetBrains ProviderProbe.
+ */
+async function fetchRetrying429(url: string, init: RequestInit): Promise<{ res: Response; text: string }> {
+  let attempt = 0;
+  while (true) {
+    const res = await fetchWithTimeout(url, init, PROBE_TIMEOUT_MS);
+    const text = await res.text().catch(() => "");
+    if (res.status !== 429 || attempt >= PROBE_RETRY_MAX) return { res, text };
+    await new Promise((r) => setTimeout(r, retryDelayMs(attempt, res.headers.get("retry-after"))));
+    attempt++;
+  }
+}
+
+/**
  * Parse a /models body: the OpenAI shape ({"data":[{"id"}]}) first, then
  * Ollama's native ({"models":[{"name"}]}). Sorted like the server sorts them.
  */
@@ -165,13 +204,13 @@ export async function probeModels(rawBase: string, apiKey: string): Promise<Prob
   let lastBody = "";
   for (const url of candidates) {
     let res: Response;
+    let text: string;
     try {
-      res = await fetchWithTimeout(url, { headers: authHeaders(apiKey) }, PROBE_TIMEOUT_MS);
+      ({ res, text } = await fetchRetrying429(url, { headers: authHeaders(apiKey) }));
     } catch (err) {
       lastNet = err;
       continue;
     }
-    let text = await res.text().catch(() => "");
     // Transient-flavour rejection (404 page / relay 400): retry the SAME url
     // once after a short backoff — provider risk-control windows and edge
     // blips are exactly the failure a single retry absorbs. Probe traffic is
@@ -180,8 +219,7 @@ export async function probeModels(rawBase: string, apiKey: string): Promise<Prob
     if (pathRejected(res.status, text)) {
       await new Promise((r) => setTimeout(r, 1200));
       try {
-        res = await fetchWithTimeout(url, { headers: authHeaders(apiKey) }, PROBE_TIMEOUT_MS);
-        text = await res.text().catch(() => "");
+        ({ res, text } = await fetchRetrying429(url, { headers: authHeaders(apiKey) }));
       } catch (err) {
         lastNet = err;
         continue;
@@ -194,6 +232,11 @@ export async function probeModels(rawBase: string, apiKey: string): Promise<Prob
     }
     if (res.status === 401 || res.status === 403) {
       throw new Error(`auth failed (${res.status}) — check the API key`);
+    }
+    if (res.status === 429) {
+      throw new Error(
+        `rate limited by the endpoint (429) after ${PROBE_RETRY_MAX + 1} attempts — the provider's quota is exhausted, not a config error: ${bodySummary(text)}`,
+      );
     }
     if (res.status !== 200) {
       throw new Error(`AI endpoint returned ${res.status}: ${bodySummary(text)}`);
@@ -229,36 +272,27 @@ export async function probeChat(rawBase: string, model: string, apiKey: string):
   let lastBody = "";
   for (const url of candidates) {
     let res: Response;
+    let text: string;
     try {
-      res = await fetchWithTimeout(
-        url,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json", ...authHeaders(apiKey) },
-          body,
-        },
-        PROBE_TIMEOUT_MS,
-      );
+      ({ res, text } = await fetchRetrying429(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authHeaders(apiKey) },
+        body,
+      }));
     } catch (err) {
       lastNet = err;
       continue;
     }
-    let text = await res.text().catch(() => "");
     // Same transient-rejection retry as probeModels (mirrors aiclient.probePost):
     // probe bodies are the fixed "Reply with exactly: OK", so re-sending is safe.
     if (pathRejected(res.status, text)) {
       await new Promise((r) => setTimeout(r, 1200));
       try {
-        res = await fetchWithTimeout(
-          url,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json", ...authHeaders(apiKey) },
-            body,
-          },
-          PROBE_TIMEOUT_MS,
-        );
-        text = await res.text().catch(() => "");
+        ({ res, text } = await fetchRetrying429(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders(apiKey) },
+          body,
+        }));
       } catch (err) {
         lastNet = err;
         continue;
@@ -271,6 +305,11 @@ export async function probeChat(rawBase: string, model: string, apiKey: string):
     }
     if (res.status === 401 || res.status === 403) {
       throw new Error(`auth failed (${res.status}) — check the API key`);
+    }
+    if (res.status === 429) {
+      throw new Error(
+        `rate limited by the endpoint (429) after ${PROBE_RETRY_MAX + 1} attempts — the provider's quota is exhausted, not a config error: ${bodySummary(text)}`,
+      );
     }
     if (res.status !== 200) {
       throw new Error(`AI endpoint returned ${res.status}: ${bodySummary(text)}`);

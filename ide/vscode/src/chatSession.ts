@@ -23,6 +23,7 @@
 //           of pretending the count is everything.
 import { SharedChat } from "./sharedChat.js";
 import { probeChat, probeModels } from "./aiProbe.js";
+import { askHistory, conversationMatches, conversationTitle, newConversationId } from "./chatHistory.js";
 import {
   excerpt,
   hitText,
@@ -45,6 +46,7 @@ import type {
   HitCard,
   Mode,
   ProjectOption,
+  SavedConversation,
   ScopeState,
   Turn,
   ViewMessage,
@@ -70,6 +72,26 @@ export interface Transport {
   serverUrl(): string;
   /** The folder the session is standing in, if any. */
   workspacePath(): string | undefined;
+  /**
+   * Ask the human before a destructive action.
+   *
+   * Absent means NO consent: a client that cannot ask must not delete, so the
+   * store is never emptied by a caller that quietly skipped the question.
+   */
+  confirm?(message: string, okLabel: string): Promise<boolean>;
+}
+
+/**
+ * Where finished conversations are kept between editor sessions.
+ *
+ * A port like Transport: the session stays testable without a file, and
+ * chatHistory.ts is the only thing that touches the disk.
+ */
+export interface ConversationHistory {
+  all(): Promise<SavedConversation[]>;
+  upsert(conversation: SavedConversation): Promise<void>;
+  delete(id: string): Promise<void>;
+  clear(): Promise<void>;
 }
 
 /** The prefix the ask tool uses when the configured AI endpoint failed. */
@@ -90,6 +112,9 @@ export class ChatSession {
   private mode: Mode = "ask";
   private scope: ScopeState = { projectId: 0, projectName: "", repository: "", locked: false };
 
+  /** The conversation the feed is showing; its id is what history saves. */
+  private conversationId = newConversationId();
+
   /** Set by the extension: the scope changed (the status bar shows it). */
   onScopeChanged?: (scope: ScopeState) => void;
 
@@ -98,6 +123,12 @@ export class ChatSession {
   constructor(
     private readonly transport: Transport,
     private readonly post: (message: ViewMessage) => void,
+    /**
+     * Where finished conversations are kept. Undefined in tests and in any
+     * caller that only wants the in-memory feed — history is an addition,
+     * never a precondition for asking.
+     */
+    private readonly history?: ConversationHistory,
   ) {
     this.shared = new SharedChat(transport, state => this.post({
       type: "sharedState", ...state, turns: state.threadId ? state.turns : this.turns,
@@ -125,6 +156,159 @@ export class ChatSession {
     return this.scope.repository
       ? `${this.scope.projectName} · ${this.scope.repository}`
       : this.scope.projectName;
+  }
+
+  // ------------------------------------------------------- the local history
+  //
+  // The panel's own conversations, kept in a file next to the extension's
+  // state. Nothing here goes through MCP or the local service: a history list
+  // is per-user and local, and opening an old conversation must work while
+  // the AI endpoint is down.
+
+  /** Start a fresh conversation; the one on screen is saved first. */
+  async newConversation(): Promise<void> {
+    await this.persist();
+    await this.resetFeed();
+    await this.postHistory();
+  }
+
+  /** Show a saved conversation. */
+  async openConversation(id: string): Promise<void> {
+    await this.persist();
+    const saved = await this.findConversation(id);
+    if (!saved) {
+      this.announce("warn", "That conversation is no longer in the history.");
+      await this.postHistory();
+      return;
+    }
+    // History is local, so opening one leaves the shared surface: the feed
+    // cannot show a local conversation and a shared one at the same time.
+    if (this.shared.active) await this.shared.select(null);
+    this.turns = saved.turns.map(restored);
+    this.counter = highestTurnNumber(this.turns);
+    this.conversationId = saved.id;
+    this.post({ type: "conversation", turns: this.turns, conversationId: this.conversationId });
+    await this.postHistory();
+  }
+
+  /** Remove one saved conversation, after asking. */
+  async deleteConversation(id: string): Promise<void> {
+    const store = this.history;
+    if (!store) return;
+    const saved = await this.findConversation(id);
+    const title = saved?.title ?? "this conversation";
+    const ok = await this.transport.confirm?.(
+      `Delete “${title}” from this panel's history?`,
+      "Delete",
+    );
+    if (!ok) return;
+    try {
+      await store.delete(id);
+    } catch (err) {
+      this.announce("error", `Could not delete that conversation: ${errorText(err)}`);
+      return;
+    }
+    // The row on screen is gone: showing it while the list no longer has it
+    // would be a conversation that cannot be saved again under its own name.
+    if (id === this.conversationId) await this.resetFeed();
+    await this.postHistory();
+  }
+
+  /** Empty the history, after asking. The feed keeps what is on screen. */
+  async clearHistory(): Promise<void> {
+    const store = this.history;
+    if (!store) return;
+    let count = 0;
+    try {
+      count = (await store.all()).length;
+    } catch {
+      return;
+    }
+    if (!count) return;
+    const ok = await this.transport.confirm?.(
+      `Delete all ${count} saved conversation${count === 1 ? "" : "s"}? This cannot be undone.`,
+      "Clear all",
+    );
+    if (!ok) return;
+    try {
+      await store.clear();
+    } catch (err) {
+      this.announce("error", `Could not clear the history: ${errorText(err)}`);
+      return;
+    }
+    await this.postHistory();
+  }
+
+  /** Hand the panel the list it shows in the history sheet. */
+  async postHistory(needle = ""): Promise<void> {
+    const store = this.history;
+    if (!store) {
+      this.post({ type: "history", conversations: [], currentId: this.conversationId });
+      return;
+    }
+    try {
+      const all = await store.all();
+      this.post({
+        type: "history",
+        currentId: this.conversationId,
+        conversations: all
+          .filter((c) => conversationMatches(c, needle))
+          .map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, turns: c.turns.length })),
+      });
+    } catch (err) {
+      // A history that cannot be read is not a panel that cannot answer.
+      this.announce("warn", `Could not read the conversation history: ${errorText(err)}`);
+      this.post({ type: "history", conversations: [], currentId: this.conversationId });
+    }
+  }
+
+  private async findConversation(id: string): Promise<SavedConversation | undefined> {
+    const store = this.history;
+    if (!store) return undefined;
+    try {
+      return (await store.all()).find((c) => c.id === id);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Empty the feed and start a new conversation id (the old one is saved). */
+  private async resetFeed(): Promise<void> {
+    if (this.shared.active) await this.shared.select(null);
+    this.turns = [];
+    this.counter = 0;
+    this.conversationId = newConversationId();
+    this.post({ type: "conversation", turns: [], conversationId: this.conversationId });
+  }
+
+  /**
+   * Write the conversation to the history store.
+   *
+   * Card bodies are dropped — they are fetched again when a card is opened,
+   * and a note body frozen at save time would go stale without saying so. A
+   * turn still in flight is not stored: it has no answer to come back to.
+   *
+   * A failed write is swallowed: history is an addition, never a precondition
+   * for asking, and the announce bar has nothing better to say about it.
+   */
+  private async persist(): Promise<void> {
+    const store = this.history;
+    if (!store) return;
+    const finished = this.turns.filter((t) => t.state !== "pending");
+    if (!finished.length) return;
+    try {
+      await store.upsert({
+        id: this.conversationId,
+        title: conversationTitle(finished[0]?.query ?? ""),
+        updatedAt: Date.now(),
+        turns: finished.map((t) => ({
+          ...t,
+          cards: t.cards?.map((c) => ({ ...c, detail: undefined })),
+        })),
+      });
+    } catch {
+      /* see above */
+    }
   }
 
   /**
@@ -196,6 +380,22 @@ export class ChatSession {
         break;
       case "submit":
         await this.run(msg.query, msg.mode);
+        break;
+      // ---- the local conversation history ------------------------------------
+      case "historyLoad":
+        await this.postHistory(msg.needle);
+        break;
+      case "historyOpen":
+        await this.openConversation(msg.id);
+        break;
+      case "historyDelete":
+        await this.deleteConversation(msg.id);
+        break;
+      case "historyClear":
+        await this.clearHistory();
+        break;
+      case "historyNew":
+        await this.newConversation();
         break;
       case "mode":
         this.mode = msg.mode;
@@ -467,8 +667,10 @@ export class ChatSession {
     if (!text) return;
     if (this.shared.active && (mode ?? this.mode) === "ask") {
       const threadId = this.shared.threadId!;
-      const sent = await this.shared.send(text, async question => {
-        const result = await this.transport.callTool("repotory_ask", { query: question });
+      const sent = await this.shared.send(text, async (question, history) => {
+        const args: Record<string, unknown> = { query: question };
+        if (history.length) args.history = history;
+        const result = await this.transport.callTool("repotory_ask", args);
         if (result.startsWith(ASK_ERROR_PREFIX)) {
           throw new Error(aiFailureHint(result.slice(ASK_ERROR_PREFIX.length).trim()));
         }
@@ -493,18 +695,23 @@ export class ChatSession {
       else await this.runPages(turn);
     } catch (err) {
       turn.state = "error";
-      turn.error = err instanceof Error ? err.message : String(err);
+      turn.error = aiFailureHint(err instanceof Error ? err.message : String(err));
       this.post({ type: "turn", turn });
-      // A model-endpoint failure is the one error the reader can fix in this
-      // panel, so it carries the button that opens the provider sheet.
-      this.announce(
-        "error",
-        turn.error,
-        turn.mode === "ask" && needsProvider(turn.error)
-          ? { label: "Configure AI provider", target: "provider" }
-          : undefined,
-      );
+      // The failure now sits where the reader is looking — in the turn, under
+      // the question. The bar only carries what the feed cannot: the button
+      // that opens the fix, and a one-line pointer to it (never the same error
+      // text twice).
+      if (turn.mode === "ask" && needsProvider(turn.error)) {
+        this.announce("error", "The AI provider needs a fix — open it to repair this.", {
+          label: "Configure AI provider",
+          target: "provider",
+        });
+      }
     }
+    // After the turn settles — a failed turn is history too, and a failed
+    // answer is exactly the one worth finding again.
+    await this.persist();
+    await this.postHistory();
   }
 
   // --------------------------------------------------------------- the turns
@@ -520,6 +727,11 @@ export class ChatSession {
   private async runAsk(turn: Turn): Promise<void> {
     const args: Record<string, unknown> = { query: turn.query };
     if (this.scope.locked && this.scope.projectId) args.project_id = this.scope.projectId;
+    // The earlier exchanges of THIS conversation, so a follow-up ("and that
+    // one?") has something to point at. Retrieval only finds what the words
+    // match, and the words of a follow-up match nothing.
+    const history = askHistory(this.turns);
+    if (history.length) args.history = history;
     const text = await this.transport.callTool("repotory_ask", args);
 
     if (text.startsWith(ASK_ERROR_PREFIX)) {
@@ -653,7 +865,8 @@ export class ChatSession {
       card.detail = await this.readDetail(card);
     } catch (err) {
       // The card must not sit on "Loading…" forever: it carries the failure
-      // instead, so the reader sees WHY the body is missing.
+      // instead, so the reader sees WHY the body is missing — in the card the
+      // reader just opened, not again in the bar above.
       const message = err instanceof Error ? err.message : String(err);
       card.detail = {
         type: card.type,
@@ -663,7 +876,6 @@ export class ChatSession {
         body: message,
         source: "error",
       };
-      this.announce("error", message);
     }
     this.post({ type: "turn", turn });
   }
@@ -977,6 +1189,28 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/** What an interrupted answer says when its conversation is opened later. */
+export const SAVED_PENDING =
+  "This answer never arrived — the request was still running when the conversation was saved.";
+
+/**
+ * A stored turn, made safe to show.
+ *
+ * A turn saved while it was waiting has no answer to come back to; showing
+ * "Working…" for a request from yesterday would claim work that is not
+ * happening.
+ */
+function restored(turn: Turn): Turn {
+  return turn.state === "pending"
+    ? { ...turn, state: "error", error: turn.error || SAVED_PENDING }
+    : turn;
+}
+
+/** The highest turn number in a restored feed, so the next id does not collide. */
+function highestTurnNumber(turns: Turn[]): number {
+  return turns.reduce((max, t) => Math.max(max, Number(t.id.replace("turn-", "")) || 0), 0);
+}
+
 /**
  * A failure of an RPC against the LOCAL service, told in terms of what to do.
  *
@@ -1014,6 +1248,12 @@ export function needsProvider(error: string | undefined): boolean {
  */
 export function aiFailureHint(error: unknown): string {
   const text = errorText(error);
+  const throttle = throttleHint(text);
+  if (throttle) return throttle;
+  // The reader cannot act on "tools/call": name the wait, not the RPC.
+  if (/timed out/i.test(text)) {
+    return "The answer took too long — the AI endpoint is slow or the service is busy. Retry; if it keeps timing out, check the provider.";
+  }
   if (/404/.test(text)) {
     return `${text} — a 404 usually means the Base URL points at a full endpoint. Use the server root instead, e.g. https://api.deepseek.com or http://localhost:1234/v1.`;
   }
@@ -1024,6 +1264,28 @@ export function aiFailureHint(error: unknown): string {
     return `${text} — check the API key for this endpoint.`;
   }
   return text;
+}
+
+/**
+ * A 429 is the account's allowance, not the wiring — so it gets its own
+ * sentence and the provider's JSON envelope is dropped (it is already logged,
+ * and at 300 characters it buries the one fact the reader needs). Which
+ * sentence depends on the only actionable difference: a full connection pool
+ * clears by itself, a spent free window clears on a schedule, anything else
+ * means the plan's quota is gone.
+ */
+function throttleHint(text: string): string | undefined {
+  const status = /AI endpoint returned (\d{3})\b/.exec(text)?.[1];
+  const throttled = status === "429" || (/\(429\)/.test(text) && /rate limit/i.test(text));
+  if (!throttled) return undefined;
+  const lower = text.toLowerCase();
+  if (lower.includes("max connections")) {
+    return "Rate limited (429) — the endpoint's connection pool is full; retry in a few seconds.";
+  }
+  if (lower.includes("free") && lower.includes("rate limit")) {
+    return "Rate limited (429) — the free plan's window is used up; wait for it to reset, or upgrade the plan.";
+  }
+  return "Rate limited (429) — wait a moment and retry; if it keeps failing, the plan's quota or concurrency is exhausted.";
 }
 
 function toCard(hit: NoteHit): HitCard {

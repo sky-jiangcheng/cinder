@@ -381,16 +381,25 @@ internal fun serviceOfflineHint(message: String?): String {
 }
 
 /**
- * A model-endpoint failure, with the sentence that names the usual cause.
+ * A model-endpoint failure, in the reader's terms: one sentence naming the
+ * cause and the next move — never the provider's raw JSON envelope.
  *
- * A 404 from an OpenAI-compatible gateway is almost always a Base URL shaped
- * like a full endpoint ("…/v1/chat/completions") instead of the server root;
- * the raw "Not Found" says nothing about that. Same wording as the VS Code
- * panel's hint, so both IDEs diagnose the same failure identically.
+ * A failure arrives here as wire text ("AI endpoint returned 429: {"error":
+ * {"message":...}}"). The envelope is a debugging artefact: it is already in
+ * the log, and at 300 characters it buries the one fact the reader needs —
+ * quota exhausted, or a Base URL shaped like a full endpoint, or a bad key.
+ * So the status code picks the sentence and the body only separates the
+ * transient flavours of a 429. Same wording as the VS Code panel's hint, so
+ * both IDEs diagnose the same failure identically.
  */
 internal fun aiFailureHint(message: String?): String {
     val text = message?.takeIf { it.isNotBlank() } ?: "unknown error"
+    throttleHint(text)?.let { return it }
     return when {
+        // The reader cannot act on "tools/call": name the wait, not the RPC.
+        text.contains("timed out", ignoreCase = true) ->
+            "The answer took too long — the AI endpoint is slow or the service is busy. Retry; " +
+                "if it keeps timing out, check the provider."
         text.contains("404") ->
             "$text — a 404 usually means the Base URL points at a full endpoint. Use the server root, e.g. https://api.deepseek.com or http://localhost:1234/v1."
         text.contains("No AI endpoint", ignoreCase = true) || text.contains("not configured", ignoreCase = true) ->
@@ -398,5 +407,29 @@ internal fun aiFailureHint(message: String?): String {
         text.contains("auth failed", ignoreCase = true) || text.contains("401") || text.contains("403") ->
             "$text — check the API key for this endpoint."
         else -> text
+    }
+}
+
+private val ENDPOINT_STATUS = Regex("""AI endpoint returned (\d{3})\b""")
+
+/**
+ * A 429 is the account's allowance, not the wiring — so it gets its own
+ * sentence, and the envelope is dropped. Which sentence depends on the one
+ * thing the reader can act on: a full connection pool clears by itself, a
+ * spent free window clears on a schedule, and anything else means the plan's
+ * quota is gone.
+ */
+private fun throttleHint(text: String): String? {
+    val status = ENDPOINT_STATUS.find(text)?.groupValues?.get(1)?.toIntOrNull()
+    val throttled = status == 429 || (text.contains("(429)") && text.contains("rate limit", ignoreCase = true))
+    if (!throttled) return null
+    val lower = text.lowercase()
+    return when {
+        "max connections" in lower ->
+            "Rate limited (429) — the endpoint's connection pool is full; retry in a few seconds."
+        "free" in lower && "rate limit" in lower ->
+            "Rate limited (429) — the free plan's window is used up; wait for it to reset, or upgrade the plan."
+        else ->
+            "Rate limited (429) — wait a moment and retry; if it keeps failing, the plan's quota or concurrency is exhausted."
     }
 }

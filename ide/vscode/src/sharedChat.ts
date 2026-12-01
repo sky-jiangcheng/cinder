@@ -1,22 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { parseAskAnswer } from "./headless.js";
+import { askHistory, isAskFallback, type AskHistoryTurn } from "./chatHistory.js";
 import type { Turn } from "./chatTypes.js";
-
-/**
- * The two refusal shapes `repotory_ask` returns as SUCCESSFUL tool text
- * (ADR-0033: a fallback must be labelled, so the label is the refusal's
- * signature). Storing either as an assistant message would file a match list
- * into the shared history as knowledge — and the OTHER panel would then read
- * it back as a real answer (TODO 11.2). The zero-hit branch deliberately has
- * NO "No AI endpoint" prefix, which is why it is matched separately: a prefix
- * check alone stores it.
- */
-const ASK_FALLBACK_PREFIXES = ["No AI endpoint is configured", "No results found for: "];
-
-/** True when the ask tool answered with the labelled keyword fallback. */
-function isAskFallback(text: string): boolean {
-  return ASK_FALLBACK_PREFIXES.some((prefix) => text.startsWith(prefix));
-}
 
 export interface SharedThread {
   id: string;
@@ -265,7 +250,19 @@ export class SharedChat {
     }
   }
 
-  async send(query: string, answer: (query: string) => Promise<string>): Promise<boolean> {
+  /**
+   * Ask in the selected thread.
+   *
+   * `answer` receives the thread's own tail: a shared conversation is a
+   * conversation on every machine that opens it, and a follow-up asked from
+   * one panel must see what the other panel answered. The turns come from the
+   * server's read, not from this panel's memory, which is what makes it the
+   * same context everywhere.
+   */
+  async send(
+    query: string,
+    answer: (query: string, history: AskHistoryTurn[]) => Promise<string>,
+  ): Promise<boolean> {
     const threadId = this.selected;
     const text = query.trim();
     if (!threadId || !text || this.busy) return false;
@@ -279,7 +276,7 @@ export class SharedChat {
     try {
       await this.call("append", { thread_id: threadId, id, role: "user", content: text, source: "vscode" });
       await this.syncAfterWrite();
-      const content = request.answer ?? await answer(text);
+      const content = request.answer ?? await answer(text, askHistory(sharedTurns(this.messages)));
       if (!content.trim()) throw new Error("The service returned an empty answer");
       // The keyword fallback is a labelled refusal, not an answer (ADR-0033):
       // it must stay local, exactly like a transport failure. Appending it

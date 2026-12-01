@@ -108,11 +108,10 @@ internal object MarkdownLite {
             val lang = m.groupValues[1].trim().lowercase()
             val code = m.groupValues[2].trimStart('\n')
             if (lang == "mermaid") {
-                blocks.add(
-                    "<p style=\"color:${metaColorHex()};font-size:8pt;margin:6px 0 2px 0\">" +
-                        "流程图 · mermaid 源码（在 Cinder 桌面应用中渲染为图形）</p>" +
-                        "<pre>" + esc(code) + "</pre>",
-                )
+                // The browser feed renders this with the bundled engine; the
+                // Swing fallback shows the definition as text, which is why the
+                // source stays inside the element either way.
+                blocks.add("<div class=\"mermaid\">" + esc(code) + "</div>")
             } else {
                 blocks.add("<pre>" + esc(if (lang.isNotEmpty()) lang + "\n" + code else code) + "</pre>")
             }
@@ -130,6 +129,12 @@ internal object MarkdownLite {
             listTag?.let { out.add("</$it>") }
             listTag = null
         }
+        // A GFM table: the header row is only a table when the NEXT line is the
+        // |---| divider, so a stray line of pipes stays ordinary text.
+        val tableRow = Regex("""^\s*\|.*\|\s*$""")
+        val tableDivider = Regex("""^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*$""")
+        fun cells(row: String): List<String> =
+            row.trim().removePrefix("|").removeSuffix("|").split("|").map { it.trim() }
         for (para in text.split(Regex("\n{2,}"))) {
             val p = para.trim()
             if (p.isEmpty()) continue
@@ -145,7 +150,30 @@ internal object MarkdownLite {
                     buffer.clear()
                 }
             }
-            for (line in p.split("\n")) {
+            val lines = p.split("\n")
+            var i = 0
+            while (i < lines.size) {
+                val line = lines[i]
+                val next = lines.getOrNull(i + 1).orEmpty()
+                if (tableRow.matches(line) && tableDivider.matches(next)) {
+                    flushParagraph()
+                    closeList()
+                    val head = cells(line)
+                    val body = mutableListOf<List<String>>()
+                    i += 2
+                    while (i < lines.size && tableRow.matches(lines[i])) {
+                        body.add(cells(lines[i]))
+                        i++
+                    }
+                    val sb = StringBuilder("<table border=\"1\" cellpadding=\"4\" cellspacing=\"0\" width=\"100%\">")
+                    sb.append("<tr>").append(head.joinToString("") { "<th align=\"left\">" + inline(it) + "</th>" }).append("</tr>")
+                    for (row in body) {
+                        sb.append("<tr>").append(row.joinToString("") { "<td>" + inline(it) + "</td>" }).append("</tr>")
+                    }
+                    sb.append("</table>")
+                    out.add(sb.toString())
+                    continue
+                }
                 val heading = Regex("^(#{1,4})\\s+(.*)$").find(line)
                 val bullet = Regex("^[-*]\\s+(.*)$").find(line)
                 val numbered = Regex("^\\d+[.)]\\s+(.*)$").find(line)
@@ -167,6 +195,7 @@ internal object MarkdownLite {
                     }
                     else -> buffer.add(line)
                 }
+                i++
             }
             flushParagraph()
             closeList()

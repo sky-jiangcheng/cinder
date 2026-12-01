@@ -69,6 +69,7 @@ import com.intellij.openapi.actionSystem.ActionUpdateThread
 import com.intellij.openapi.actionSystem.AnAction
 import com.intellij.openapi.actionSystem.AnActionEvent
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.diagnostic.Logger
 import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.DumbAware
 import com.intellij.openapi.project.Project
@@ -78,7 +79,9 @@ import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
 import com.intellij.openapi.wm.ex.ToolWindowManagerEx
 import com.intellij.ui.JBColor
+import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
+import com.intellij.ui.components.JBTextField
 import com.intellij.ui.content.ContentFactory
 import com.intellij.util.ui.JBUI
 import com.intellij.util.ui.UIUtil
@@ -86,34 +89,39 @@ import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
 import java.awt.Dimension
+import java.awt.FlowLayout
 import java.awt.Font
 import java.awt.Graphics
 import java.awt.Graphics2D
-import java.awt.FlowLayout
 import java.awt.GridLayout
 import java.awt.RenderingHints
 import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.KeyEvent
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
 import java.awt.image.BufferedImage
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
 import javax.swing.BoxLayout
-import javax.swing.ImageIcon
 import javax.swing.DefaultListCellRenderer
+import javax.swing.DefaultListModel
+import javax.swing.ImageIcon
 import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JComponent
-import javax.swing.JList
-import javax.swing.Timer
-import javax.swing.JEditorPane
 import javax.swing.JLabel
+import javax.swing.JList
 import javax.swing.JPanel
 import javax.swing.JTextArea
+import javax.swing.ListCellRenderer
+import javax.swing.ListSelectionModel
 import javax.swing.SwingUtilities
+import javax.swing.Timer
 import javax.swing.UIManager
-import javax.swing.event.HyperlinkEvent
+import javax.swing.event.DocumentEvent
+import javax.swing.event.DocumentListener
 import kotlin.math.ceil
 
 /** The notification group the plugin posts its service problems to. */
@@ -138,7 +146,11 @@ class RepotoryToolWindowFactory : ToolWindowFactory, DumbAware {
 class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
 
     private val transport = McpChatTransport(project)
-    private val session = ChatSession(transport, ::post)
+
+    /** The local conversation history: a file, read on demand (see ChatHistory.kt). */
+    private val historyStore = ChatHistoryStore(ChatHistoryStore.defaultFile())
+
+    private val session = ChatSession(transport, historyStore, ::post)
     private val shared = SharedChatSession(transport) {
         ApplicationManager.getApplication().invokeLater { if (!disposed) renderShared() }
     }
@@ -193,8 +205,7 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     private data class ThreadChoice(val id: String?, val label: String) {
         override fun toString(): String = label
     }
-    private val feed = JEditorPane()
-    private val feedScroll = JBScrollPane(feed)
+    private val feed = ChatFeedView { href -> openHref(href) }
     private val announcement = AnnouncementBar()
     private val statusDot = StatusDot()
 
@@ -224,13 +235,21 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     /** Turns whose inline reasoning is open. Folded by default (Thinking ▸). */
     private val expandedThoughts = mutableSetOf<String>()
 
-    /** Whether the folded history is open. */
-    private var showEarlier = false
-
     /** The mode the composer sends to. */
     private var mode = ChatMode.ASK
 
     private var disposed = false
+
+    /**
+     * Turns in the last repaint, so the log records the conversation growing.
+     *
+     * A feed that shows one turn after several questions is a data problem,
+     * not a styling one; this line is the difference between guessing and
+     * knowing (View ▸ Tool Windows ▸ Cinder in idea.log).
+     */
+    private var lastRenderedTurns = -1
+
+    private val log = Logger.getInstance(RepotoryPanel::class.java)
 
     /**
      * True once the panel has offered to locate the `repotory-mcp` binary.
@@ -257,7 +276,6 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
         add(inputArea(), BorderLayout.SOUTH)
 
         statusDot.onClick = { reconnect() }
-        feed.addHyperlinkListener { event -> onHyperlink(event) }
         announcement.onDismiss = { announcement.dismiss() }
         renderScope()
         renderMode()
@@ -324,6 +342,52 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     private fun showConversations() {
         renderShared()
         PanelDialog("Cinder: Conversations", pickerPanel).show()
+    }
+
+    /**
+     * The history dialog: every saved conversation, searchable, openable and
+     * deletable.
+     *
+     * The list is read from disk each time it opens, so a conversation saved in
+     * another IDE window shows up without a restart.
+     */
+    private fun showHistory() {
+        ChatHistoryDialog(
+            load = { historyStore.all() },
+            currentId = session.currentConversationId(),
+            onOpen = ::openFromHistory,
+            onDelete = { historyStore.delete(it.id) },
+            onClear = { historyStore.clear() },
+            onNew = { newConversation() },
+            onShared = { showConversations() },
+        ).show()
+    }
+
+    /** Start a fresh conversation; the session saves the one on screen first. */
+    private fun newConversation() {
+        if (sharedSection) switchToLocal()
+        inputField.text = ""
+        background { session.newConversation() }
+    }
+
+    /** Show a saved conversation in the feed. */
+    private fun openFromHistory(conversation: SavedConversation) {
+        if (sharedSection) switchToLocal()
+        inputField.text = ""
+        background { session.openConversation(conversation) }
+    }
+
+    /**
+     * Leave the shared surface for the local console.
+     *
+     * History is local, so opening a conversation has to get there first —
+     * otherwise the feed would keep rendering shared state over a local
+     * conversation. Setting the combo fires its listener, which does the move.
+     */
+    private fun switchToLocal() {
+        if (!sharedSection) return
+        sharedDrafts[displayedThread] = inputField.text
+        sectionPicker.selectedIndex = 0
     }
 
     /** The header's "New" action and the picker's New button share this. */
@@ -428,10 +492,10 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
         strip.isOpaque = false
         strip.layout = BoxLayout(strip, BoxLayout.X_AXIS)
         strip.add(statusDot)
-        strip.add(IconButton(PanelIcons.history(), "Conversations — local console or a shared one") {
-            showConversations()
+        strip.add(IconButton(PanelIcons.history(), "History — search, open and delete conversations") {
+            showHistory()
         })
-        strip.add(IconButton(PanelIcons.plus(), "New shared conversation") { newSharedConversation() })
+        strip.add(IconButton(PanelIcons.plus(), "New conversation") { newConversation() })
         strip.add(IconButton(PanelIcons.gear(), "Settings — channel, local service, AI provider") { openSettings() })
 
         header.add(brand, BorderLayout.WEST)
@@ -499,22 +563,11 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
         top.add(announcement, BorderLayout.SOUTH)
         area.add(top, BorderLayout.NORTH)
 
-        feed.contentType = "text/html"
-        feed.isEditable = false
-        feed.editorKit = detailHtmlKit()
-        feed.border = JBUI.Borders.empty()
-        feed.text = ChatConsoleHtml.render(emptyList(), false, emptySet(), emptySet(), emptySet(), emptySet())
-        feed.caretPosition = 0
-
-        // The scroll pane may take an empty border; its VIEWPORT may not:
-        // JViewport.setBorder() is contractually unsupported and THROWS on
-        // every call, which aborted the whole panel's construction — the tool
-        // window came up dead behind an IDE internal error (thrown since the
-        // ADR-0036 rewrite; the panel had never actually finished building).
-        // A viewport draws no border of its own, so deleting the call changes
-        // nothing visually — the call could never have had an effect.
-        feedScroll.border = JBUI.Borders.empty()
-        area.add(feedScroll, BorderLayout.CENTER)
+        // The view owns its own scrolling and its own link handling: whether
+        // that is a JCEF page (markdown + diagrams) or the Swing fallback is
+        // decided inside ChatFeedView, not here.
+        area.add(feed.component, BorderLayout.CENTER)
+        renderFeed()
         return area
     }
 
@@ -538,7 +591,10 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
 
         val composer = JPanel(BorderLayout(0, JBUI.scale(5)))
         composer.isOpaque = false
-        inputField.placeholder = mode.placeholder
+        // One rule for the hint (and its tooltip), set where the field is born
+        // and refreshed with every turn: a second assignment here would be a
+        // second place to keep in step.
+        renderPlaceholder()
         inputField.onSubmit = { submit() }
         inputField.onResize = { fitInput() }
         inputField.addComponentListener(object : java.awt.event.ComponentAdapter() {
@@ -715,6 +771,16 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
             }
             is ChatEvent.Scope -> renderScope()
             is ChatEvent.Mode -> renderMode()
+            // A different conversation arrived: the fold and card state belonged
+            // to the old one, so it is dropped rather than inherited.
+            is ChatEvent.Reset -> {
+                collapsedTurns.clear()
+                expandedSources.clear()
+                expandedCards.clear()
+                expandedThoughts.clear()
+                lastRenderedTurns = -1
+                renderFeed()
+            }
             // The candidates arrived: the chip now has something to offer, so
             // it says "choose a project" instead of "no project".
             is ChatEvent.Candidates -> renderScope()
@@ -760,8 +826,36 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     }
 
     private fun renderMode() {
-        inputField.placeholder = if (sharedSection) "Ask the knowledge base in this shared conversation…" else mode.placeholder
         modeToggles.forEach { (candidate, button) -> button.chosen = candidate == mode }
+        renderPlaceholder()
+    }
+
+    /**
+     * The composer says whether the next question CONTINUES this conversation.
+     *
+     * A follow-up asked into a fresh panel is the failure this prevents: the
+     * model answers "it" with nothing to attach it to, and nothing on screen
+     * says why. One word in the placeholder, the detail in the tooltip — no
+     * extra chrome, and after "New conversation" the wording goes back to the
+     * first-question one. Shared threads answer from their own stored tail, so
+     * the same wording applies there.
+     */
+    private fun renderPlaceholder() {
+        val continues = if (sharedSection) {
+            shared.snapshot().messages.isNotEmpty()
+        } else {
+            mode == ChatMode.ASK && session.contextTurns() > 0
+        }
+        inputField.placeholder = when {
+            sharedSection -> if (continues) "Ask a follow-up…" else "Ask the knowledge base in this shared conversation…"
+            continues -> "Ask a follow-up…"
+            else -> mode.placeholder
+        }
+        inputField.toolTipText = if (continues) {
+            "This conversation continues — the earlier questions and answers are sent with your next one."
+        } else {
+            ""
+        }
     }
 
     /**
@@ -829,40 +923,36 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     /** Repaint the feed from the session's turns and the panel's fold state. */
     private fun renderFeed() {
         if (disposed) return
-        val html = if (sharedSection) ChatConsoleHtml.renderShared(shared.snapshot()) else ChatConsoleHtml.render(
-            turns = session.turns(),
-            showEarlier = showEarlier,
-            collapsedTurns = collapsedTurns,
-            expandedSources = expandedSources,
-            expandedCards = expandedCards,
-            expandedThoughts = expandedThoughts,
-        )
-        val bar = feedScroll.verticalScrollBar
-        val wasAtBottom = bar.value + bar.visibleAmount >= bar.maximum - 16
-        val previous = bar.value
-        feed.text = html
-        feed.caretPosition = 0
-        feedScroll.revalidate()
-        // The feed is rebuilt from scratch, so the scroll position has to be
-        // put back: a reader who scrolled up to re-read an old answer must not
-        // be yanked to the bottom by the next turn arriving.
-        SwingUtilities.invokeLater {
-            if (disposed) return@invokeLater
-            feedScroll.validate()
-            bar.value = if (wasAtBottom) bar.maximum else minOf(previous, bar.maximum)
+        // The composer's wording tracks the thread: a conversation that has
+        // answers takes follow-ups, a fresh one does not.
+        renderPlaceholder()
+        val fragment = if (sharedSection) {
+            ChatConsoleHtml.contentShared(shared.snapshot())
+        } else {
+            val turns = session.turns()
+            if (turns.size != lastRenderedTurns) {
+                log.info("Cinder feed: rendering ${turns.size} turn(s), ${turns.sumOf { it.query.length }} chars of questions")
+                lastRenderedTurns = turns.size
+            }
+            ChatConsoleHtml.content(
+                turns = turns,
+                collapsedTurns = collapsedTurns,
+                expandedSources = expandedSources,
+                expandedCards = expandedCards,
+                expandedThoughts = expandedThoughts,
+            )
         }
+        feed.show(fragment)
     }
 
     /**
      * Dispatch a click in the feed.
      *
-     * Every action in the feed is an `<a href="repotory:…">`; Swing's
-     * LinkController hands the raw href over as the event's description. A
-     * link inside a note body is an ordinary URL and opens in the browser.
+     * Every action in the feed is an `<a href="repotory:…">`; both renderers
+     * hand the raw href over. A link inside a note body is an ordinary URL and
+     * opens in the browser.
      */
-    private fun onHyperlink(event: HyperlinkEvent) {
-        if (event.eventType != HyperlinkEvent.EventType.ACTIVATED) return
-        val href = event.description ?: return
+    private fun openHref(href: String) {
         if (href.startsWith(ChatConsoleHtml.LINK_SCHEME)) {
             handleFeedAction(href.removePrefix(ChatConsoleHtml.LINK_SCHEME))
             return
@@ -880,10 +970,6 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
                 if (!sharedSection || parts.getOrNull(1) != "retry") return
                 val job = shared.prepareRetry(parts.getOrNull(2) ?: return) ?: return
                 background { shared.send(job) }
-            }
-            "earlier" -> {
-                showEarlier = !showEarlier
-                renderFeed()
             }
             // The idle state's examples. The two mode rows switch the face
             // they name; the question row asks — its label IS a question, and
@@ -1326,6 +1412,9 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     override fun dispose() {
         disposed = true
         sharedPolling.close()
+        // The browser view holds a native (Chromium) peer that outlives the
+        // component otherwise.
+        feed.dispose()
     }
 }
 
@@ -1343,6 +1432,212 @@ private class PanelDialog(titleText: String, private val content: JComponent) : 
     }
 
     override fun createCenterPanel(): JComponent = content
+}
+
+/**
+ * The conversation history, in a dialog.
+ *
+ * Search filters as it is typed — the title and every question answer are
+ * searched, because "which conversation was it?" is usually remembered as a
+ * phrase, not as a date. A double-click or Open shows one conversation; Delete
+ * and Clear all are the destructive pair, and each names what it removes.
+ *
+ * The list is re-read from the store on every refresh: a second IDE window
+ * writing history must show up here without reopening the dialog.
+ */
+private class ChatHistoryDialog(
+    private val load: () -> List<SavedConversation>,
+    private val currentId: String,
+    private val onOpen: (SavedConversation) -> Unit,
+    private val onDelete: (SavedConversation) -> Unit,
+    private val onClear: () -> Unit,
+    private val onNew: () -> Unit,
+    private val onShared: () -> Unit,
+) : DialogWrapper(true) {
+
+    private val search = JBTextField()
+    private val model = DefaultListModel<SavedConversation>()
+    private val list = JBList(model)
+    private val status = JLabel()
+    private val deleteButton = JButton("Delete")
+    private val clearButton = JButton("Clear all")
+
+    init {
+        title = "Cinder: History"
+        setOKButtonText("Open")
+        setCancelButtonText("Close")
+        init()
+        reload()
+    }
+
+    override fun createCenterPanel(): JComponent {
+        search.emptyText.text = "Search conversations"
+        search.document.addDocumentListener(object : DocumentListener {
+            override fun insertUpdate(e: DocumentEvent) = reload()
+            override fun removeUpdate(e: DocumentEvent) = reload()
+            override fun changedUpdate(e: DocumentEvent) = reload()
+        })
+
+        list.selectionMode = ListSelectionModel.SINGLE_SELECTION
+        list.cellRenderer = conversationRenderer()
+        list.addListSelectionListener { updateButtons() }
+        list.addMouseListener(object : MouseAdapter() {
+            override fun mouseClicked(e: MouseEvent) {
+                if (e.clickCount == 2) openSelected()
+            }
+        })
+
+        deleteButton.addActionListener { deleteSelected() }
+        clearButton.addActionListener { clearAll() }
+        val newButton = JButton("New").apply {
+            toolTipText = "Start a conversation and keep this one in the history"
+            addActionListener {
+                close(CANCEL_EXIT_CODE)
+                onNew()
+            }
+        }
+        val sharedButton = JButton("Shared…").apply {
+            toolTipText = "Warden shared conversations — knowledge-base Q&A across workspaces"
+            addActionListener {
+                close(CANCEL_EXIT_CODE)
+                onShared()
+            }
+        }
+        val actions = JPanel(FlowLayout(FlowLayout.RIGHT, 6, 0)).apply {
+            isOpaque = false
+            add(sharedButton)
+            add(newButton)
+            add(deleteButton)
+            add(clearButton)
+        }
+        val footer = JPanel(BorderLayout(JBUI.scale(6), 0)).apply {
+            isOpaque = false
+            add(status, BorderLayout.WEST)
+            add(actions, BorderLayout.EAST)
+        }
+
+        return JPanel(BorderLayout(0, JBUI.scale(6))).apply {
+            border = JBUI.Borders.empty(8)
+            preferredSize = Dimension(JBUI.scale(460), JBUI.scale(400))
+            add(search, BorderLayout.NORTH)
+            add(JBScrollPane(list), BorderLayout.CENTER)
+            add(footer, BorderLayout.SOUTH)
+        }
+    }
+
+    override fun doOKAction() {
+        val conversation = selected() ?: return
+        onOpen(conversation)
+        super.doOKAction()
+    }
+
+    private fun selected(): SavedConversation? = list.selectedValue as? SavedConversation
+
+    private fun openSelected() {
+        val conversation = selected() ?: return
+        onOpen(conversation)
+        close(OK_EXIT_CODE)
+    }
+
+    private fun deleteSelected() {
+        val conversation = selected() ?: return
+        val answer = Messages.showYesNoDialog(
+            contentPanel,
+            "Delete “${conversation.title}”? This removes it from the history.",
+            "Delete Conversation",
+            null,
+        )
+        if (answer != Messages.YES) return
+        onDelete(conversation)
+        reload()
+    }
+
+    private fun clearAll() {
+        if (model.isEmpty) return
+        val answer = Messages.showYesNoDialog(
+            contentPanel,
+            "Delete all ${model.size} saved conversations? This cannot be undone.",
+            "Clear History",
+            null,
+        )
+        if (answer != Messages.YES) return
+        onClear()
+        reload()
+    }
+
+    /** Re-read the store, apply the filter, and keep the current row selected. */
+    private fun reload() {
+        val needle = search.text.trim()
+        val items = load().filter { it.matches(needle) }
+        model.clear()
+        items.forEach { model.addElement(it) }
+        val index = items.indexOfFirst { it.id == currentId }
+        list.selectedIndex = when {
+            index >= 0 -> index
+            items.isNotEmpty() -> 0
+            else -> -1
+        }
+        status.text = when {
+            items.isEmpty() && needle.isEmpty() -> "No saved conversations yet."
+            items.isEmpty() -> "No conversation matches."
+            else -> "${items.size} conversation" + (if (items.size == 1) "" else "s")
+        }
+        updateButtons()
+    }
+
+    private fun updateButtons() {
+        val has = selected() != null
+        deleteButton.isEnabled = has
+        clearButton.isEnabled = model.size > 0
+        getOKAction().isEnabled = has
+    }
+
+    /** Two lines per row: the title, then what it holds and when it changed. */
+    private fun conversationRenderer(): ListCellRenderer<Any> = object : DefaultListCellRenderer() {
+        override fun getListCellRendererComponent(
+            list: JList<*>?,
+            value: Any?,
+            index: Int,
+            isSelected: Boolean,
+            cellHasFocus: Boolean,
+        ): Component {
+            if (value !is SavedConversation) return super.getListCellRendererComponent(list, value, index, isSelected, cellHasFocus)
+            val row = JPanel(BorderLayout())
+            row.background = if (isSelected) list?.selectionBackground else list?.background
+            row.border = JBUI.Borders.empty(4, 8)
+            val title = JLabel(value.title).apply {
+                font = font.deriveFont(Font.BOLD)
+                foreground = if (isSelected) list?.selectionForeground else list?.foreground
+            }
+            val meta = JLabel(
+                "${value.turns.size} turn" + (if (value.turns.size == 1) "" else "s") +
+                    " · " + relativeTime(value.updatedAt) +
+                    (if (value.id == currentId) " · current" else ""),
+            ).apply {
+                foreground = if (isSelected) list?.selectionForeground else JBColor.GRAY
+                font = font.deriveFont(font.size - 1f)
+            }
+            row.add(title, BorderLayout.NORTH)
+            row.add(meta, BorderLayout.SOUTH)
+            row.putClientProperty("html.disable", true)
+            return row
+        }
+    }
+}
+
+/**
+ * How long ago a conversation changed, in the smallest unit that is still
+ * true. "2h ago" answers "is this the one?" faster than a timestamp does.
+ */
+private fun relativeTime(time: Long): String {
+    val minutes = (System.currentTimeMillis() - time) / 60_000
+    return when {
+        minutes < 1 -> "just now"
+        minutes < 60 -> "${minutes}m ago"
+        minutes < 60 * 24 -> "${minutes / 60}h ago"
+        minutes < 60 * 24 * 7 -> "${minutes / (60 * 24)}d ago"
+        else -> java.text.SimpleDateFormat("yyyy-MM-dd").format(java.util.Date(time))
+    }
 }
 
 /**

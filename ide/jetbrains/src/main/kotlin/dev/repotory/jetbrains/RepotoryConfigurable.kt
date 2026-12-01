@@ -3,21 +3,18 @@
 // ADR-0027 decision 2③ and its 2026-10-22 usability revision, regrouped
 // 2026-11-26: the page used to be one flat column of fields and buttons where
 // a text field, a button and two paragraphs of status text sat at the same
-// level. Three titled groups now say what belongs to what:
+// level. Two titled groups now say what belongs to what:
 //
 //   CHANNEL         the cinder-mcp binary — every data call goes through it
 //   LOCAL SERVICE   optional: moving a note between projects
-//   AI PROVIDER     a page of its own (Settings ▸ Tools ▸ Cinder ▸ AI Provider)
 //
-// The provider form is NOT here: it is configuration with its own fields,
-// buttons and status, and a sub-page keeps this one answerable at a glance.
-// Nothing here downloads or builds a server — the plugin only launches a
-// binary the user already has.
+// The AI provider is the SIBLING page below this one in the settings tree, and
+// that page is its only entry: a "AI Provider settings…" button here used to
+// open the same page a second way, which made the tree look duplicated.
 package dev.repotory.jetbrains
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.options.Configurable
-import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.FormBuilder
@@ -131,28 +128,8 @@ class RepotoryConfigurable : Configurable {
             .addComponent(serviceActions)
             .addVerticalGap(JBUI.scale(6))
             .addComponent(status)
-            .addVerticalGap(JBUI.scale(14))
-            .addComponent(sectionLabel("AI provider"))
-            .addComponent(hint("The endpoint, the key and the model have their own page — " +
-                "they are the same settings the desktop app uses."))
-            .addComponent(providerLink())
             .addComponentFillVertically(JPanel(), 0)
             .panel
-    }
-
-    /**
-     * The entry to the provider page.
-     *
-     * The endpoint, the key and the model live on a page of their own — they
-     * are configuration with their own fields, buttons and status, and folding
-     * them into this page is what made it unreadable. The link is here because
-     * "where do I change the model?" is a question this page must answer.
-     */
-    private fun providerLink(): JButton = JButton("AI Provider settings…").apply {
-        toolTipText = "Base URL, API key and model of the endpoint that answers"
-        addActionListener {
-            ShowSettingsUtil.getInstance().showSettingsDialog(null, RepotoryProviderConfigurable::class.java)
-        }
     }
 
     private fun sectionLabel(text: String): JBLabel = JBLabel(text.uppercase()).apply {

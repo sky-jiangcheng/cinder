@@ -24,6 +24,20 @@ import java.time.Duration
 /** How long a probe may wait: a model list is fast, a completion is not. */
 const val PROBE_TIMEOUT_MS = 30_000L
 
+/**
+ * Extra sends allowed when the endpoint answers 429 (provider quota, not the URL).
+ *
+ * Three retries at 1s/2s/4s: a "max connections" rejection is released by the
+ * server's own connection pool draining, which takes seconds, so a sub-second
+ * backoff only re-hits the same full pool. The wait cap keeps the settings
+ * page's progress bar bounded even when every attempt burns its own timeout.
+ */
+const val PROBE_RETRY_MAX = 3
+
+/** Backoff base before retry N, doubling each attempt, clamped by the cap. */
+private const val PROBE_RETRY_BASE_MS = 1_000L
+private const val PROBE_RETRY_WAIT_CAP_MS = 5_000L
+
 data class ProbeModelsResult(val models: List<String>, val resolvedBaseUrl: String)
 
 data class ProbeChatResult(val reply: String, val resolvedBaseUrl: String)
@@ -83,6 +97,34 @@ private fun authHeaders(apiKey: String): Map<String, String> {
 private fun truncated(text: String, max: Int): String =
     if (text.length <= max) text else text.substring(0, max)
 
+/**
+ * Backoff before retry [attempt]: honour a numeric Retry-After when the server
+ * sends one, otherwise double from the base. Both stay inside the wait cap so a
+ * throttled endpoint cannot stall the settings page.
+ */
+private fun retryDelayMs(attempt: Int, retryAfter: String?): Long {
+    val fromHeader = retryAfter?.trim()?.toLongOrNull()?.let { (it * 1000).coerceIn(0L, PROBE_RETRY_WAIT_CAP_MS) }
+    return fromHeader ?: (PROBE_RETRY_BASE_MS shl attempt).coerceAtMost(PROBE_RETRY_WAIT_CAP_MS)
+}
+
+/**
+ * Send [req], retrying the same URL on 429 up to [PROBE_RETRY_MAX] times.
+ *
+ * A 429 is a property of the account behind the endpoint, not of the path, so
+ * retrying the same URL is the right move — unlike 404, which is retried by the
+ * callers against the next candidate URL. A body publisher built from a string
+ * is replayable, so the same request object can be sent again.
+ */
+private fun sendWithRetry(client: HttpClient, req: HttpRequest): HttpResponse<String> {
+    var attempt = 0
+    while (true) {
+        val res = client.send(req, HttpResponse.BodyHandlers.ofString())
+        if (res.statusCode() != 429 || attempt >= PROBE_RETRY_MAX) return res
+        Thread.sleep(retryDelayMs(attempt, res.headers().firstValue("Retry-After").orElse(null)))
+        attempt++
+    }
+}
+
 private fun HttpRequest.Builder.withAuth(headers: Map<String, String>): HttpRequest.Builder =
     headers.forEach { (name, value) -> header(name, value) }.let { this }
 
@@ -109,7 +151,7 @@ fun probeModels(rawBase: String, apiKey: String, client: HttpClient = HttpClient
             .withAuth(headers)
             .build()
         try {
-            val res = client.send(req, HttpResponse.BodyHandlers.ofString())
+            val res = sendWithRetry(client, req)
             when (res.statusCode()) {
                 404 -> { lastStatus = 404; lastBody = res.body() }
                 401, 403 -> throw ProviderProbeException("auth failed (${res.statusCode()}) — check the API key")
@@ -156,10 +198,14 @@ fun probeChat(rawBase: String, model: String, apiKey: String, client: HttpClient
             .POST(HttpRequest.BodyPublishers.ofString(body))
             .build()
         try {
-            val res = client.send(req, HttpResponse.BodyHandlers.ofString())
+            val res = sendWithRetry(client, req)
             when (res.statusCode()) {
                 404 -> { lastStatus = 404; lastBody = res.body() }
                 401, 403 -> throw ProviderProbeException("auth failed (${res.statusCode()}) — check the API key")
+                429 -> throw ProviderProbeException(
+                    "rate limited by the endpoint (429) after ${PROBE_RETRY_MAX + 1} attempts — " +
+                        "the provider's quota is exhausted, not a config error: ${truncated(res.body(), 300)}",
+                )
                 200 -> {
                     val obj = JsonParser.parseString(res.body()).asJsonObject
                     val choices = obj.getAsJsonArray("choices")

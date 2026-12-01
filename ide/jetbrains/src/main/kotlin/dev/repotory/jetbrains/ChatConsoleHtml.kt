@@ -21,11 +21,17 @@ import java.awt.Color
 /** The console's HTML — the feed, the cards, the source lists. */
 internal object ChatConsoleHtml {
 
-    /** How many recent turns stay expanded; the rest fold into one row. */
-    const val VISIBLE_TURNS = 2
-
     /** The href scheme every action in the feed uses. */
     const val LINK_SCHEME = "repotory:"
+
+    /**
+     * The document wrapper the Swing renderer needs.
+     *
+     * One constant, because two renderers use it: the full-page form here and
+     * the fallback in ChatFeedView (which receives only the fragment).
+     */
+    const val BODY_OPEN = "<html><body style=\"margin:0px; padding:8px 10px 14px 10px;\">"
+    const val BODY_CLOSE = "</body></html>"
 
     /**
      * The idle panel's question example.
@@ -49,49 +55,79 @@ internal object ChatConsoleHtml {
      * theme in every scheme instead of as a pasted grey box.
      */
     private val tint: String
-        get() {
-            val bg = JBColor.background()
-            val fg = JBColor.foreground()
-            fun mix(base: Int, toward: Int): Int = (base + (toward - base) * 0.06).toInt()
-            return colorHex(Color(mix(bg.red, fg.red), mix(bg.green, fg.green), mix(bg.blue, fg.blue)))
-        }
+        get() = colorHex(tintColor())
 
     /**
-     * The whole feed: the fold row, then the visible turns.
+     * The text colour ON the wash.
      *
-     * The old turns are folded into ONE row above the visible ones (ADR-0036
-     * decision 3), and the fold state is passed in rather than derived: a
-     * collapsed turn must stay collapsed while other turns arrive.
+     * The browser feed inherits the panel's foreground, which is light in a
+     * dark theme — on a light wash that made the question unreadable (the
+     * Swing pane never showed it, because it defaults to black). Picked from
+     * the wash's own luminance, so both renderers and both themes agree.
+     */
+    private val tintText: String
+        get() {
+            val c = tintColor()
+            val luminance = (0.299 * c.red + 0.587 * c.green + 0.114 * c.blue) / 255.0
+            return if (luminance > 0.55) "#000000" else "#ffffff"
+        }
+
+    private fun tintColor(): Color {
+        val bg = JBColor.background()
+        val fg = JBColor.foreground()
+        fun mix(base: Int, toward: Int): Int = (base + (toward - base) * 0.06).toInt()
+        return Color(mix(bg.red, fg.red), mix(bg.green, fg.green), mix(bg.blue, fg.blue))
+    }
+
+    /**
+     * The whole feed: every turn, oldest first.
+     *
+     * Nothing is hidden. A conversation whose older turns are folded away is
+     * not a conversation — the reader cannot follow the thread, and the panel
+     * looks empty after every question. Folding is per-turn and explicit
+     * (the ▾ in a turn's head), never something the renderer decides.
      */
     fun render(
         turns: List<ChatTurn>,
-        showEarlier: Boolean,
+        collapsedTurns: Set<String>,
+        expandedSources: Set<String>,
+        expandedCards: Set<String>,
+        expandedThoughts: Set<String>,
+    ): String =
+        BODY_OPEN +
+            content(turns, collapsedTurns, expandedSources, expandedCards, expandedThoughts) +
+            BODY_CLOSE
+
+    /**
+     * The feed WITHOUT the html/body wrapper, for the browser-based feed.
+     *
+     * The JCEF view loads its own shell once (background, font, the diagram
+     * engine) and then swaps this fragment into it — re-loading a whole
+     * document on every repaint would flash white and rebuild the engine.
+     */
+    fun content(
+        turns: List<ChatTurn>,
         collapsedTurns: Set<String>,
         expandedSources: Set<String>,
         expandedCards: Set<String>,
         expandedThoughts: Set<String>,
     ): String {
         val sb = StringBuilder()
-        sb.append("<html><body style=\"margin:0px; padding:8px 10px 14px 10px;\">")
         if (turns.isEmpty()) {
             sb.append(emptyStateHtml())
         } else {
-            val hidden = maxOf(0, turns.size - VISIBLE_TURNS)
-            if (hidden > 0) {
-                sb.append(foldRowHtml(hidden, showEarlier))
-            }
-            val visible = if (showEarlier) turns else turns.takeLast(VISIBLE_TURNS)
-            for (turn in visible) {
+            for (turn in turns) {
                 sb.append(turnHtml(turn, collapsedTurns, expandedSources, expandedCards, expandedThoughts))
             }
         }
-        sb.append("</body></html>")
         return sb.toString()
     }
 
     /** Shared text is escaped, never interpreted as HTML (including titles and source labels). */
-    fun renderShared(state: SharedChatState): String = buildString {
-        append("<html><body style=\"margin:8px;\">")
+    fun renderShared(state: SharedChatState): String = BODY_OPEN + contentShared(state) + BODY_CLOSE
+
+    /** The shared view's body, for the browser-based feed; see [content]. */
+    fun contentShared(state: SharedChatState): String = buildString {
         append("<h3>Warden shared conversations</h3>")
         append("<p>Knowledge-base Q&amp;A through the shared memory layer — not Warden's local provider. " +
             "History is shared; local Ask/Notes/Pages history stays in this panel.</p>")
@@ -125,7 +161,6 @@ internal object ChatConsoleHtml {
                 append(sharedPendingHtml(it, ids))
             }
         }
-        append("</body></html>")
     }
 
     private fun sharedPendingHtml(job: SharedPending, storedIds: Set<String>): String = buildString {
@@ -163,17 +198,6 @@ internal object ChatConsoleHtml {
     """.trimIndent()
 
     /** The folded history: one row for every turn older than the visible ones. */
-    private fun foldRowHtml(hidden: Int, showEarlier: Boolean): String {
-        val label = (if (showEarlier) "▾ " else "▸ ") + hidden +
-            (if (hidden == 1) " earlier turn" else " earlier turns")
-        val tip = if (showEarlier) "Collapse the earlier turns" else "Show the earlier turns"
-        return """
-            <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:8px;">
-            <tr><td><a href="${LINK_SCHEME}//earlier/toggle" title="$tip">$label</a></td></tr>
-            </table>
-        """.trimIndent()
-    }
-
     /**
      * One turn: the question, and everything it produced.
      *
@@ -202,7 +226,7 @@ internal object ChatConsoleHtml {
             <table width="100%" cellpadding="4" cellspacing="0" style="margin-bottom:${headGap}px;">
             <tr>
               <td valign="top" bgcolor="$tint" style="width:40px;"><span style="font-size:8pt; font-weight:bold; color:$color;">$label</span></td>
-              <td valign="top" bgcolor="$tint" style="font-weight:bold;">${esc(turn.query)}</td>
+              <td valign="top" bgcolor="$tint" style="font-weight:bold; color:$tintText;">${esc(turn.query)}</td>
               <td valign="top" bgcolor="$tint" align="right" style="width:14px;"><a href="${LINK_SCHEME}//turn/${turn.id}/toggle">${if (collapsed) "▸" else "▾"}</a></td>
             </tr>
             </table>

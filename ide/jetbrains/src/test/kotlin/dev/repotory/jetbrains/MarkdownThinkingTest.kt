@@ -51,7 +51,6 @@ class MarkdownThinkingTest {
     fun `the notes are folded behind one row`() {
         val html = ChatConsoleHtml.render(
             listOf(turn("t1")),
-            showEarlier = false,
             collapsedTurns = emptySet(),
             expandedSources = emptySet(),
             expandedCards = emptySet(),
@@ -66,7 +65,6 @@ class MarkdownThinkingTest {
     fun `an open turn shows the notes above the answer`() {
         val html = ChatConsoleHtml.render(
             listOf(turn("t1")),
-            showEarlier = false,
             collapsedTurns = emptySet(),
             expandedSources = emptySet(),
             expandedCards = emptySet(),

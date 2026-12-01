@@ -17,7 +17,10 @@
 // note between projects) says so plainly instead of failing vaguely.
 package dev.repotory.jetbrains
 
+import com.google.gson.JsonArray
+import com.google.gson.JsonElement
 import com.google.gson.JsonObject
+import com.google.gson.JsonPrimitive
 import com.intellij.openapi.components.Service
 
 /**
@@ -66,19 +69,8 @@ class RepotoryMcp {
      * could see which sources it cites.
      */
     @Throws(McpException::class)
-    fun callToolText(tool: String, arguments: Map<String, Any?>): String {
-        val args = JsonObject()
-        for ((key, value) in arguments) {
-            when (value) {
-                null -> Unit
-                is Number -> args.addProperty(key, value)
-                is Boolean -> args.addProperty(key, value)
-                is String -> args.addProperty(key, value)
-                else -> args.addProperty(key, value.toString())
-            }
-        }
-        return callTool(tool, args)
-    }
+    fun callToolText(tool: String, arguments: Map<String, Any?>): String =
+        callTool(tool, toJsonArgs(arguments))
 
     /**
      * Search notes and todos.
@@ -297,3 +289,36 @@ private const val MCP_LOG = "dev.repotory.jetbrains"
 /** Convenience accessor for the application-level MCP client. */
 val repotoryMcp: RepotoryMcp
     get() = com.intellij.openapi.components.service()
+
+/**
+ * Plain Kotlin values as the JSON the tool's schema describes.
+ *
+ * A structured argument (the ask history) has to travel as JSON. The old
+ * catch-all turned everything else into `value.toString()`, which for a List
+ * is Kotlin's `[{question=x, answer=y}]` — not JSON, and silently a STRING
+ * where the tool expects an array. The failure mode was invisible: the tool
+ * dropped the malformed history and answered without it.
+ */
+internal fun toJsonArgs(arguments: Map<String, Any?>): JsonObject {
+    val args = JsonObject()
+    for ((key, value) in arguments) {
+        toJsonValue(value)?.let { args.add(key, it) }
+    }
+    return args
+}
+
+private fun toJsonValue(value: Any?): JsonElement? = when (value) {
+    null -> null
+    is Number -> JsonPrimitive(value)
+    is Boolean -> JsonPrimitive(value)
+    is String -> JsonPrimitive(value)
+    is Map<*, *> -> JsonObject().apply {
+        for ((k, v) in value) {
+            if (k is String) toJsonValue(v)?.let { add(k, it) }
+        }
+    }
+    is Iterable<*> -> JsonArray().apply {
+        for (item in value) toJsonValue(item)?.let { add(it) }
+    }
+    else -> JsonPrimitive(value.toString())
+}

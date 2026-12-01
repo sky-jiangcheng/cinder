@@ -10,7 +10,7 @@
 //   ├───────────────────────────────────────────────┤
 //   │                                               │
 //   │   the feed: one turn per question             │  ← the only scroll area
-//   │   ▸ N earlier turns ▾                         │  ← decision 3
+//   │                                               │  (every turn, no folding)
 //   │                                               │
 //   ├───────────────────────────────────────────────┤
 //   │ [Ask][Notes][Pages]        [🔒 Foo]   [Send]  │  ← decision 6
@@ -44,6 +44,9 @@ import type { ExtMessage, ViewMessage } from "./chatTypes.js";
 export class RepotoryChatConsoleProvider implements vscode.WebviewViewProvider {
   private view: vscode.WebviewView | undefined;
 
+  /** The extension root — media/ holds the bundled diagram engine. */
+  constructor(private readonly extensionUri: vscode.Uri) {}
+
   /** Set by the extension: the panel's message handler. */
   onMessage?: (msg: ExtMessage) => void | Promise<void>;
   /** Set by the extension: the panel is on screen and wants its state. */
@@ -61,8 +64,13 @@ export class RepotoryChatConsoleProvider implements vscode.WebviewViewProvider {
       this.view = undefined;
       this.onVisibilityChanged?.(false);
     });
-    webviewView.webview.options = { enableScripts: true };
-    webviewView.webview.html = consoleHtml(nonce());
+    // The diagram engine ships in media/ and is loaded from there: rendering
+    // flowcharts must work offline, and a CDN would be a network dependency
+    // plus a second CSP hole.
+    const media = vscode.Uri.joinPath(this.extensionUri, "media");
+    webviewView.webview.options = { enableScripts: true, localResourceRoots: [media] };
+    const mermaid = webviewView.webview.asWebviewUri(vscode.Uri.joinPath(media, "mermaid.min.js"));
+    webviewView.webview.html = consoleHtml(nonce(), mermaid.toString(), webviewView.webview.cspSource);
 
     webviewView.webview.onDidReceiveMessage((msg: ExtMessage) => {
       if (msg.type === "ready") {

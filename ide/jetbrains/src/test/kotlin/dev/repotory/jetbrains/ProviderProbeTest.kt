@@ -16,13 +16,18 @@ private class StubServer {
     val paths = mutableListOf<String>()
     val base: String
     private val handler: MutableMap<String, Pair<Int, String>> = mutableMapOf()
+    private val queues: MutableMap<String, ArrayDeque<Pair<Int, String>>> = mutableMapOf()
     private val server: HttpServer
 
     init {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
         server.createContext("/") { ex: HttpExchange ->
-            paths.add(ex.requestURI.path)
-            val (status, body) = handler[ex.requestURI.path] ?: 404 to """{"error":"not found"}"""
+            val path = ex.requestURI.path
+            paths.add(path)
+            val queued = queues[path]?.removeFirstOrNull()
+            val (status, body) = queued ?: handler[path] ?: 404 to """{"error":"not found"}"""
+            // A throttled stub answers with Retry-After: 0 so a retry costs no wall time.
+            if (status == 429) ex.responseHeaders.add("Retry-After", "0")
             ex.sendResponseHeaders(status, body.toByteArray().size.toLong())
             ex.responseBody.use { it.write(body.toByteArray()) }
             ex.close()
@@ -33,6 +38,11 @@ private class StubServer {
 
     fun respond(path: String, status: Int, body: String): StubServer = apply {
         handler[path] = status to body
+    }
+
+    /** Responses served one per request, before the static handler is consulted. */
+    fun queue(path: String, vararg responses: Pair<Int, String>): StubServer = apply {
+        queues[path] = ArrayDeque(responses.toList())
     }
 
     fun close() = server.stop(0)
@@ -112,6 +122,39 @@ class ProviderProbeTest {
             server.respond("/chat/completions", 200, """{"error":{"message":"provider_unavailable — retry later"}}""")
             val err = assertFailsWith<RuntimeException> { probeChat(server.base, "m", "key") }
             assertContains(err.message ?: "", "provider_unavailable")
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `probeChat retries a 429 on the same URL and adopts its reply`() {
+        val server = StubServer()
+        try {
+            server.queue(
+                "/chat/completions",
+                429 to """{"error":{"message":"max connections reached: 666"}}""",
+            )
+            server.respond("/chat/completions", 200, """{"choices":[{"message":{"content":"OK"}}]}""")
+            val result = probeChat(server.base, "m", "key")
+            assertEquals("OK", result.reply)
+            assertEquals(listOf("/chat/completions", "/chat/completions"), server.paths)
+        } finally {
+            server.close()
+        }
+    }
+
+    @Test
+    fun `probeChat gives up after the retry budget without probing siblings`() {
+        val server = StubServer()
+        try {
+            server.respond("/chat/completions", 429, """{"error":{"message":"max connections reached: 666"}}""")
+            server.respond("/v1/chat/completions", 200, """{"choices":[{"message":{"content":"OK"}}]}""")
+            val err = assertFailsWith<RuntimeException> { probeChat(server.base, "m", "key") }
+            assertContains(err.message ?: "", "rate limited by the endpoint (429) after ${PROBE_RETRY_MAX + 1} attempts")
+            assertContains(err.message ?: "", "max connections reached: 666")
+            // A 429 is about the account, not the path: the /v1 sibling is never tried.
+            assertEquals(List(PROBE_RETRY_MAX + 1) { "/chat/completions" }, server.paths)
         } finally {
             server.close()
         }

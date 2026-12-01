@@ -222,6 +222,11 @@ internal class SharedChatSession(
         // is still recorded at CREATION (a provenance label: "opened in this
         // project"); it must not feed retrieval.
         val args = mutableMapOf<String, Any?>("query" to job.question)
+        // The thread's own tail, read under the lock: a follow-up asked here has
+        // to see what the OTHER panel answered, which is what makes a shared
+        // thread a conversation rather than two panels taking turns.
+        val history = synchronized(lock) { sharedAskHistory(histories[job.threadId].orEmpty()) }
+        if (history.isNotEmpty()) args["history"] = history
         val answer = transport.callTool(ChatMode.ASK.tool, args)
         checkAskResponse(answer)
         check(answer.isNotBlank()) { EMPTY_ANSWER }

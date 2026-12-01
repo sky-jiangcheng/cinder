@@ -18,6 +18,7 @@ import { McpStdioClient } from "./mcpClient.js";
 import { getJson, postJson } from "./headless.js";
 import { RepotoryChatConsoleProvider } from "./chatConsole.js";
 import { ChatSession, type Transport } from "./chatSession.js";
+import { ChatHistoryStore } from "./chatHistory.js";
 import { ServerLauncher, type StartOutcome } from "./serverLauncher.js";
 
 const CONFIG_SECTION = "repotory";
@@ -736,7 +737,7 @@ export function activate(context: vscode.ExtensionContext): void {
   extensionContext = context;
   output = vscode.window.createOutputChannel("Cinder", { log: true });
 
-  const chatConsole = new RepotoryChatConsoleProvider();
+  const chatConsole = new RepotoryChatConsoleProvider(context.extensionUri);
   const transport: Transport = {
     callTool,
     // The headless RPC bridge: the one place MCP deliberately does not carry
@@ -752,8 +753,19 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     serverUrl,
     workspacePath,
+    // Deleting a conversation is permanent, so it is asked for with the
+    // editor's own modal — a webview has no way to ask.
+    confirm: async (message, okLabel) => {
+      const choice = await vscode.window.showWarningMessage(message, { modal: true }, okLabel);
+      return choice === okLabel;
+    },
   };
-  const session = new ChatSession(transport, (message) => chatConsole.post(message));
+  // The panel's own conversations: a file in the extension's storage, the
+  // same shape the JetBrains plugin keeps in the IDE's system directory.
+  const history = new ChatHistoryStore(
+    vscode.Uri.joinPath(context.globalStorageUri, "chat-history.json").fsPath,
+  );
+  const session = new ChatSession(transport, (message) => chatConsole.post(message), history);
   // The one host-side action the panel still asks for: starting the local
   // service, which the announcement bar offers when a human-only write (moving
   // a note between projects) needs it. Everything else in the header is the

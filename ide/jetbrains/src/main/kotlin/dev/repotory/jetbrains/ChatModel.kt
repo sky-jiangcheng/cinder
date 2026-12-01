@@ -289,6 +289,58 @@ internal fun sharedMessageGroups(messages: List<SharedMessage>): List<List<Share
         .map { listOf(it) + listOfNotNull(replies[it.id]) }
 }
 
+/**
+ * How many earlier turns ride along with the next question.
+ *
+ * Eight is a prompt-budget decision, not a UI one: each turn carries a whole
+ * answer the model has to read before it can answer the new question. The
+ * service enforces the same ceiling — it clips whatever arrives — so this only
+ * decides what leaves the panel, and it matches the VS Code panel's number.
+ */
+internal const val ASK_HISTORY_TURNS = 8
+
+/**
+ * The tail of a local conversation as `repotory_ask` continues from it.
+ *
+ * Only answered ASK turns: a notes/pages turn is a search result, not something
+ * the model said, and an unanswered turn has no second half — sending it would
+ * put two user messages in a row, which some providers reject. The TAIL is what
+ * a follow-up refers to, so the oldest turns are the ones dropped.
+ */
+internal fun askHistory(turns: List<ChatTurn>): List<Map<String, String>> =
+    turns.filter {
+        it.mode == ChatMode.ASK && it.state == TurnState.DONE && it.answer.isNotBlank() &&
+            // A labelled refusal is not something the model said: resending it
+            // as an assistant answer would teach the next request that a match
+            // list was a conclusion (the same reason it never enters a shared
+            // thread).
+            !isAskFallback(it.answer)
+    }
+        .takeLast(ASK_HISTORY_TURNS)
+        .map { mapOf("question" to it.query, "answer" to it.answer) }
+
+/** The ask answered with its labelled keyword fallback: a refusal, not an answer. */
+internal fun isAskFallback(text: String): Boolean =
+    text.startsWith(ASK_NO_ENDPOINT_PREFIX) || text.startsWith(ASK_ZERO_HIT_PREFIX)
+
+/**
+ * The tail of a shared thread as ask history.
+ *
+ * A shared conversation is a conversation on every machine that opens it: the
+ * follow-up asked here has to see what the OTHER panel answered, so the turns
+ * come from the server's read rather than from this panel's memory. The stored
+ * answer is the raw tool text (sources included) — the service strips the
+ * source list and the stale refs before the model sees it.
+ */
+internal fun sharedAskHistory(messages: List<SharedMessage>): List<Map<String, String>> =
+    sharedMessageGroups(messages)
+        .filter {
+            it.size == 2 && it.first().role == "user" && it[1].role == "assistant" &&
+                !isAskFallback(it[1].content)
+        }
+        .takeLast(ASK_HISTORY_TURNS)
+        .map { mapOf("question" to it[0].content, "answer" to it[1].content) }
+
 /** What the session tells the UI. */
 sealed interface ChatEvent {
     /** A turn was created or changed. */
@@ -311,6 +363,14 @@ sealed interface ChatEvent {
      * decision 6).
      */
     data class Candidates(val projects: List<ProjectOption>) : ChatEvent
+
+    /**
+     * The conversation was replaced: opened from history, or started fresh.
+     *
+     * The panel's per-turn state (collapsed turns, opened cards) belongs to the
+     * conversation that is gone, so it is dropped rather than carried over.
+     */
+    object Reset : ChatEvent
 }
 
 // --------------------------------------------------------------- ask answers

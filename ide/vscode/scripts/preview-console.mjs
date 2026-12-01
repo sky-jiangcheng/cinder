@@ -111,6 +111,16 @@ const html = consoleHtml(nonce)
     }, '*');
     setTimeout(function () {
       window.postMessage({ type: 'announce', level: 'warn', message: 'The local Cinder service is not reachable at http://127.0.0.1:18765 — the project lock needs it, so the panel searches across all projects.' }, '*');
+    window.postMessage({
+      type: 'history',
+      currentId: 'c-3f2a91bd',
+      conversations: [
+        { id: 'c-3f2a91bd', title: 'why do we retry on 503?', updatedAt: Date.now() - 4 * 60 * 1000, turns: 3 },
+        { id: 'c-77c1e40a', title: 'deploy hook 什么时候跑', updatedAt: Date.now() - 3 * 60 * 60 * 1000, turns: 1 },
+        { id: 'c-90ab12cd', title: 'ADR-0021 的审批门是什么', updatedAt: Date.now() - 26 * 60 * 60 * 1000, turns: 2 },
+        { id: 'c-5d6e7f80', title: 'pay-common 的退款链路', updatedAt: Date.now() - 9 * 24 * 60 * 60 * 1000, turns: 6 }
+      ]
+    }, '*');
     }, 50);
     setTimeout(function () {
       window.postMessage({
@@ -119,6 +129,11 @@ const html = consoleHtml(nonce)
         action: { label: 'Configure AI provider', target: 'provider' }
       }, '*');
     }, 120);
+    // OPEN_SHEET=history|provider renders the sheet instead of the feed: a
+    // sheet is a whole page and a screenshot of the feed never shows it.
+    var sheet = ${JSON.stringify(process.env.OPEN_SHEET || "")};
+    if (sheet === 'history') setTimeout(function () { document.getElementById('history-open').click(); }, 200);
+    if (sheet === 'provider') setTimeout(function () { document.getElementById('provider-open').click(); }, 200);
   });
 </script>
 </body>`,

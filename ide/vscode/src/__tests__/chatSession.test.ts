@@ -9,8 +9,15 @@
 // The transport is faked here: no MCP process, no service, no editor.
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
-import { ChatSession, type Transport } from "../chatSession.js";
-import type { ScopeState, ViewMessage } from "../chatTypes.js";
+import {
+  ChatSession,
+  SAVED_PENDING,
+  aiFailureHint,
+  type ConversationHistory,
+  type Transport,
+} from "../chatSession.js";
+import { ASK_HISTORY_TURNS } from "../chatHistory.js";
+import type { SavedConversation, ScopeState, Turn, ViewMessage } from "../chatTypes.js";
 
 interface FakeTransport extends Transport {
   calls: Array<{ name: string; args: Record<string, unknown> }>;
@@ -399,4 +406,283 @@ test("a rejected config write surfaces as a failed save, not a success", async (
   assert.ok(result && result.type === "providerResult");
   assert.equal(result.ok, false);
   assert.match(result.message, /unknown config key/);
+});
+
+test("a 429 is said in one sentence, not as the provider's envelope", () => {
+  const hint = aiFailureHint(
+    'AI endpoint returned 429: {"error":{"message":"***.RateLimitError: OpenAIException - max connections reached: 666","code":"429"}}',
+  );
+  assert.match(hint, /connection pool is full/);
+  assert.doesNotMatch(hint, /RateLimitError|666/);
+});
+
+test("a spent free window says what to wait for", () => {
+  const hint = aiFailureHint(
+    'AI endpoint returned 429: {"error":{"message":"You\'ve reached the API rate limit for free users. Upgrade to an Agent Plan"}}',
+  );
+  assert.match(hint, /free plan's window is used up/);
+  assert.doesNotMatch(hint, /Agent Plan/);
+});
+
+test("a failed turn reports in the feed, not again in the bar", async () => {
+  const transport = fakeTransport({}, undefined, {}, true);
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("why?", "ask");
+  assert.equal(lastTurn(messages).state, "error");
+  assert.equal(messages.filter((m) => m.type === "announce").length, 0);
+});
+
+// ------------------------------------------------------- the local history
+//
+// The store is faked here: what matters to the session is WHEN it saves, what
+// it drops from a saved turn, and that nothing is deleted without a yes.
+
+interface FakeHistory extends ConversationHistory {
+  conversations: SavedConversation[];
+  cleared: number;
+}
+
+function fakeHistory(seed: SavedConversation[] = []): FakeHistory {
+  const history: FakeHistory = {
+    conversations: [...seed],
+    cleared: 0,
+    async all() {
+      return [...history.conversations].sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    async upsert(conversation) {
+      history.conversations = history.conversations.filter((c) => c.id !== conversation.id);
+      history.conversations.push(conversation);
+    },
+    async delete(id) {
+      history.conversations = history.conversations.filter((c) => c.id !== id);
+    },
+    async clear() {
+      history.cleared += 1;
+      history.conversations = [];
+    },
+  };
+  return history;
+}
+
+function conversation(turns: Turn[], title = "why 503?"): SavedConversation {
+  return { id: "c-1", title, updatedAt: Date.now(), turns };
+}
+
+test("a finished turn is saved, and the saved card carries no body", async () => {
+  const hits = JSON.stringify([
+    { type: "note", id: 1, project_id: 7, title: "mine", snippet: "s" },
+  ]);
+  const transport = fakeTransport({
+    repotory_notes_search: hits,
+    repotory_notes_read: JSON.stringify({ id: 1, project_id: 7, title: "mine", content: "full body" }),
+  });
+  const history = fakeHistory();
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post, history);
+  await session.run("where is it?", "notes");
+  await session.handle({ type: "expandCard", turnId: "turn-1", cardType: "note", cardId: 1 });
+  assert.equal(lastTurn(messages).cards?.[0]?.detail?.body, "full body");
+
+  await session.newConversation();
+
+  assert.equal(history.conversations.length, 1);
+  const saved = history.conversations[0]!;
+  assert.equal(saved.title, "where is it?");
+  assert.equal(saved.turns.length, 1);
+  // The body is fetched again when the card is opened: a copy frozen at save
+  // time would go stale without saying so.
+  assert.equal(saved.turns[0]?.cards?.[0]?.detail, undefined);
+  assert.equal(saved.turns[0]?.cards?.[0]?.snippet, "s");
+});
+
+test("new conversation saves the one on screen and empties the feed", async () => {
+  const transport = fakeTransport({ repotory_ask: "answer\n\nSources:\n" });
+  const history = fakeHistory();
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post, history);
+  await session.run("q", "ask");
+  await session.newConversation();
+
+  assert.equal(history.conversations.length, 1);
+  const reset = messages.filter((m) => m.type === "conversation").pop();
+  assert.ok(reset && reset.type === "conversation");
+  assert.equal(reset.turns.length, 0);
+  assert.match(reset.conversationId, /^c-/);
+});
+
+test("opening a conversation shows its turns and marks them safe to read", async () => {
+  const history = fakeHistory([
+    conversation([
+      { id: "turn-1", mode: "ask", query: "first", state: "done", answer: "one" },
+      { id: "turn-2", mode: "ask", query: "second", state: "pending" },
+    ]),
+  ]);
+  const transport = fakeTransport({});
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post, history);
+  await session.openConversation("c-1");
+
+  const shown = messages.filter((m) => m.type === "conversation").pop();
+  assert.ok(shown && shown.type === "conversation");
+  assert.equal(shown.turns.length, 2);
+  assert.equal(shown.turns[0]?.answer, "one");
+  // A request that never came back is a failure, not "Working…" forever.
+  assert.equal(shown.turns[1]?.state, "error");
+  assert.equal(shown.turns[1]?.error, SAVED_PENDING);
+  const list = messages.filter((m) => m.type === "history").pop();
+  assert.ok(list && list.type === "history");
+  assert.equal(list.currentId, "c-1");
+});
+
+test("history search is answered by the host, over titles AND answers", async () => {
+  const history = fakeHistory([
+    conversation([{ id: "turn-1", mode: "ask", query: "unrelated", state: "done", answer: "the gateway retries" }]),
+    conversation([{ id: "turn-1", mode: "ask", query: "retry budget", state: "done", answer: "raised" }], "retry budget"),
+  ]);
+  history.conversations[1]!.id = "c-2";
+  const transport = fakeTransport({});
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post, history);
+  await session.handle({ type: "historyLoad", needle: "gateway" });
+
+  const list = messages.filter((m) => m.type === "history").pop();
+  assert.ok(list && list.type === "history");
+  assert.equal(list.conversations.length, 1);
+  assert.equal(list.conversations[0]?.id, "c-1");
+});
+
+test("nothing is deleted without a yes", async () => {
+  const history = fakeHistory([conversation([{ id: "turn-1", mode: "ask", query: "q", state: "done" }])]);
+  const transport = fakeTransport({});
+  const { post } = collector();
+
+  const silent = new ChatSession(transport, post, history);
+  await silent.deleteConversation("c-1");
+  assert.equal(history.conversations.length, 1, "no confirm port means no consent");
+
+  transport.confirm = async () => false;
+  const refused = new ChatSession(transport, post, history);
+  await refused.deleteConversation("c-1");
+  assert.equal(history.conversations.length, 1);
+
+  transport.confirm = async () => true;
+  const agreed = new ChatSession(transport, post, history);
+  await agreed.deleteConversation("c-1");
+  assert.equal(history.conversations.length, 0);
+});
+
+test("clearing the history says how much it removes and keeps the feed", async () => {
+  const history = fakeHistory([
+    conversation([{ id: "turn-1", mode: "ask", query: "one", state: "done" }]),
+    conversation([{ id: "turn-1", mode: "ask", query: "two", state: "done" }], "two"),
+  ]);
+  const transport = fakeTransport({});
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post, history);
+  let asked = "";
+  transport.confirm = async (message) => {
+    asked = message;
+    return true;
+  };
+  await session.clearHistory();
+  assert.match(asked, /all 2 saved conversations/);
+  assert.equal(history.cleared, 1);
+  // The feed is not the history: what is on screen stays, and is saved again
+  // by the next question.
+  assert.equal(messages.filter((m) => m.type === "conversation").length, 0);
+});
+
+// ------------------------------------------------- the conversation continues
+//
+// A follow-up only works if the earlier exchange is IN THE REQUEST. These pin
+// what travels, what does not, and when the panel stops claiming continuity.
+
+/** The history argument of the nth repotory_ask call. */
+function askHistoryArg(transport: FakeTransport, n = 0): Array<{ question: string; answer: string }> | undefined {
+  const asks = transport.calls.filter((c) => c.name === "repotory_ask");
+  return asks[n]?.args.history as Array<{ question: string; answer: string }> | undefined;
+}
+
+test("the second question carries the first exchange", async () => {
+  const transport = fakeTransport({ repotory_ask: "an answer\n\nSources:\n" });
+  const { post } = collector();
+  const session = new ChatSession(transport, post);
+
+  await session.run("why 503?", "ask");
+  assert.equal(askHistoryArg(transport, 0), undefined, "a first question has nothing to continue");
+
+  await session.run("and staging?", "ask");
+  const history = askHistoryArg(transport, 1);
+  assert.deepEqual(history, [{ question: "why 503?", answer: "an answer" }]);
+});
+
+test("a failed turn is not retold as context", async () => {
+  const transport = fakeTransport({});
+  transport.callTool = async (name: string, args: Record<string, unknown>) => {
+    transport.calls.push({ name, args });
+    throw new Error("AI endpoint returned 500");
+  };
+  const { post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("first", "ask");
+  transport.callTool = async (name: string, args: Record<string, unknown>) => {
+    transport.calls.push({ name, args });
+    return "fine\n\nSources:\n";
+  };
+  await session.run("second", "ask");
+  // The failure has no answer half; sending it would put two user messages in a
+  // row, which some providers reject outright.
+  assert.equal(askHistoryArg(transport, 1), undefined);
+});
+
+test("notes and pages turns are not model context", async () => {
+  const transport = fakeTransport({
+    repotory_notes_search: JSON.stringify([{ type: "note", id: 1, project_id: 7, title: "t", snippet: "s" }]),
+    repotory_ask: "answer\n\nSources:\n",
+  });
+  const { post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("find the note", "notes");
+  await session.run("why 503?", "ask");
+  assert.equal(askHistoryArg(transport, 0), undefined, "a search result is not something the model said");
+});
+
+test("history is the most recent turns, capped", async () => {
+  const transport = fakeTransport({ repotory_ask: "answer\n\nSources:\n" });
+  const { post } = collector();
+  const session = new ChatSession(transport, post);
+  for (let i = 1; i <= ASK_HISTORY_TURNS + 3; i++) await session.run(`q${i}`, "ask");
+  const history = askHistoryArg(transport, ASK_HISTORY_TURNS + 2) ?? [];
+  assert.equal(history.length, ASK_HISTORY_TURNS);
+  assert.equal(history[history.length - 1]?.question, `q${ASK_HISTORY_TURNS + 2}`, "the newest turn is the neighbour");
+  assert.equal(history[0]?.question, "q3", "the OLDEST turns are the ones dropped");
+});
+
+test("a new conversation starts without context", async () => {
+  const transport = fakeTransport({ repotory_ask: "answer\n\nSources:\n" });
+  const { post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("why 503?", "ask");
+  await session.newConversation();
+  await session.run("unrelated", "ask");
+  assert.equal(askHistoryArg(transport, 1), undefined);
+});
+
+test("a labelled keyword fallback is not retold as a model answer", async () => {
+  const fallback =
+    "No AI endpoint is configured, so this is a keyword match list, NOT an answer:\n\n[note] retry policy\n";
+  const transport = fakeTransport({ repotory_ask: fallback });
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("retry budget", "ask");
+  // The panel still shows it (a warning + the matches), but the next request
+  // must not be told the model said this.
+  assert.match(lastTurn(messages).answer ?? "", /NOT an answer/);
+  transport.callTool = async (name: string, args: Record<string, unknown>) => {
+    transport.calls.push({ name, args });
+    return "a real answer\n\nSources:\n";
+  };
+  await session.run("why 503?", "ask");
+  assert.equal(askHistoryArg(transport, 1), undefined);
 });

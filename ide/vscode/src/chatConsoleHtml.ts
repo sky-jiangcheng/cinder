@@ -4,9 +4,6 @@
 // webview is the one piece of the extension no unit test can reach, and the
 // preview harness (scripts/preview-console.mjs) has to render it outside the
 // editor. "It compiles" is not "it renders".
-/** How many recent turns stay expanded; the rest fold into one row. */
-export const VISIBLE_TURNS = 2;
-
 // The panel's own action strip (ADR-0044 decision 1).
 //
 // The icons are inlined instead of loaded from `media/`: the webview has no
@@ -55,13 +52,19 @@ const MARK_SVG = `<svg viewBox="0 0 512 512" width="28" height="28" aria-hidden=
   </g>
 </svg>`;
 
-export function consoleHtml(nonce: string): string {
+export function consoleHtml(nonce: string, mermaidUri = "", cspSource = ""): string {
+  // The diagram engine is a local file in media/: the panel must render
+  // flowcharts offline, and a CDN would be both a network dependency and a
+  // second CSP hole. Without the URI (unit tests) the tag is simply absent and
+  // the mermaid blocks fall back to their source.
+  const scriptSrc = `script-src 'nonce-${nonce}'${cspSource ? ` ${cspSource}` : ""};`;
+  const engine = mermaidUri ? `<script src="${mermaidUri}"></script>\n` : "";
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; ${scriptSrc}">
 <title>Cinder Chat</title><style>
   :root {
     --r-border: var(--vscode-panel-border, var(--vscode-contrastBorder, #444));
@@ -203,19 +206,27 @@ export function consoleHtml(nonce: string): string {
   .answer h3, .answer h4, .detail-body h3, .detail-body h4 { margin: 14px 0 6px; }
   .answer ul, .answer ol, .detail-body ul, .detail-body ol { margin: 8px 0; padding-left: 22px; }
   .answer a, .detail-body a { color: var(--vscode-textLink-foreground, #06c); }
-  .diagram {
-    margin: 10px 0; border: 1px solid var(--r-border); border-radius: 6px; overflow: hidden;
+  /* GFM tables: an answer that carries one must not read as pipes and dashes */
+  .md-table { border-collapse: collapse; margin: 10px 0; font-size: 12px; }
+  .md-table th, .md-table td {
+    border: 1px solid var(--r-border); padding: 4px 10px; text-align: left; vertical-align: top;
   }
-  .diagram-head {
-    padding: 4px 10px; font-size: 10px; font-weight: 600; letter-spacing: .04em;
-    text-transform: uppercase; color: var(--r-muted);
-    background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.12));
+  .md-table th {
+    font-weight: 600; background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.12));
   }
-  .diagram pre { margin: 0; border-radius: 0; }
-  .diagram-note {
-    padding: 4px 10px; font-size: 10px; color: var(--r-muted);
-    border-top: 1px solid var(--r-border);
+  /* Mermaid: rendered SVG from the bundled engine; the block still holds its
+     source text until then, so a failure shows the diagram's definition
+     instead of an empty box. */
+  .mermaid {
+    margin: 10px 0; padding: 10px; border: 1px solid var(--r-border); border-radius: 6px;
+    background: var(--vscode-textCodeBlock-background, rgba(128,128,128,.08));
+    overflow-x: auto; text-align: center;
   }
+  .mermaid:not([data-processed]) {
+    text-align: left; white-space: pre; font-family: var(--vscode-editor-font-family, monospace);
+    font-size: 12px; line-height: 1.5;
+  }
+  .mermaid svg { max-width: 100%; height: auto; }
   /* ---------- sources: the footnote of an answer ---------- */
   .sources-toggle {
     margin-top: 8px; padding: 2px 0; background: none; border: none; cursor: pointer;
@@ -439,6 +450,39 @@ export function consoleHtml(nonce: string): string {
   .btn:hover, .sheet-actions button:hover { filter: brightness(1.1); }
   .btn:disabled, .sheet-actions button:disabled { opacity: .5; cursor: default; filter: none; }
   .topic-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  /* The history sheet is two lists in one page: the panel's own conversations
+     and the shared ones. A small caps label is all the separation they need —
+     a tab strip would be a second navigation control in a 300px sheet. */
+  .sheet-search {
+    width: 100%; margin-bottom: 10px; padding: 5px 8px; font-size: 12px;
+    font-family: var(--vscode-font-family, sans-serif);
+    color: var(--vscode-input-foreground, #333);
+    background: var(--vscode-input-background, #fff);
+    border: 1px solid var(--vscode-input-border, #ccc); border-radius: 5px; outline: none;
+  }
+  .sheet-search:focus { border-color: var(--r-accent); }
+  .group {
+    display: flex; align-items: baseline; gap: 6px;
+    margin: 4px 0 5px;
+  }
+  .group-title {
+    flex: 1; min-width: 0; font-size: 9px; font-weight: 700; letter-spacing: .08em;
+    text-transform: uppercase; color: var(--r-muted);
+  }
+  .group .link {
+    flex: none; padding: 1px 4px; font-size: 10px; cursor: pointer; border-radius: 4px;
+    background: none; border: none; color: var(--r-muted);
+  }
+  .group .link:hover { color: var(--vscode-foreground, #333); background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.18)); }
+  /* A saved conversation: the row opens it, the ✕ on its right deletes it. */
+  .conv-row { display: flex; align-items: stretch; gap: 2px; }
+  .conv-row .topic-item { flex: 1; min-width: 0; }
+  .conv-row .row-x {
+    flex: none; align-self: flex-start; width: 22px; margin-top: 5px; padding: 0;
+    cursor: pointer; font-size: 11px;
+    background: none; border: none; border-radius: 4px; color: var(--r-muted);
+  }
+  .conv-row .row-x:hover { color: var(--vscode-errorForeground, #c33); background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.18)); }
   .topic-item {
     display: block; width: 100%; text-align: left; padding: 7px 9px; cursor: pointer;
     background: none; border: 1px solid transparent; border-radius: 5px;
@@ -501,7 +545,7 @@ export function consoleHtml(nonce: string): string {
   <span class="wordmark">Cinder</span>
   <span class="actions">
     <button class="icon-btn" id="history-open" type="button" title="Conversation history" aria-label="Conversation history" aria-haspopup="dialog" aria-controls="history-sheet">${ICON_HISTORY}</button>
-    <button class="icon-btn" id="topic-new" type="button" title="New conversation" aria-label="New conversation">${ICON_PLUS}</button>
+    <button class="icon-btn" id="conv-new" type="button" title="New conversation — starts fresh, without the earlier turns" aria-label="New conversation">${ICON_PLUS}</button>
     <button class="icon-btn" id="provider-open" type="button" title="AI provider settings" aria-label="AI provider settings" aria-haspopup="dialog" aria-controls="provider-sheet">${ICON_GEAR}</button>
   </span>
 </header>
@@ -527,16 +571,28 @@ export function consoleHtml(nonce: string): string {
   </div>
 </footer>
 
-<!-- The conversation history: opened from the header icon, closed with ✕/Esc. -->
+<!-- The conversation history: opened from the header icon, closed with ✕/Esc.
+     Two lists, because they are two different things: the conversations this
+     panel kept on this machine (openable with the AI endpoint down), and the
+     ones shared through the Cinder service. -->
 <section class="sheet" id="history-sheet" role="dialog" aria-modal="true" aria-labelledby="history-title" hidden>
   <header class="sheet-head">
     <span class="sheet-title" id="history-title">Conversations</span>
     <button class="icon-btn" type="button" data-close="history-sheet" aria-label="Close conversation history" title="Close">✕</button>
   </header>
   <div class="sheet-body">
-    <div class="sheet-actions">
-      <button class="primary" id="topic-new-in-sheet" type="button">＋ New conversation</button>
-      <button id="topic-refresh" type="button" title="Refresh shared conversations">↻ Refresh</button>
+    <input class="sheet-search" id="history-search" type="search" placeholder="Search this panel’s conversations" aria-label="Search saved conversations" spellcheck="false" autocomplete="off">
+    <div class="group">
+      <span class="group-title">This panel</span>
+      <button class="link" id="history-new" type="button" title="Start a new conversation (this one is kept; the next question starts without earlier turns)">＋ New</button>
+      <button class="link" id="history-clear" type="button" title="Delete every conversation saved in this panel">Clear all</button>
+    </div>
+    <ul class="topic-list" id="history-list" aria-label="Saved conversations"></ul>
+    <p class="topic-status" id="history-status" role="status"></p>
+    <div class="group">
+      <span class="group-title">Shared with Cinder</span>
+      <button class="link" id="topic-create" type="button" title="Start a conversation shared through Cinder">＋ New</button>
+      <button class="link" id="topic-refresh" type="button" title="Refresh shared conversations">↻</button>
     </div>
     <form id="topic-form" hidden>
       <input id="topic-title" aria-label="Conversation title" placeholder="Name this conversation" maxlength="160" required>
@@ -545,7 +601,7 @@ export function consoleHtml(nonce: string): string {
         <button id="topic-cancel" type="button">Cancel</button>
       </div>
     </form>
-    <ul class="topic-list" id="topic-list" aria-label="Conversation topic"></ul>
+    <ul class="topic-list" id="topic-list" aria-label="Shared conversations"></ul>
     <p class="topic-status" id="topic-status" role="status">Shared through Cinder · connect Cinder MCP to sync</p>
   </div>
 </section>
@@ -582,11 +638,10 @@ export function consoleHtml(nonce: string): string {
   </div>
 </section>
 
-<script nonce="${nonce}">
+${engine}<script nonce="${nonce}">
 const MARK_SVG = ${JSON.stringify(MARK_SVG)};
 const ICON_LOCK = ${JSON.stringify(ICON_LOCK)};
 const KINDS = ${JSON.stringify(KINDS)};
-const VISIBLE_TURNS = ${VISIBLE_TURNS};
 const vscode = acquireVsCodeApi();
 const feedEl = document.getElementById('feed');
 const announceEl = document.getElementById('announce');
@@ -600,6 +655,10 @@ const popEl = document.getElementById('project-pop');
 const topicList = document.getElementById('topic-list');
 const topicStatus = document.getElementById('topic-status');
 const historyBtn = document.getElementById('history-open');
+const historyList = document.getElementById('history-list');
+const historyStatus = document.getElementById('history-status');
+const historySearch = document.getElementById('history-search');
+const historyClear = document.getElementById('history-clear');
 const providerStatus = document.getElementById('p-status');
 
 // ---- state -----------------------------------------------------------------
@@ -612,6 +671,12 @@ let sharedThreadId = null;
 let sharedBusy = false;
 let sharedSignature = '';
 let threads = [];
+// The conversations this panel saved on this machine, and the row on screen.
+// The host filters them by the search box: a needle that only matched titles
+// would silently miss the conversation whose ANSWER holds the word.
+let historyEntries = [];
+let historyCurrentId = '';
+let historySignature = '';
 const drafts = new Map();
 let topicSignature = '';
 let collapsedTurns = new Set();
@@ -619,7 +684,6 @@ let expandedSources = new Set();
 // Turns whose inline reasoning is open. Folded by default (Thinking ▸).
 let expandedThoughts = new Set();
 let expandedCards = new Set();
-let showEarlier = false;
 let announcement = null;
 // The projects the workspace could belong to (ADR-0044 decision 6). The host
 // sends them when the workspace resolves to none.
@@ -661,9 +725,10 @@ function md(src) {
   let text = splitThinking(src).body;
   text = text.replace(/\`\`\`([^\\n]*)\\n([\\s\\S]*?)\`\`\`/g, (_, lang, code) => {
     if (lang.trim().toLowerCase() === 'mermaid') {
-      blocks.push('<div class="diagram"><div class="diagram-head">Flowchart · mermaid source</div>' +
-        '<pre>' + esc(code.replace(/^\\n/, '')) + '</pre>' +
-        '<div class="diagram-note">Renders as a diagram in the Cinder Desktop app; the source stays editable here.</div></div>');
+      // Handed to the bundled engine after the feed is rebuilt; the source
+      // stays in the element, so a parse error leaves the definition readable
+      // instead of a blank box.
+      blocks.push('<div class="mermaid">' + esc(code.replace(/^\\n/, '')) + '</div>');
     } else {
       blocks.push('<pre><code>' + esc((lang ? lang + '\\n' : '') + code.replace(/^\\n/, '')) + '</code></pre>');
     }
@@ -682,7 +747,30 @@ function md(src) {
     const lines = p.split('\\n');
     let buffer = [];
     const flush = () => { if (buffer.length) { out.push('<p>' + buffer.map(inline).join('<br>') + '</p>'); buffer = []; } };
-    for (const line of lines) {
+    const cells = (row) => row.trim().replace(/^\\|/, '').replace(/\\|$/, '').split('|').map((c) => c.trim());
+    const isRow = (s) => /^\\s*\\|.*\\|\\s*$/.test(s);
+    const isDivider = (s) => /^\\s*\\|?\\s*:?-{3,}:?\\s*(\\|\\s*:?-{3,}:?\\s*)*\\|?\\s*$/.test(s);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      // A header row is only a table when the NEXT line is the |---| divider;
+      // otherwise the pipes are ordinary text and stay in the paragraph.
+      if (isRow(line) && isDivider(lines[i + 1] || '')) {
+        flush();
+        if (list) { out.push('</' + list + '>'); list = null; }
+        const head = cells(line);
+        const rows = [];
+        i += 2;
+        while (i < lines.length && isRow(lines[i])) { rows.push(cells(lines[i])); i++; }
+        i--;
+        out.push(
+          '<table class="md-table"><thead><tr>' +
+            head.map((c) => '<th>' + inline(c) + '</th>').join('') +
+            '</tr></thead><tbody>' +
+            rows.map((r) => '<tr>' + r.map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') +
+            '</tbody></table>',
+        );
+        continue;
+      }
       const h = line.match(/^(#{1,4})\\s+(.*)$/);
       const ul = line.match(/^[-*]\\s+(.*)$/);
       const ol = line.match(/^\\d+[.)]\\s+(.*)$/);
@@ -728,6 +816,67 @@ for (const btn of Array.from(document.querySelectorAll('[data-close]'))) {
 }
 
 // ---- the conversation history -----------------------------------------------
+/**
+ * How long ago a conversation changed, in the smallest unit still true.
+ * "2h ago" answers "is this the one?" faster than a timestamp does.
+ */
+function relativeTime(time) {
+  if (!time) return '';
+  const minutes = Math.round((Date.now() - time) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return minutes + 'm ago';
+  if (minutes < 60 * 24) return Math.floor(minutes / 60) + 'h ago';
+  if (minutes < 60 * 24 * 7) return Math.floor(minutes / (60 * 24)) + 'd ago';
+  return new Date(time).toLocaleDateString();
+}
+
+/** The panel's own conversations: the row opens it, its ✕ deletes it. */
+function renderHistory() {
+  historyList.replaceChildren();
+  for (const entry of historyEntries) {
+    const row = document.createElement('li');
+    row.className = 'conv-row';
+
+    const open = document.createElement('button');
+    open.className = 'topic-item' + (entry.id === historyCurrentId ? ' active' : '');
+    open.type = 'button';
+    const title = document.createElement('span');
+    title.className = 't-title';
+    title.textContent = entry.title || '(untitled)';
+    const sub = document.createElement('span');
+    sub.className = 't-sub';
+    sub.textContent =
+      entry.turns + ' turn' + (entry.turns === 1 ? '' : 's') +
+      ' · ' + relativeTime(entry.updatedAt) +
+      (entry.id === historyCurrentId ? ' · current' : '');
+    open.append(title, sub);
+    open.addEventListener('click', () => {
+      closeSheets();
+      vscode.postMessage({ type: 'historyOpen', id: entry.id });
+    });
+
+    const remove = document.createElement('button');
+    remove.className = 'row-x';
+    remove.type = 'button';
+    remove.textContent = '✕';
+    remove.title = 'Delete this conversation';
+    remove.setAttribute('aria-label', 'Delete ' + (entry.title || 'conversation'));
+    remove.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      vscode.postMessage({ type: 'historyDelete', id: entry.id });
+    });
+
+    row.append(open, remove);
+    historyList.appendChild(row);
+  }
+  const needle = historySearch.value.trim();
+  historyStatus.textContent = historyEntries.length
+    ? historyEntries.length + ' conversation' + (historyEntries.length === 1 ? '' : 's')
+    : needle
+      ? 'No conversation matches.'
+      : 'No saved conversations yet — every question you ask is kept here.';
+}
+
 // Local order: the local console first (this panel's own turns), then the
 // conversations shared through the Cinder MCP service, newest first.
 function renderTopics() {
@@ -737,10 +886,10 @@ function renderTopics() {
   local.type = 'button';
   const localTitle = document.createElement('span');
   localTitle.className = 't-title';
-  localTitle.textContent = 'Local knowledge console';
+  localTitle.textContent = 'Local console';
   const localSub = document.createElement('span');
   localSub.className = 't-sub';
-  localSub.textContent = 'This panel only · not shared';
+  localSub.textContent = 'No shared conversation selected';
   local.append(localTitle, localSub);
   local.addEventListener('click', () => {
     closeSheets();
@@ -865,9 +1014,37 @@ function renderAnnounce() {
 }
 
 // ---- the feed --------------------------------------------------------------
+/**
+ * Render the mermaid blocks of the feed.
+ *
+ * The engine is a local UMD bundle, so this is synchronous to load and async to
+ * draw: run() returns a promise that rejects on a syntax error, and the
+ * element keeps its source text, so a bad diagram is still readable. Called
+ * after every rebuild because each rebuild creates brand-new nodes.
+ */
+let mermaidReady = false;
+function renderDiagrams() {
+  const engine = window.mermaid;
+  if (!engine) return;
+  const nodes = Array.from(document.querySelectorAll('.mermaid:not([data-processed])'));
+  if (!nodes.length) return;
+  if (!mermaidReady) {
+    engine.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: document.body.classList.contains('vscode-light') ? 'default' : 'dark',
+    });
+    mermaidReady = true;
+  }
+  engine.run({ nodes }).catch(() => { /* the source stays visible */ });
+}
+
 function renderFeed() {
   const stick = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 48;
   const top = feedEl.scrollTop;
+  // The composer's wording tracks the thread: a conversation that has answers
+  // takes follow-ups, a fresh one does not.
+  renderPlaceholder();
   feedEl.innerHTML = '';
   if (!turns.length) {
     const empty = document.createElement('div');
@@ -900,22 +1077,15 @@ function renderFeed() {
     feedEl.appendChild(empty);
     return;
   }
-  const hidden = Math.max(0, turns.length - VISIBLE_TURNS);
-  if (hidden > 0) {
-    const fold = document.createElement('button');
-    fold.className = 'earlier';
-    fold.type = 'button';
-    fold.textContent = (showEarlier ? '▾ ' : '▸ ') + hidden + ' earlier turn' + (hidden === 1 ? '' : 's');
-    fold.title = showEarlier ? 'Collapse the earlier turns' : 'Show the earlier turns';
-    fold.addEventListener('click', () => { showEarlier = !showEarlier; renderFeed(); });
-    feedEl.appendChild(fold);
-  }
-  const visible = showEarlier ? turns : turns.slice(-VISIBLE_TURNS);
-  for (const turn of visible) feedEl.appendChild(renderTurn(turn));
+  // Every turn renders, oldest first. Folding the older ones into a summary
+  // made the panel look empty after each question — the thread the reader was
+  // following disappeared. Only a turn's own chevron folds it.
+  for (const turn of turns) feedEl.appendChild(renderTurn(turn));
   // The feed is rebuilt from scratch, so the scroll position has to be put
   // back: a reader who scrolled up to re-read an old answer must not be
   // yanked to the bottom by the next turn arriving.
   feedEl.scrollTop = stick ? feedEl.scrollHeight : top;
+  renderDiagrams();
 }
 
 function renderTurn(turn) {
@@ -1302,9 +1472,27 @@ function showEditorError(message) {
 function setMode(next) {
   mode = next;
   for (const b of modeBtns) b.classList.toggle('active', b.dataset.mode === next);
-  q.placeholder = next === 'ask'
-    ? 'Ask about this project…'
-    : (next === 'notes' ? 'Search notes & todos…' : 'Search approved knowledge pages…');
+  renderPlaceholder();
+}
+
+// The composer says whether the next question CONTINUES this conversation.
+//
+// A follow-up asked into a fresh panel is the failure this prevents: the model
+// answers "it" with nothing to attach it to, and nothing on screen says why.
+// One word in the placeholder, the detail in the tooltip — no extra chrome, and
+// after "New conversation" the wording goes back to the first-question one.
+function hasContext() {
+  return turns.some(t => t.mode === 'ask' && t.state === 'done' && !t.orphan && (t.answer || '').trim());
+}
+
+function renderPlaceholder() {
+  const continues = mode === 'ask' && hasContext();
+  q.placeholder = continues
+    ? 'Ask a follow-up…'
+    : (mode === 'ask' ? 'Ask about this project…' : (mode === 'notes' ? 'Search notes & todos…' : 'Search approved knowledge pages…'));
+  q.title = continues
+    ? 'This conversation continues — the earlier questions and answers are sent with your next one.'
+    : '';
 }
 
 function submit() {
@@ -1342,7 +1530,11 @@ sendBtn.addEventListener('click', submit);
 // still has a command of its own in the palette.
 historyBtn.addEventListener('click', () => {
   renderTopics();
+  renderHistory();
   openSheet('history-sheet');
+  // The list is the host's: ask for it every time the sheet opens, so the
+  // panel and the file can never disagree about what was saved.
+  vscode.postMessage({ type: 'historyLoad', needle: historySearch.value });
 });
 document.getElementById('provider-open').addEventListener('click', () => {
   openSheet('provider-sheet');
@@ -1368,14 +1560,29 @@ q.addEventListener('keydown', (ev) => {
 });
 
 // ---- the history sheet's controls ------------------------------------------
-document.getElementById('topic-new').addEventListener('click', () => {
-  // The header "+" goes straight to the create form: one click, then the name.
-  renderTopics();
-  openSheet('history-sheet');
-  document.getElementById('topic-form').hidden = false;
-  document.getElementById('topic-title').focus();
+// The header "+" starts a fresh LOCAL conversation and gets out of the way:
+// the sheet is the list, not the place where a question is asked.
+document.getElementById('conv-new').addEventListener('click', () => {
+  closeSheets();
+  vscode.postMessage({ type: 'historyNew' });
 });
-document.getElementById('topic-new-in-sheet').addEventListener('click', () => {
+document.getElementById('history-new').addEventListener('click', () => {
+  closeSheets();
+  vscode.postMessage({ type: 'historyNew' });
+});
+// The search is answered by the host, which holds the turns — filtering the
+// titles here would silently miss the conversation that answered the word.
+let historySearchTimer = null;
+historySearch.addEventListener('input', () => {
+  renderHistory();
+  clearTimeout(historySearchTimer);
+  historySearchTimer = setTimeout(
+    () => vscode.postMessage({ type: 'historyLoad', needle: historySearch.value }),
+    160,
+  );
+});
+historyClear.addEventListener('click', () => vscode.postMessage({ type: 'historyClear' }));
+document.getElementById('topic-create').addEventListener('click', () => {
   document.getElementById('topic-form').hidden = false;
   document.getElementById('topic-title').focus();
 });
@@ -1514,8 +1721,6 @@ window.addEventListener('message', (event) => {
     }
     sharedBusy = !!msg.busy;
     sendBtn.disabled = !!sharedThreadId && sharedBusy;
-    document.getElementById('topic-new').disabled = sharedBusy;
-    document.getElementById('topic-new-in-sheet').disabled = sharedBusy;
     topicStatus.textContent = msg.problem || (sharedThreadId ? 'Shared through Cinder · library Q&A via the Cinder provider' : 'Shared topics · choose a topic or create one');
     topicStatus.className = 'topic-status' + (msg.problem ? ' error' : '');
     // A fault in the shared channel must be visible without opening the sheet.
@@ -1533,6 +1738,29 @@ window.addEventListener('message', (event) => {
     setMode(mode);
     renderScope();
     renderFeed();
+  } else if (msg.type === 'history') {
+    // The host filters; the signature keeps an unchanged list from repainting
+    // the sheet while a question is still running.
+    const signature = JSON.stringify([msg.currentId, msg.conversations]);
+    if (signature !== historySignature) {
+      historySignature = signature;
+      historyEntries = msg.conversations || [];
+      historyCurrentId = msg.currentId || '';
+      renderHistory();
+    }
+  } else if (msg.type === 'conversation') {
+    // Another conversation on screen: the old fold state belonged to the old
+    // turns, and a card opened there means nothing here.
+    turns = msg.turns || [];
+    collapsedTurns = new Set();
+    expandedSources = new Set();
+    expandedThoughts = new Set();
+    expandedCards = new Set();
+    editor = null;
+    q.value = '';
+    q.style.height = 'auto';
+    renderFeed();
+    q.focus();
   } else if (msg.type === 'turn') {
     if (sharedThreadId) return;
     const turn = msg.turn;

@@ -52,14 +52,24 @@ interface ChatTransport {
  * Every method that talks to the outside world BLOCKS, so the caller must run
  * it off the EDT. The [post] callback carries the outcome back to the UI.
  */
-class ChatSession(
+internal class ChatSession(
     private val transport: ChatTransport,
+    /**
+     * Where finished conversations are kept between IDE sessions.
+     *
+     * Null in tests and in any caller that only wants the in-memory feed —
+     * history is an addition, never a precondition for asking.
+     */
+    private val history: ChatHistoryStore? = null,
     private val post: (ChatEvent) -> Unit,
 ) {
     private val turns = mutableListOf<ChatTurn>()
     private var counter = 0
     private var mode: ChatMode = ChatMode.ASK
     private var scope: ScopeState = ScopeState()
+
+    /** The conversation the feed is showing; its id is what history saves. */
+    private var conversationId: String = newConversationId()
 
     /**
      * The projects the workspace could belong to (ADR-0044 decision 6).
@@ -70,14 +80,58 @@ class ChatSession(
 
     // ------------------------------------------------------------- the state
 
-    /** Every turn so far, oldest first. The feed renders the tail of it. */
+    /** Every turn so far, oldest first. The feed renders all of them. */
     fun turns(): List<ChatTurn> = turns.toList()
+
+    /** The id of the conversation on screen — the history list marks this row. */
+    fun currentConversationId(): String = conversationId
+
+    /**
+     * Start a fresh conversation.
+     *
+     * The one on screen is saved first: "new" means "the next one", never
+     * "throw away the last one".
+     */
+    fun newConversation() {
+        persist()
+        turns.clear()
+        counter = 0
+        conversationId = newConversationId()
+        post(ChatEvent.Reset)
+    }
+
+    /**
+     * Show a saved conversation.
+     *
+     * The current one is saved first (see [newConversation]). A turn that was
+     * still pending when it was stored is shown as failed rather than as
+     * "Working…" forever: the question did get asked, the answer never came.
+     */
+    fun openConversation(conversation: SavedConversation) {
+        persist()
+        turns.clear()
+        turns.addAll(conversation.turns.map { restored(it) })
+        counter = turns.mapNotNull { it.id.removePrefix("turn-").toIntOrNull() }.maxOrNull() ?: 0
+        conversationId = conversation.id
+        post(ChatEvent.Reset)
+        turns.forEach { post(ChatEvent.Turn(it)) }
+    }
 
     /** The current scope, for the chip and the status line. */
     fun currentScope(): ScopeState = scope
 
     /** The current mode, for the mode buttons and the input placeholder. */
     fun currentMode(): ChatMode = mode
+
+    /**
+     * How many earlier turns the next question continues.
+     *
+     * The composer says so (a follow-up asked into an empty panel is answered
+     * with nothing to attach "it" to), and the count is the same rule the
+     * request uses — one definition, so the wording and the payload cannot
+     * disagree.
+     */
+    fun contextTurns(): Int = askHistory(turns).size
 
     /** Switch the mode the composer sends to. */
     fun setMode(next: ChatMode) {
@@ -350,13 +404,14 @@ class ChatSession(
                 ChatMode.PAGES -> runPages(turn)
             }
         } catch (e: Exception) {
-            // A model-endpoint failure gets the sentence that names its usual
-            // cause (a Base URL shaped like a full endpoint), so the reader is
-            // not left with a bare "404 Not Found".
+            // The failure belongs to THIS turn: the error box renders under the
+            // question, where the reader is already looking. The announcement
+            // bar stays about panel-level state, so the same sentence is never
+            // shown twice (the rule ProviderOutcome already follows).
             val message = aiFailureHint(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
             update(turn.id) { it.copy(state = TurnState.ERROR, error = message) }
-            announce(ChatLevel.ERROR, message)
         }
+        persist()
     }
 
     /**
@@ -370,6 +425,11 @@ class ChatSession(
     private fun runAsk(turn: ChatTurn) {
         val args = mutableMapOf<String, Any?>("query" to turn.query)
         if (scope.locked && scope.projectId > 0) args["project_id"] = scope.projectId
+        // The earlier exchanges of THIS conversation, so a follow-up ("and that
+        // one?") has something to point at: retrieval only finds what the words
+        // match, and the words of a follow-up match nothing.
+        val history = askHistory(turns)
+        if (history.isNotEmpty()) args["history"] = history
         val text = transport.callTool(ChatMode.ASK.tool, args)
 
         checkAskResponse(text)
@@ -480,10 +540,9 @@ class ChatSession(
             readCardBody(card.hit)
         } catch (e: Exception) {
             // The card must not sit on "Loading…" forever: it carries the failure
-            // instead, so the reader sees WHY the body is missing.
-            val message = e.message?.takeIf { it.isNotBlank() } ?: "This item could not be read."
-            announce(ChatLevel.ERROR, message)
-            CardBody.TextBody(message, isError = true)
+            // instead, so the reader sees WHY the body is missing — in the card
+            // the reader just opened, not again in the bar above.
+            CardBody.TextBody(e.message?.takeIf { it.isNotBlank() } ?: "This item could not be read.", isError = true)
         }
         update(turnId) { t ->
             val cards = t.cards.toMutableList()
@@ -535,6 +594,40 @@ class ChatSession(
     private fun announce(level: ChatLevel, message: String) {
         post(ChatEvent.Announce(level, message))
     }
+
+    /**
+     * A stored turn, made safe to show.
+     *
+     * A turn saved while it was waiting has no answer to come back to; showing
+     * "Working…" for a request from yesterday would claim work that is not
+     * happening.
+     */
+    private fun restored(turn: ChatTurn): ChatTurn =
+        if (turn.state == TurnState.PENDING) {
+            turn.copy(state = TurnState.ERROR, error = turn.error.ifBlank { SAVED_PENDING })
+        } else {
+            turn
+        }
+
+    /**
+     * Write the conversation to the history store.
+     *
+     * Card bodies are dropped: they are fetched again when a card is opened,
+     * and a note body frozen at save time would go stale without saying so.
+     * A turn still in flight is not stored — it has no answer to come back to.
+     */
+    private fun persist() {
+        val store = history ?: return
+        val finished = turns.filterNot { it.state == TurnState.PENDING }
+        if (finished.isEmpty()) return
+        val saved = SavedConversation(
+            id = conversationId,
+            title = conversationTitle(finished.first().query),
+            updatedAt = System.currentTimeMillis(),
+            turns = finished.map { turn -> turn.copy(cards = turn.cards.map { it.copy(body = null) }) },
+        )
+        runCatching { store.upsert(saved) }
+    }
 }
 
 /** Text-level tool errors must never become successful local or shared answers. */
@@ -550,6 +643,9 @@ internal fun checkAskResponse(text: String) {
 
 /** The prefix the ask tool uses when no AI endpoint is configured at all. */
 internal const val ASK_NO_ENDPOINT_PREFIX = "No AI endpoint is configured"
+
+/** What an interrupted answer says when its conversation is opened later. */
+internal const val SAVED_PENDING = "This answer never arrived — the request was still running when the conversation was saved."
 
 /** What the panel says when the service answered with nothing at all. */
 internal const val EMPTY_ANSWER = "The service returned an empty answer."

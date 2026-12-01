@@ -452,4 +452,26 @@ class SharedChatSessionTest {
         assertEquals(500, panel.snapshot().messages.size)
         assertEquals("m101", panel.snapshot().messages.first().id)
     }
+
+    // A shared thread is a conversation on every machine that opens it: the
+    // follow-up asked here has to see what the OTHER panel answered, so the
+    // history comes from the thread's stored messages, not this panel's memory.
+    @Test fun `a shared follow-up carries the thread's own tail`() {
+        val client = Client(Store())
+        val ide = session(client)
+        ide.newThread()
+        ide.ask("Why this design?")
+        ide.ask("And the trade-off?")
+
+        val asks = client.calls.filter { it.first == "repotory_ask" }
+        assertEquals(2, asks.size)
+        assertNull(asks[0].second["history"], "the first question has nothing to continue")
+        @Suppress("UNCHECKED_CAST")
+        val history = asks[1].second["history"] as List<Map<String, String>>
+        assertEquals(1, history.size)
+        assertEquals("Why this design?", history[0]["question"])
+        // The stored answer is the raw tool text (sources included); the service
+        // strips the source list before the model sees it.
+        assertEquals(client.answer, history[0]["answer"])
+    }
 }

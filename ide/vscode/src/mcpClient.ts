@@ -27,6 +27,13 @@ interface Pending {
 // local service; 60s is generous headroom while still bounding a hang.
 const REQUEST_TIMEOUT_MS = 60_000;
 
+// The ask tool answers through an external AI endpoint, so its wait is the
+// provider's, not the local service's: a slow model legitimately takes
+// minutes, and cutting it at the tool-call ceiling aborted answers that were
+// about to arrive.
+const AI_REQUEST_TIMEOUT_MS = 180_000;
+const AI_TOOL = "repotory_ask";
+
 export class McpStdioClient {
   private proc: ChildProcess | null = null;
   private buffer = "";
@@ -68,7 +75,8 @@ export class McpStdioClient {
 
   /** Call a tool and return its text content concatenated. */
   async callTool(name: string, args: Record<string, unknown> = {}): Promise<string> {
-    const res = (await this.request("tools/call", { name, arguments: args })) as {
+    const timeout = name === AI_TOOL ? AI_REQUEST_TIMEOUT_MS : REQUEST_TIMEOUT_MS;
+    const res = (await this.request("tools/call", { name, arguments: args }, timeout)) as {
       content?: Array<{ type?: string; text?: string }>;
     };
     const content = res?.content;
@@ -81,7 +89,7 @@ export class McpStdioClient {
     return JSON.stringify(res);
   }
 
-  private request(method: string, params: unknown): Promise<unknown> {
+  private request(method: string, params: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<unknown> {
     const proc = this.proc;
     if (!proc?.stdin) {
       return Promise.reject(new Error("repotory-mcp is not running"));
@@ -94,7 +102,7 @@ export class McpStdioClient {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`repotory-mcp request timed out: ${method}`));
-      }, REQUEST_TIMEOUT_MS);
+      }, timeoutMs);
       timer.unref?.();
       this.pending.set(id, {
         resolve: (v: unknown) => { clearTimeout(timer); resolve(v); },

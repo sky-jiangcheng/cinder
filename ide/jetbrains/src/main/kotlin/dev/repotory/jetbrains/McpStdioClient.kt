@@ -61,6 +61,16 @@ class McpStdioClient(
         // uses the same ceiling, so the two IDEs behave alike on a wedged
         // server.
         private const val REQUEST_TIMEOUT_MS = 60_000L
+
+        // One tool answers through an external AI endpoint, and that wait is
+        // not the local service's: a slow provider legitimately takes minutes.
+        // Bounding it at the tool-call ceiling aborted answers that would have
+        // arrived — the 60s failure was the client's, not the endpoint's.
+        private const val AI_REQUEST_TIMEOUT_MS = 180_000L
+
+        /** The tool whose reply comes from an AI endpoint rather than the DB. */
+        private const val AI_TOOL = "repotory_ask"
+
         private const val PROTOCOL_VERSION = "2024-11-05"
         private const val CLIENT_NAME = "repotory-jetbrains"
     }
@@ -139,7 +149,7 @@ class McpStdioClient(
             addProperty("name", name)
             add("arguments", arguments)
         }
-        val result = request("tools/call", params)
+        val result = request("tools/call", params, timeoutFor(name))
         val content = result.get("content")
         if (content == null || !content.isJsonArray) {
             throw McpException("repotory-mcp returned no content for $name")
@@ -171,7 +181,16 @@ class McpStdioClient(
         process = null
     }
 
-    private fun request(method: String, params: JsonObject): JsonObject {
+    /**
+     * How long a tool may take.
+     *
+     * The local service answers in seconds; the ask tool waits on an external
+     * AI endpoint, whose latency is the provider's, not ours.
+     */
+    private fun timeoutFor(tool: String): Long =
+        if (tool == AI_TOOL) AI_REQUEST_TIMEOUT_MS else REQUEST_TIMEOUT_MS
+
+    private fun request(method: String, params: JsonObject, timeoutMs: Long = REQUEST_TIMEOUT_MS): JsonObject {
         val out = writer ?: throw McpException("repotory-mcp is not running")
         val id = nextId++
         val future = CompletableFuture<JsonObject>()
@@ -197,7 +216,7 @@ class McpStdioClient(
         }
 
         return try {
-            future.get(REQUEST_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            future.get(timeoutMs, TimeUnit.MILLISECONDS)
         } catch (e: TimeoutException) {
             pending.remove(id)
             throw McpException("repotory-mcp request timed out: $method", e)

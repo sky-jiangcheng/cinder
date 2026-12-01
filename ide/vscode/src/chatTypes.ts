@@ -155,6 +155,30 @@ export interface Turn {
   orphan?: boolean;
 }
 
+/**
+ * One conversation as it is stored between editor sessions.
+ *
+ * Card bodies are dropped on save — they are fetched again when a card is
+ * opened, and a note body frozen at save time would go stale without saying
+ * so. A turn still in flight is not stored: it has no answer to come back to.
+ */
+export interface SavedConversation {
+  id: string;
+  title: string;
+  /** Epoch milliseconds of the last question; the list is sorted by it. */
+  updatedAt: number;
+  turns: Turn[];
+}
+
+/** One row of the history list — a conversation without its turns. */
+export interface HistoryEntry {
+  id: string;
+  title: string;
+  updatedAt: number;
+  /** How many turns it holds (the row's "3 turns · 2h ago"). */
+  turns: number;
+}
+
 /** The editable fields of a note. */
 export interface EditorDraft {
   /** 0 = a new note under `project_id`. */
@@ -200,6 +224,15 @@ export type ExtMessage =
   | { type: "ready" }
   | { type: "submit"; query: string; mode: Mode }
   | { type: "mode"; mode: Mode }
+  // ---- the local conversation history ---------------------------------------
+  // The panel's own conversations, kept between editor sessions. Search runs
+  // HOST-side: a needle that only matched titles would silently miss the
+  // conversation whose ANSWER holds the word.
+  | { type: "historyLoad"; needle: string }
+  | { type: "historyOpen"; id: string }
+  | { type: "historyDelete"; id: string }
+  | { type: "historyClear" }
+  | { type: "historyNew" }
   | { type: "scopeToggle" }
   | { type: "toggleTurn"; turnId: string }
   | { type: "toggleEarlier" }
@@ -217,6 +250,10 @@ export type ViewMessage =
   | { type: "sharedSent"; threadId: string; query: string }
   | ({ type: "sharedState" } & import("./sharedChat.js").SharedChatState)
   | { type: "init"; mode: Mode; scope: ScopeState; turns: Turn[] }
+  /** The history list, newest first, with the conversation on screen marked. */
+  | { type: "history"; conversations: HistoryEntry[]; currentId: string }
+  /** The feed now shows another conversation (new, opened, or cleared). */
+  | { type: "conversation"; turns: Turn[]; conversationId: string }
   | { type: "turn"; turn: Turn }
   /**
    * One line of status, optionally with the one action that fixes it.

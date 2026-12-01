@@ -19,6 +19,27 @@ import kotlin.test.assertTrue
  */
 class ChatConsoleHtmlTest {
 
+    /**
+     * The feed is the whole conversation, not a window onto its end.
+     *
+     * Folding older turns into one row made the panel look empty after every
+     * question: the thread the reader was following disappeared. Every turn
+     * now renders, oldest first, and no fold row exists to hide them.
+     */
+    @Test
+    fun `every turn is rendered — older turns are not folded away`() {
+        val turns = (1..4).map { n ->
+            ChatTurn(id = "t$n", mode = ChatMode.ASK, query = "question $n", state = TurnState.DONE, answer = "answer $n")
+        }
+        val html = ChatConsoleHtml.render(turns, emptySet(), emptySet(), emptySet(), emptySet())
+
+        turns.forEach { turn ->
+            assertTrue(html.contains(turn.query), "question of ${turn.id} is missing")
+            assertTrue(html.contains(turn.answer), "answer of ${turn.id} is missing")
+        }
+        assertFalse(html.contains("earlier turn"), "history must not be folded into a summary row")
+    }
+
     @Test
     fun `a page badge is escaped — a hostile kind never reaches the pane as markup`() {
         val hit = RepotoryHit(
@@ -114,7 +135,6 @@ class ChatConsoleHtmlTest {
     fun `the idle question example shows the question it asks`() {
         val html = ChatConsoleHtml.render(
             emptyList(),
-            showEarlier = true,
             collapsedTurns = emptySet(),
             expandedSources = emptySet(),
             expandedCards = emptySet(),
@@ -139,7 +159,6 @@ class ChatConsoleHtmlTest {
         )
         return ChatConsoleHtml.render(
             listOf(turn),
-            showEarlier = true,
             collapsedTurns = emptySet(),
             expandedSources = emptySet(),
             expandedCards = if (expanded) setOf("t1/${hit.type}/${hit.id}") else emptySet(),

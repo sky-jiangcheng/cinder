@@ -105,7 +105,7 @@ class ChatSessionTest {
             mapOf("repotory_ask" to "Because the gateway retries.\n\nSources:\n[P1] note \"retry\" (id 3, project Foo)\n"),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("why 503?", ChatMode.ASK)
         val turn = lastTurn(events)
         assertEquals(TurnState.DONE, turn.state)
@@ -119,7 +119,7 @@ class ChatSessionTest {
         val raw = "Answer.\n\nSources:\n[P1] note \"broken (id 3)\n"
         val transport = FakeTransport(mapOf("repotory_ask" to raw))
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.ASK)
         val turn = lastTurn(events)
         assertEquals(TurnState.DONE, turn.state)
@@ -132,7 +132,7 @@ class ChatSessionTest {
     fun `the tool's text error becomes a failed turn, not an answer`() {
         val transport = FakeTransport(mapOf("repotory_ask" to "error: the AI endpoint refused the request"))
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.ASK)
         val turn = lastTurn(events)
         assertEquals(TurnState.ERROR, turn.state)
@@ -143,7 +143,7 @@ class ChatSessionTest {
     fun `a thrown tool error becomes a failed turn`() {
         val transport = FakeTransport(emptyMap())
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.ASK)
         val turn = lastTurn(events)
         assertEquals(TurnState.ERROR, turn.state)
@@ -154,7 +154,7 @@ class ChatSessionTest {
     fun `an empty answer says so instead of showing nothing under the question`() {
         val transport = FakeTransport(mapOf("repotory_ask" to ""))
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.ASK)
         val turn = lastTurn(events)
         assertEquals(TurnState.DONE, turn.state)
@@ -167,7 +167,7 @@ class ChatSessionTest {
             mapOf("repotory_ask" to "No AI endpoint is configured, so this is a keyword match list, NOT an answer:"),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.ASK)
         val warned = announcements(events).last()
         assertEquals(ChatLevel.WARN, warned.level)
@@ -185,7 +185,7 @@ class ChatSessionTest {
         """.trimIndent()
         val transport = FakeTransport(mapOf("repotory_notes_search" to hits), 7L to "Cinder")
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         session.run("q", ChatMode.NOTES)
         val turn = lastTurn(events)
@@ -204,7 +204,7 @@ class ChatSessionTest {
         val hits = """[{"type":"note","id":1,"project_id":9,"title":"other","snippet":"s"}]"""
         val transport = FakeTransport(mapOf("repotory_notes_search" to hits))
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.NOTES)
         val turn = lastTurn(events)
         assertEquals(1, turn.cards.size)
@@ -215,7 +215,7 @@ class ChatSessionTest {
     fun `notes mode sends the workspace path so the tool can re-rank`() {
         val transport = FakeTransport(mapOf("repotory_notes_search" to "[]"))
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.NOTES)
         val call = transport.calls.first { it.first == "repotory_notes_search" }
         assertEquals("/tmp/work", call.second["path"])
@@ -230,7 +230,7 @@ class ChatSessionTest {
             7L to "Cinder",
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         session.run("q", ChatMode.PAGES)
         val call = transport.calls.first { it.first == "repotory_wiki_search" }
@@ -247,7 +247,7 @@ class ChatSessionTest {
     fun `ask mode passes the project id to the tool too`() {
         val transport = FakeTransport(mapOf("repotory_ask" to "no evidence"), 7L to "Cinder")
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         session.run("q", ChatMode.ASK)
         val call = transport.calls.first { it.first == "repotory_ask" }
@@ -258,7 +258,7 @@ class ChatSessionTest {
     fun `unlocking drops the project id from the calls`() {
         val transport = FakeTransport(mapOf("repotory_ask" to "no evidence"), 7L to "Cinder")
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         session.toggleScope()
         assertFalse(session.currentScope().locked)
@@ -271,7 +271,7 @@ class ChatSessionTest {
     fun `a workspace that resolves to no project leaves the panel unlocked`() {
         val transport = FakeTransport(mapOf("repotory_ask" to "no evidence"))
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         val scope = session.currentScope()
         assertEquals(0L, scope.projectId)
@@ -282,7 +282,7 @@ class ChatSessionTest {
     fun `an unreachable MCP channel says so instead of pretending the panel is scoped`() {
         val transport = FakeTransport(mapOf("repotory_ask" to "no evidence"), toolFails = true)
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         assertFalse(session.currentScope().locked)
         val warned = announcements(events).last()
@@ -298,7 +298,7 @@ class ChatSessionTest {
     fun `the project lock resolves through the MCP tool, not the HTTP bridge`() {
         val transport = FakeTransport(mapOf("repotory_ask" to "no evidence"), project = 7L to "Cinder")
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         // ADR-0062: the resolution is the MCP twin of the binding, so the
         // project lock no longer needs a running local service.
@@ -314,7 +314,7 @@ class ChatSessionTest {
     fun `turns accumulate - the panel is a history, not a result slot`() {
         val transport = FakeTransport(mapOf("repotory_ask" to "one"))
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("first", ChatMode.ASK)
         session.run("second", ChatMode.ASK)
         val turns = events.filterIsInstance<ChatEvent.Turn>()
@@ -334,7 +334,7 @@ class ChatSessionTest {
             ),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.NOTES)
         session.expandCard("turn-1", "note", 42L)
         val card = lastTurn(events).cards.first()
@@ -360,7 +360,7 @@ class ChatSessionTest {
             ),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.run("q", ChatMode.NOTES)
         session.expandCard("turn-1", "todo", 42L)
         val cards = lastTurn(events).cards
@@ -382,7 +382,7 @@ class ChatSessionTest {
             candidates = listOf(3L to "CBiPay", 4L to "Lushan"),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         assertEquals(listOf("CBiPay", "Lushan"), session.candidates().map { it.name })
         val posted = events.filterIsInstance<ChatEvent.Candidates>().last()
@@ -394,7 +394,7 @@ class ChatSessionTest {
     fun `a resolved workspace clears the candidates - there is nothing to pick`() {
         val transport = FakeTransport(tools = emptyMap(), project = 7L to "Cinder")
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         assertTrue(session.candidates().isEmpty())
     }
@@ -406,7 +406,7 @@ class ChatSessionTest {
             project = 7L to "Cinder",
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.refreshScope()
         session.bindProject(7L)
         val bind = transport.rpcCalls.first { it.first == "BindWorkspaceToProject" }
@@ -427,7 +427,7 @@ class ChatSessionTest {
             ),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         val outcome = session.loadProvider()
         assertTrue(outcome.ok)
         val settings = outcome.settings
@@ -446,7 +446,7 @@ class ChatSessionTest {
         // empty value would silently DELETE it.
         val transport = FakeTransport(tools = emptyMap())
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         val outcome = session.saveProvider("http://host/v1", "m", "")
         assertTrue(outcome.ok)
         val written = transport.calls.filter { it.first == "repotory_config_update" }.map { it.second["key"] }
@@ -459,7 +459,7 @@ class ChatSessionTest {
     fun `a typed api key is written`() {
         val transport = FakeTransport(tools = emptyMap())
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         session.saveProvider("http://host/v1", "m", "sk-123")
         val written = transport.calls.filter { it.first == "repotory_config_update" }.map { it.second }
         assertTrue(written.any { it["key"] == "ai_chat_api_key" && it["value"] == "sk-123" })
@@ -471,7 +471,7 @@ class ChatSessionTest {
             tools = mapOf("repotory_config_update" to "error: unknown config key: nope"),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         val outcome = session.saveProvider("http://host/v1", "m", "")
         assertFalse(outcome.ok)
         assertTrue(outcome.message.contains("unknown config key"))
@@ -484,7 +484,7 @@ class ChatSessionTest {
             rpcResults = mapOf("ListAIModels" to mapOf("models" to listOf("a", "b"))),
         )
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         val outcome = session.listProviderModels("http://host/v1", "sk")
         assertTrue(outcome.ok)
         assertEquals(listOf("a", "b"), outcome.models)
@@ -494,9 +494,75 @@ class ChatSessionTest {
     fun `a failing endpoint reports the failure instead of pretending it worked`() {
         val transport = FakeTransport(tools = emptyMap(), rpcFails = true)
         val (events, post) = collector()
-        val session = ChatSession(transport, post)
+        val session = ChatSession(transport, post = post)
         val outcome = session.testProvider("http://host/v1", "m", "sk")
         assertFalse(outcome.ok)
         assertTrue(outcome.message.contains("connection refused"))
+    }
+
+    // ---------------------------------------------- the conversation continues
+
+    /** The history argument of the nth repotory_ask call. */
+    @Suppress("UNCHECKED_CAST")
+    private fun historyArg(transport: FakeTransport, n: Int): List<Map<String, String>>? =
+        transport.calls.filter { it.first == "repotory_ask" }[n].second["history"]
+            as? List<Map<String, String>>
+
+    @Test
+    fun `the second question carries the first exchange`() {
+        val transport = FakeTransport(mapOf("repotory_ask" to "an answer\n\nSources:\n"))
+        val (_, post) = collector()
+        val session = ChatSession(transport, post = post)
+
+        session.run("why 503?", ChatMode.ASK)
+        assertNull(historyArg(transport, 0), "a first question has nothing to continue")
+
+        session.run("and staging?", ChatMode.ASK)
+        assertEquals(listOf(mapOf("question" to "why 503?", "answer" to "an answer")), historyArg(transport, 1))
+        // Two asked questions now sit behind the composer: the next one carries
+        // both, which is what the placeholder promises.
+        assertEquals(2, session.contextTurns())
+    }
+
+    @Test
+    fun `notes turns and failures are not model context`() {
+        val transport = FakeTransport(
+            mapOf(
+                "repotory_notes_search" to """[{"type":"note","id":1,"project_id":7,"title":"t","snippet":"s"}]""",
+                "repotory_ask" to "answer\n\nSources:\n",
+            ),
+        )
+        val (_, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("find the note", ChatMode.NOTES)
+        session.run("why 503?", ChatMode.ASK)
+        assertNull(historyArg(transport, 0), "a search result is not something the model said")
+        // The search turned nothing into context; only the ask turn did.
+        assertEquals(1, session.contextTurns())
+    }
+
+    @Test
+    fun `a new conversation starts without context`() {
+        val transport = FakeTransport(mapOf("repotory_ask" to "answer\n\nSources:\n"))
+        val (_, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("why 503?", ChatMode.ASK)
+        session.newConversation()
+        session.run("unrelated", ChatMode.ASK)
+        assertNull(historyArg(transport, 1))
+        assertEquals(1, session.contextTurns(), "only the question asked after the reset is in context")
+    }
+
+    @Test
+    fun `a labelled keyword fallback is not retold as a model answer`() {
+        val fallback = "No AI endpoint is configured, so this is a keyword match list, NOT an answer:\n\nnote: retry policy\n"
+        val transport = FakeTransport(mapOf("repotory_ask" to fallback))
+        val (events, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("retry budget", ChatMode.ASK)
+        // The panel still shows it (warning + matches), but the next request
+        // must not be told the model said this.
+        assertTrue(lastTurn(events).answer.contains("NOT an answer"))
+        assertEquals(0, session.contextTurns())
     }
 }
