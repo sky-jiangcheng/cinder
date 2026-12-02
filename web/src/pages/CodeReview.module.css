@@ -75,12 +75,12 @@
 }
 
 .finding {
-  border: 1px solid var(--border);
-  border-left: 3px solid var(--border);
+  border: 1px solid var(--border-subtle);
+  border-left: 3px solid var(--border-subtle);
   border-radius: var(--radius-sm, 6px);
   padding: 10px 12px;
   margin-bottom: 8px;
-  background: var(--surface-raised, transparent);
+  background: var(--bg-secondary);
 }
 
 .finding.high {
@@ -92,7 +92,7 @@
 }
 
 .finding.low {
-  border-left-color: var(--border);
+  border-left-color: var(--border-subtle);
 }
 
 .findingHead {
@@ -136,7 +136,7 @@
   font-size: 11px;
   padding: 1px 6px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   color: var(--text-muted);
 }
 
@@ -171,7 +171,7 @@
   margin: 6px 0 0;
   padding: 8px 10px;
   overflow-x: auto;
-  background: var(--surface-sunken, rgba(0, 0, 0, 0.04));
+  background: var(--bg-tertiary);
   border-radius: var(--radius-sm, 6px);
   font-family: var(--font-mono);
   font-size: 12px;
@@ -181,7 +181,7 @@
 .dismissed {
   margin-bottom: 16px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm, 6px);
   color: var(--text-muted);
   font-size: 12px;

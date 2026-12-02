@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
 
 // The reading surface (ADR-0050 §⑤ 加注 2026-11-16, the Claude-desktop
-// reference): rendered documents — markdown bodies, chat answers, note
-// bodies — set the serif prose face (--font-display / --text-prose /
-// --leading-prose); UI chrome keeps the compact sans ramp. Elements carry
+// reference): rendered documents — markdown bodies, note bodies — set the
+// serif prose face (--font-display / --text-prose / --leading-prose). Chat
+// answers are scanned, not read: they opt out to the compact sans ramp so a
+// full turn fits on screen. UI chrome keeps that compact ramp too. Elements carry
 // BOTH the global .markdown-body and a module class at the same specificity
 // (0,1,0), so which one wins depends on bundle order — the exact hazard
 // semanticInk.test.ts pins for the colour ramp. The reading surfaces resolve
@@ -58,8 +59,8 @@ describe('prose reading surface', () => {
       // reading surfaces: serif prose wins, deterministically
       ['src/pages/wiki/WikiDetail.module.css', /^\.body\.body\s*\{/m],
       ['src/components/NoteSection.module.css', /^\.body\.body\s*\{/m],
-      ['src/pages/home/HomeKnowledgeAssistant.module.css', /^\.markdownText\.markdownText\s*\{/m],
       // chrome surfaces: the compact sans wins, deterministically
+      ['src/pages/home/HomeKnowledgeAssistant.module.css', /^\.markdownText\.markdownText\s*\{/m],
       ['src/pages/knowledge/KnowledgeCard.module.css', /^\.snippet\.snippet\s*\{/m],
       ['src/pages/project/ProjectOverviewSection.module.css', /^\.readme\.readme\s*\{/m],
       ['src/pages/Review.module.css', /^\.body\.body\s*\{/m],
