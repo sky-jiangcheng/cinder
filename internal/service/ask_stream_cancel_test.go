@@ -102,6 +102,17 @@ func TestCancelAskStreamClosesTheProviderConnection(t *testing.T) {
 
 	// The stream is gone from the registry: stopping it twice is a caller
 	// error, which is how the UI tells "already finished" from "just stopped".
+	//
+	// Wait for the entry to go rather than racing the goroutine's deferred
+	// delete: the cancelled event is emitted before that function returns, so
+	// the entry can still be there for a few instructions after the event is
+	// observed. The polling reads the registry directly — calling
+	// CancelAskStream to probe it would delete the entry and make the assertion
+	// below pass for the wrong reason.
+	waitForStream(t, func() bool {
+		_, running := svc.askStreams.Load(res.StreamID)
+		return !running
+	}, "a settled stream stayed in the registry")
 	if err := svc.CancelAskStream(res.StreamID); err == nil {
 		t.Fatal("cancelling a settled stream must report that it is not running")
 	}

@@ -55,9 +55,19 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 	// to tool_choice "none", and if the model still emits a call the loop
 	// salvages any text it produced instead of failing the ask.
 	var forceText bool
+	// The forced round is the only one that carries tool_choice. A strict
+	// endpoint may reject that field at the request-shape level, and this round
+	// used to go out the other way — with no tools at all — which such an
+	// endpoint accepted. Retry once in that older shape rather than failing an
+	// ask that has already spent five rounds of tool work.
+	var legacyForced bool
 	for {
 		round++
-		body, err := json.Marshal(aiclient.Request{Model: p.Model, Messages: messages, Tools: tools, ToolChoice: toolChoice})
+		sendTools, sendChoice := tools, toolChoice
+		if legacyForced {
+			sendTools, sendChoice = nil, nil
+		}
+		body, err := json.Marshal(aiclient.Request{Model: p.Model, Messages: messages, Tools: sendTools, ToolChoice: sendChoice})
 		if err != nil {
 			return "", "", err
 		}
@@ -75,6 +85,13 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 			url = next
 			// A URL probe is not a tool round: the model has not seen this
 			// attempt, so it must not eat into the tool budget.
+			round--
+			continue
+		}
+		if status == http.StatusBadRequest && forceText && !legacyForced {
+			// A 400 on the forced round is the endpoint refusing the request's
+			// shape, not an answer to the model: retry it without tool_choice.
+			legacyForced = true
 			round--
 			continue
 		}
@@ -134,7 +151,11 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 			if strings.TrimSpace(text) == "" {
 				return "", "", fmt.Errorf("the model kept requesting tools after the final round")
 			}
-			return text, cr.Choices[0].FinishReason, nil
+			// Report the loop's own outcome, not the provider's. This turn ended
+			// with readable prose, so passing "tool_calls" through would be read
+			// downstream as a truncated answer and shown to the reader as "cut
+			// off by the output limit" with a continue button.
+			return text, "stop", nil
 		}
 		if round >= MaxRounds {
 			// Round cap. Returning the current turn would surface an empty
@@ -200,13 +221,21 @@ func AskStream(
 	// emits anyway is salvaged rather than executed or failed.
 	var toolChoice *string
 	var forceText bool
+	// Same reject-path fallback as the batch loop: the forced round is the only
+	// request that carries tool_choice, and an endpoint that refuses the field
+	// must not cost the reader the whole ask.
+	var legacyForced bool
 	for {
 		round++
+		sendTools, sendChoice := tools, toolChoice
+		if legacyForced {
+			sendTools, sendChoice = nil, nil
+		}
 		// StreamRequest, not Request: the flag is what makes the endpoint
 		// answer in SSE. Without it OpenAI-compatible providers return a
 		// single JSON body that parseSSE skips line by line, yielding an
 		// empty reply with no error — the UI then spins forever.
-		body, err := json.Marshal(aiclient.StreamRequest{Model: p.Model, Messages: messages, Tools: tools, ToolChoice: toolChoice, Stream: true})
+		body, err := json.Marshal(aiclient.StreamRequest{Model: p.Model, Messages: messages, Tools: sendTools, ToolChoice: sendChoice, Stream: true})
 		if err != nil {
 			return "", "", err
 		}
@@ -246,6 +275,13 @@ func AskStream(
 				round--
 				continue
 			}
+			if status == http.StatusBadRequest && forceText && !legacyForced {
+				// Same as the batch loop: the endpoint refused the request's
+				// shape on the forced round, so retry it without tool_choice.
+				legacyForced = true
+				round--
+				continue
+			}
 			return "", "", err
 		}
 		// Inline tool calls fold into the same accumulator shape the native
@@ -270,7 +306,9 @@ func AskStream(
 			if strings.TrimSpace(text) == "" {
 				return "", "", fmt.Errorf("the model kept requesting tools after the final round")
 			}
-			return text, finishReason, nil
+			// Same rule as the batch loop: the salvaged turn is complete prose,
+			// so "tool_calls" must not reach the truncation mapping.
+			return text, "stop", nil
 		}
 		if round >= MaxRounds {
 			// Round cap. Returning the current turn would surface an empty

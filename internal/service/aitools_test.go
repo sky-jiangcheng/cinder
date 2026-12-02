@@ -318,6 +318,105 @@ func TestAskWithToolsPinsToolChoiceNoneOnTheForcedFinalRound(t *testing.T) {
 	}
 }
 
+// A strict endpoint can refuse tool_choice at the request-shape level. That is
+// a complaint about the body, not an answer about the question, and the forced
+// round is the only request that carries the field. Failing there would throw
+// away five rounds of tool work over a shape the loop did not need: the round
+// used to be sent with no tools at all, which such an endpoint accepts. So the
+// loop retries it in that older shape, once.
+func TestAskWithToolsRetriesTheForcedRoundWithoutToolChoiceWhenRejected(t *testing.T) {
+	var retried map[string]any
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if _, carriesChoice := body["tool_choice"]; carriesChoice {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"tool_choice is not supported by this model"}}`))
+			return
+		}
+		if _, carriesTools := body["tools"]; !carriesTools {
+			retried = body
+			respondJSON(t, w, textTurn("answer without the field"))
+			return
+		}
+		respondJSON(t, w, toolCallTurn("call_loop"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	reply, _, err := aitools.Ask(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "loop me"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry, 5*time.Second)
+	if err != nil {
+		t.Fatalf("askWithTools: %v", err)
+	}
+	if reply != "answer without the field" {
+		t.Fatalf("reply = %q, want the answer from the retried round", reply)
+	}
+	if retried == nil {
+		t.Fatal("the forced round was never retried without tool_choice")
+	}
+	if _, carriesChoice := retried["tool_choice"]; carriesChoice {
+		t.Fatalf("the retried round still carries tool_choice: %v", retried)
+	}
+}
+
+// The stream loop must make the same fallback as the batch loop: the two paths
+// answering different subsets of endpoints is exactly the kind of asymmetry the
+// "isomorphic loops" claim is supposed to rule out.
+func TestStreamAskWithToolsRetriesTheForcedRoundWithoutToolChoiceWhenRejected(t *testing.T) {
+	var retried map[string]any
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if _, carriesChoice := body["tool_choice"]; carriesChoice {
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"tool_choice is not supported by this model"}}`))
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if _, carriesTools := body["tools"]; !carriesTools {
+			retried = body
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{"content": "answer without the field"}}},
+			}) + "\n\n"))
+		} else {
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{
+					"tool_calls": []map[string]any{{
+						"index": 0, "id": "call_loop", "type": "function",
+						"function": map[string]any{"name": "list_projects", "arguments": "{}"},
+					}},
+				}}},
+			}) + "\n\n"))
+		}
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "stop"}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	reply, _, err := aitools.AskStream(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "loop me"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry,
+		func(string) {}, nil, nil, 5*time.Second)
+	if err != nil {
+		t.Fatalf("streamAskWithTools: %v", err)
+	}
+	if reply != "answer without the field" {
+		t.Fatalf("reply = %q, want the answer from the retried round", reply)
+	}
+	if retried == nil {
+		t.Fatal("the forced round was never retried without tool_choice")
+	}
+}
+
 // The round cap forces one final text-only round, but a provider is free to
 // answer it with a tool_call anyway. The call is uncallable now, yet the turn
 // can still carry the answer in its content; the loop must return that text
@@ -358,7 +457,7 @@ func TestAskWithToolsSalvagesTextWhenModelStillCallsAfterFinalRound(t *testing.T
 	svc := newAuditTestService(t, handler)
 	cfg := mustCfg(t, svc)
 
-	reply, _, err := aitools.Ask(context.Background(), cfg.provider(),
+	reply, reason, err := aitools.Ask(context.Background(), cfg.provider(),
 		[]aiclient.Message{{Role: "user", Content: "what patterns?"}},
 		svc.toolRegistry.Definitions(), svc.toolRegistry, 5*time.Second)
 	if err != nil {
@@ -366,6 +465,12 @@ func TestAskWithToolsSalvagesTextWhenModelStillCallsAfterFinalRound(t *testing.T
 	}
 	if reply != "The dominant patterns are observer and repository." {
 		t.Fatalf("reply = %q, want the salvaged text", reply)
+	}
+	// The salvaged turn is complete prose, so it must not carry the provider's
+	// "tool_calls" through: the service maps that to "cut off by the output
+	// limit" and offers a continue button on an answer that is already whole.
+	if reason != "stop" {
+		t.Fatalf("finish reason = %q, want %q for a salvaged turn", reason, "stop")
 	}
 	if toolRequests != aitools.MaxRounds {
 		t.Fatalf("%d tool rounds, want %d", toolRequests, aitools.MaxRounds)
