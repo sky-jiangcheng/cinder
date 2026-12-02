@@ -101,17 +101,24 @@ internal class ChatSession(
      * The id is the JSON-RPC request id the transport handed back, so "stop this
      * question" addresses the exact call the reader started — never a later one
      * that happens to be running. Cleared when the call settles.
+     *
+     * Concurrent on purpose: the write happens on the thread that runs the ask,
+     * while the reader's Stop arrives on another (the panel runs both off the
+     * EDT). A plain LinkedHashMap would be read and written from two threads
+     * with no happens-before edge between them, and a lost Stop is invisible —
+     * the panel just keeps spinning.
      */
-    private val inFlight = mutableMapOf<String, Long>()
+    private val inFlight = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /**
      * Turns the reader has stopped.
      *
      * A cancelled call settles as "stopped", not as an error: the model was
      * still working when the reader chose to stop it, and blaming the endpoint
-     * for that would be wrong. Cleared when the turn settles.
+     * for that would be wrong. Cleared when the turn settles. Concurrent for the
+     * same reason as [inFlight].
      */
-    private val cancelled = mutableSetOf<String>()
+    private val cancelled = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     // ------------------------------------------------------------- the state
 

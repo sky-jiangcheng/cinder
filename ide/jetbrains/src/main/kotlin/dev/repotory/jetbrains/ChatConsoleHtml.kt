@@ -331,10 +331,14 @@ internal object ChatConsoleHtml {
             turn.state == TurnState.ERROR ->
                 sb.append("<a href=\"${LINK_SCHEME}//turn/${turn.id}/retry\">Retry</a>")
             else -> {
+                // Built as a list so the separator only appears BETWEEN the
+                // actions: a blank answer must not leave a leading " · ".
+                val actions = mutableListOf<String>()
                 if (turn.answer.isNotBlank()) {
-                    sb.append("<a href=\"${LINK_SCHEME}//turn/${turn.id}/copy\">Copy</a>")
+                    actions += "<a href=\"${LINK_SCHEME}//turn/${turn.id}/copy\">Copy</a>"
                 }
-                sb.append(" · <a href=\"${LINK_SCHEME}//turn/${turn.id}/reask\">Re-ask</a>")
+                actions += "<a href=\"${LINK_SCHEME}//turn/${turn.id}/reask\">Re-ask</a>"
+                sb.append(actions.joinToString(" · "))
             }
         }
         sb.append("</p>")

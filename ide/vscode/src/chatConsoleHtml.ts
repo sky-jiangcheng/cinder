@@ -1943,8 +1943,17 @@ window.addEventListener('message', (event) => {
     const turnEl = Array.from(feedEl.querySelectorAll('.turn'))
       .find((n) => n.dataset.id === msg.turnId);
     const stream = turnEl && turnEl.querySelector('.answer.stream');
-    if (stream) stream.textContent = turns[at].answer;
-    else renderFeed();
+    if (stream) {
+      // This path skips renderFeed(), so it has to carry the same stick-to-the
+      // -bottom rule itself: without it the tokens arriving while the reader is
+      // at the bottom would land below the fold, and the answer would appear to
+      // stop growing.
+      const stick = feedEl.scrollHeight - feedEl.scrollTop - feedEl.clientHeight < 48;
+      stream.textContent = turns[at].answer;
+      if (stick) feedEl.scrollTop = feedEl.scrollHeight;
+    } else {
+      renderFeed();
+    }
   } else if (msg.type === 'turn') {
     if (sharedThreadId) return;
     const turn = msg.turn;

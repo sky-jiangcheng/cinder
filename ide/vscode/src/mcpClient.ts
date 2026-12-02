@@ -216,8 +216,21 @@ export class McpStdioClient {
     });
   }
 
+  /**
+   * Send a notification.
+   *
+   * Best-effort by definition: a notification has no reply, so a write that
+   * fails must not surface from whatever action triggered it. "Stop" on a
+   * server that just died has nothing left to stop, and turning that into a
+   * thrown error would leave the click looking broken — the tool call that
+   * still cares about the dead pipe reports it on its own.
+   */
   private notify(method: string, params: unknown): void {
-    this.proc?.stdin?.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
+    try {
+      this.proc?.stdin?.write(JSON.stringify({ jsonrpc: "2.0", method, params }) + "\n");
+    } catch {
+      /* best-effort: see the comment above */
+    }
   }
 
   private onData(chunk: string): void {
