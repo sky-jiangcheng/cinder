@@ -145,6 +145,7 @@ function LocationProbe() {
   return (
     <>
       <span data-testid="location">{loc.pathname + loc.search}</span>
+      <span data-testid="location-state">{JSON.stringify(loc.state ?? {})}</span>
       <button type="button" data-testid="back" onClick={() => navigate(-1)}>back</button>
     </>
   )
@@ -412,6 +413,18 @@ describe('Review tabs (ADR-0039 decision 2)', () => {
     expect(queryTab('rejected')).toBeTruthy()
     expect(tab('rejected').getAttribute('aria-selected')).toBe('true')
     expect(openPanelId()).toBe('review-panel-rejected')
+  })
+
+  it('carries the selected queue through a source-note round trip', async () => {
+    // The note detail page returns via state.from. A bare "/review" here used
+    // to drop a reader who opened a note from "replaced" onto the approval
+    // queue — same class of broken jump as an inbox count without its ?view.
+    mockListRejected.mockResolvedValue([rejectedPage({ source_note_ids: [7] })])
+    await renderReview('/review?view=rejected')
+    const chip = await screen.findByRole('link', { name: 'review.noteRef' })
+    fireEvent.click(chip)
+    const state = JSON.parse(screen.getByTestId('location-state').textContent ?? '{}')
+    expect(state.from).toBe('/review?view=rejected')
   })
 
   it('takes the reader to the report after a community synthesis run', async () => {

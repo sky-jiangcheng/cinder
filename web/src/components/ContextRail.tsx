@@ -18,11 +18,11 @@
 // It collapses to a handle on the right edge and stays that way until the
 // user opens it again; the state is remembered per machine.
 
-import { useEffect, useState, useSyncExternalStore } from 'react'
-import { useMatch, useNavigate } from 'react-router-dom'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Icon from './Icon'
-import { browseWikiPages, getProjects, listPendingWikiPages, type WikiPageSummary, type EvidenceItem } from '../api/client'
+import { browseWikiPages, getProjects, listPendingWikiPages, type Project, type WikiPageSummary, type EvidenceItem } from '../api/client'
 import { getAssistantCards, subscribeAssistantCards } from '../hooks/assistantCards'
 import { stripDoubleClick, stripMouseDown } from '../utils/windowTitlebar'
 import s from './ContextRail.module.css'
@@ -86,42 +86,51 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
   //
   // The effect re-runs on every settled answer and every route change, so a
   // fresh compilation or a project hop lands without leaving the page.
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
   const routeMatch = useMatch('/project/:id')
   const routeProjectId = routeMatch ? Number(routeMatch.params.id) : 0
-  const dialogFocus = cards.projectCards.length === 1 ? cards.projectCards[0] : null
-  const focusProjectId = routeProjectId > 0 ? routeProjectId : dialogFocus?.id ?? 0
+  const isConsole = location.pathname === '/'
+  const isDashboard = location.pathname === '/dashboard'
+  // The knowledge page owns a ?project= scope; the rail must follow it or it
+  // keeps showing the whole library while the page underneath is filtered.
+  const queryProjectId = Number(searchParams.get('project') ?? '0') || 0
+  const explicitProjectId = routeProjectId > 0 ? routeProjectId : queryProjectId
+  // "This answer mentioned…" belongs to the console only. On the dashboard
+  // and knowledge pages it is a stale conversation leaking into a page that
+  // has its own scope, which is why all three used to read identically.
+  const dialogFocus = isConsole && cards.projectCards.length === 1 ? cards.projectCards[0] : null
+  const focusProjectId = explicitProjectId > 0 ? explicitProjectId : dialogFocus?.id ?? 0
   // The heading badge needs a NAME, and a bare route only carries the id:
   // resolve it from the conversation cards when they mention the project,
   // otherwise fetch the project list once and keep an id→name map.
-  const [projectNames, setProjectNames] = useState<Record<number, string>>({})
+  const [projects, setProjects] = useState<Project[]>([])
+  const projectNames = useMemo(() => {
+    const map: Record<number, string> = {}
+    for (const p of projects) map[p.id] = p.name
+    return map
+  }, [projects])
   const focusProjectName =
-    routeProjectId > 0
-      ? projectNames[routeProjectId] ??
-        (dialogFocus?.id === routeProjectId ? dialogFocus.name : null)
+    explicitProjectId > 0
+      ? projectNames[explicitProjectId] ??
+        (dialogFocus?.id === explicitProjectId ? dialogFocus.name : null)
       : dialogFocus?.name ?? null
   // A multi-project answer cannot pick one scope, so the global list stays —
   // but SAY it's global, or the unfiltered queue reads like a bug.
-  const showLibraryBadge = routeProjectId === 0 && cards.projectCards.length > 1
+  const showLibraryBadge = isConsole && explicitProjectId === 0 && cards.projectCards.length > 1
 
+  // One fetch serves both name resolution and the dashboard's starred list.
+  // The project list is stable for the life of the window, so a scope hop
+  // should never re-fetch it just to look up a name it already holds.
   useEffect(() => {
-    if (routeProjectId <= 0 || projectNames[routeProjectId]) return
     let cancelled = false
     load(
       () => getProjects(),
-      projects => {
-        if (cancelled) return
-        const map: Record<number, string> = {}
-        for (const p of projects ?? []) map[p.id] = p.name
-        setProjectNames(prev => ({ ...prev, ...map }))
-      },
+      list => { if (!cancelled) setProjects(list ?? []) },
       () => {},
     )
     return () => { cancelled = true }
-    // projectNames is deliberately absent: the guard above already returns
-    // once the id is known, so listing it would only re-run the effect for a
-    // fetch that cannot change the name it just fetched.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [routeProjectId])
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -188,12 +197,12 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
           titled blocks reading "暂无" — that was 140px of chrome on every page
           saying nothing, and it pushed the one block that does have content
           (recently updated) below the fold of the rail. */}
-      {!routeProjectId && (cards.projectCards.length === 0 && cards.knowledgeCards.length === 0 ? (
+      {isConsole && (cards.projectCards.length === 0 && cards.knowledgeCards.length === 0 ? (
         <p className={s.empty}>{t('shell.contextEmpty')}</p>
       ) : (
         <>
           {cards.projectCards.length > 0 && (
-            <section className={s.block}>
+            <section role="group" className={s.block} data-kind="projects">
               <h3 className={s.blockTitle}>
                 <span>{t('shell.answerProjects')}</span>
                 <span className={s.count}>{cards.projectCards.length}</span>
@@ -212,7 +221,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
           )}
 
           {cards.knowledgeCards.length > 0 && (
-            <section className={s.block}>
+            <section role="group" className={s.block} data-kind="knowledge">
               <h3 className={s.blockTitle}>
                 <span>{t('shell.answerKnowledge')}</span>
                 <span className={s.count}>{cards.knowledgeCards.length}</span>
@@ -235,7 +244,30 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
         </>
       ))}
 
-      <section className={s.block}>
+      {/* Dashboard has no conversation to cite; its context is the projects
+          it summarises. Starred ones first, then whatever else is present —
+          the block answers "where do I go from this overview" without adding
+          a fourth copy of the review queue. */}
+      {isDashboard && projects.length > 0 && (
+        <section role="group" className={s.block} data-kind="projects">
+          <h3 className={s.blockTitle}>
+            <span>{t('shell.projectOverview')}</span>
+            <span className={s.count}>{Math.min(6, projects.length)}</span>
+          </h3>
+          <ul className={s.list}>
+            {[...projects].sort((a, b) => Number(b.is_starred) - Number(a.is_starred)).slice(0, 6).map(p => (
+              <li key={p.id}>
+                <button type="button" className={s.item} onClick={() => navigate(`/project/${p.id}`)}>
+                  <span className={s.itemTitle}>{p.name}</span>
+                  <span className={s.itemMeta}>{p.root_path}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section role="group" className={s.block} data-kind="review">
         {/* Same rule as the answer blocks: an empty queue is one muted line,
             not a heading followed by a sentence that repeats it. When the
             scope follows a single project from the newest answer, the project
@@ -277,7 +309,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
         )}
       </section>
 
-      <section className={s.block}>
+      <section role="group" className={s.block} data-kind="recent">
         <h3 className={s.blockTitle}>
           <span>{t('shell.recentTitle')}</span>
           {focusProjectName && <span className={s.scope}>{focusProjectName}</span>}

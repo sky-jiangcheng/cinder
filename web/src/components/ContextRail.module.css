@@ -96,6 +96,15 @@
   gap: 8px;
 }
 
+/* Each block answers a different question — cited projects, cited knowledge,
+   waiting review, recent change. One quiet colour per kind lets the eye find
+   the right block without turning the rail into a legend. The semantic ramp
+   already ships both themes, so no rail-specific palette is needed. */
+.block[data-kind='projects'] { --block-accent: var(--accent); --block-accent-soft: var(--accent-soft); }
+.block[data-kind='knowledge'] { --block-accent: var(--info); --block-accent-soft: var(--info-soft); }
+.block[data-kind='review'] { --block-accent: var(--warning); --block-accent-soft: var(--warning-soft); }
+.block[data-kind='recent'] { --block-accent: var(--success); --block-accent-soft: var(--success-soft); }
+
 .blockTitle {
   display: flex;
   align-items: center;
@@ -103,7 +112,21 @@
   font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  color: var(--text-tertiary);
+  color: var(--block-accent, var(--text-tertiary));
+}
+
+.blockTitle::before {
+  content: '';
+  width: 3px;
+  height: 12px;
+  flex: none;
+  border-radius: 2px;
+  background: var(--block-accent, transparent);
+}
+
+.block[data-kind] .count {
+  background: var(--block-accent-soft);
+  color: var(--block-accent);
 }
 
 .count {

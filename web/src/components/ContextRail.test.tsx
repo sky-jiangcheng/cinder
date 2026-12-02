@@ -200,6 +200,56 @@ describe('ContextRail dynamic scope — the rail follows the newest answer', () 
   })
 })
 
+describe('ContextRail follows the page it sits on', () => {
+  const project = {
+    id: 137, name: 'CBiMoney', root_path: '/w/CBiMoney', level_override: 0,
+    is_auto_grouped: false, is_starred: true, created_at: '', repo_count: 1,
+    total_added: 0, total_deleted: 0, my_added: 0, my_deleted: 0, my_files: 0,
+    my_added_7d: 0, is_workday: true, below_standard: false,
+  }
+
+  it('hides the conversation cards on the dashboard and shows starred projects', async () => {
+    act(() => publishAssistantCards({
+      projectCards: [project], knowledgeCards: [], messageId: 'ai-stale',
+    }))
+    mockProjects.mockImplementation(() => lagged([project]))
+    renderRail(false, ['/dashboard'])
+
+    expect(screen.queryByText('本轮涉及项目')).toBeNull()
+    expect(screen.queryByText('本轮引用知识')).toBeNull()
+    expect(await screen.findByText('项目速览')).toBeTruthy()
+    // The stale answer must not scope the dashboard's queues either.
+    await waitFor(() => expect(mockPending).toHaveBeenCalledWith(0))
+  })
+
+  it('scopes the knowledge page rail to its ?project= filter', async () => {
+    mockProjects.mockImplementation(() => lagged([project]))
+    renderRail(false, ['/knowledge?project=137'])
+
+    await waitFor(() => expect(mockPending).toHaveBeenCalledWith(137))
+    await waitFor(() => expect(mockBrowse).toHaveBeenCalledWith(137, 6))
+    expect(screen.queryByText('本轮涉及项目')).toBeNull()
+    expect((await screen.findAllByText('CBiMoney')).length).toBeGreaterThan(0)
+  })
+
+  it('marks each context block with its semantic kind', async () => {
+    mockPending.mockImplementation(() => lagged([pendingPage()]))
+    mockBrowse.mockImplementation(() => lagged([pageSummary()]))
+    act(() => publishAssistantCards({
+      projectCards: [],
+      knowledgeCards: [{ ref: 'N1', type: 'note', id: 8, title: '交接记录', kind: 'knowledge', snippet: '…', rank: 1 }],
+      messageId: 'ai-1',
+    }))
+    renderRail(false, ['/'])
+
+    await screen.findByText('待审核页 A')
+    const kinds = screen.getAllByRole('group').map(el => el.getAttribute('data-kind'))
+    expect(kinds).toContain('knowledge')
+    expect(kinds).toContain('review')
+    expect(kinds).toContain('recent')
+  })
+})
+
 describe('ContextRail (ADR-0038 decision 6 — the global search box is gone)', () => {
   it('has no global search input', async () => {
     renderRail()

@@ -18,15 +18,79 @@
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-default);
   border-radius: 8px;
-  background: var(--surface, #fff);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  text-decoration: none;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.row a:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+/* The todo row is an expander, not a jump: there is no global todo page, so
+   the projects themselves are the only destinations that can act on a todo. */
+.rowButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--border-default);
+  border-radius: 8px;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast);
+}
+
+.rowButton:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.buttonEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.subList {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0 0 0 14px;
+  display: grid;
+  gap: 6px;
+}
+
+.subList a {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-tertiary);
   color: var(--text-primary);
   text-decoration: none;
 }
 
-.row a:hover {
-  border-color: var(--accent, #b4532a);
+.subList a:hover {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.subEmpty {
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--text-tertiary);
 }
 
 .count {

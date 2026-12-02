@@ -359,6 +359,10 @@ function ReviewPage() {
   // frame before the data lands: a deep link to a queue that has not loaded
   // yet must not render a panel whose tab is not on the strip.
   const activeView: ReviewView = tabs.some(tab => tab.key === view) ? view : 'pending'
+  // A source-note chip opens a detail page that returns via state.from. The
+  // queue is part of where the reviewer came from: a bare "/review" would
+  // drop them on the approval queue after they opened a note from "replaced".
+  const reviewBackTo = activeView === 'pending' ? '/review' : `/review?view=${activeView}`
 
   return (
     <PageShell
@@ -461,7 +465,7 @@ function ReviewPage() {
               : <ul className={s.cardList}>
                   {pending.map(p => (
                     <ReviewCard key={p.page.id} item={p} projectLabel={projectLabel}
-                      busy={busy} onApprove={onApprove} onReject={onReject} />
+                      busy={busy} backTo={reviewBackTo} onApprove={onApprove} onReject={onReject} />
                   ))}
                 </ul>}
           </div>
@@ -563,7 +567,7 @@ function ReviewPage() {
               <ul className={s.cardList}>
                 {rejected.map(p => (
                   <ReviewCard key={p.page.id} item={p} projectLabel={projectLabel}
-                    busy={busy} rejected onDelete={onDelete} />
+                    busy={busy} rejected backTo={reviewBackTo} onDelete={onDelete} />
                 ))}
               </ul>
             )}
@@ -806,12 +810,13 @@ function ScopeRow({
 }
 
 function ReviewCard({
-  item, projectLabel, busy, rejected = false, onApprove, onReject, onDelete,
+  item, projectLabel, busy, rejected = false, backTo, onApprove, onReject, onDelete,
 }: {
   item: WikiPendingPage
   projectLabel: (pid: number) => string
   busy: boolean
   rejected?: boolean
+  backTo: string
   onApprove?: (id: number) => void
   onReject?: (id: number) => void
   onDelete?: (id: number) => void
@@ -906,7 +911,7 @@ function ReviewCard({
             /* A note is addressed by its own id (ADR-0078), so a source note of
                a global page (project_id 0) is just as linkable as a scoped one
                — the page's project is no longer part of a note's address. */
-            <Link key={id} to={`/note/${id}`} state={{ from: '/review' }} className={s.chip}>
+            <Link key={id} to={`/note/${id}`} state={{ from: backTo }} className={s.chip}>
               {t('review.noteRef', { n: id })}
             </Link>
           ))}
