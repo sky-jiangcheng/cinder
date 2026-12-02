@@ -237,6 +237,7 @@ var bindingSurfaces = map[string]BindingSurface{
 	"AskAI":                  {SurfaceDesktopOnly, "", "the agent-facing twin is repotory_ask, which has no binding (served straight off the service)"},
 	"AskAIWithEvidence":      {SurfaceDesktopOnly, "", "AI ask panel; agents use repotory_ask"},
 	"StartAskStream":         {SurfaceDesktopOnly, "", "replies over Wails events, so an HTTP/MCP caller would get a stream id nobody can read; the browser path is the SSE endpoint"},
+	"CancelAskStream":        {SurfaceDesktopOnly, "", "stops the desktop's own event-channel stream; an agent stops its ask by cancelling the MCP request, not through a binding"},
 	"FileAnswerAsPage":       {SurfaceDesktopOnly, "", "filing an answer into the knowledge layer is a human decision (ADR-0014 decision 3)"},
 	"RunWikiLint":            {SurfaceDesktopOnly, "", "lint writes todos; scheduled and manual paths are the app's own"},
 	"LayeredProjectContext":  {SurfaceDesktopOnly, "", "agent-side assembly is repotory_context; this binding is the UI/CLI preview"},

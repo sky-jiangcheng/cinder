@@ -902,6 +902,15 @@ func (a *App) StartAskStream(projectID int64, question string, history []service
 	return a.svc.StartAskStream(a.ctx, projectID, question, history, a.emitEvent)
 }
 
+// CancelAskStream stops an in-flight StartAskStream by the id it returned.
+//
+// Detaching the UI listener is not stopping the model: without this the request
+// runs to completion and the tokens are spent on an answer nobody reads. The
+// stream then settles as cancelled, not as a failure.
+func (a *App) CancelAskStream(streamID string) error {
+	return a.svc.CancelAskStream(streamID)
+}
+
 // FileAnswerAsPage closes ADR-0014's query loop: a good answer becomes a `query`
 // wiki page linked to what it cited. evidence must be the SAME set the answer was
 // generated from — refs are positional labels from that retrieval, so they can

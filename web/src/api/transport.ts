@@ -213,12 +213,19 @@ function wailAskStream(
 ): () => void {
   let disposed = false
   let off: (() => void) | null = null
+  let streamID: string | null = null
   // Three positional arguments, not a request object: the Wails binding for
   // StartAskStream takes (projectID, question, history), and a wrapper that
   // reshapes it here would be a second contract to keep in step.
   wail<{ stream_id: string }>('StartAskStream', projectId, question, history)
     .then(({ stream_id }) => {
-      if (disposed) return
+      streamID = stream_id
+      if (disposed) {
+        // The reader stopped before the acknowledgement arrived. The stream is
+        // already running server-side, so the stop still has to reach it.
+        void cancelAskStream(stream_id)
+        return
+      }
       const w = window as unknown as RuntimeGlobal
       if (!w.runtime?.EventsOn) {
         handlers.onError(new Error('Wails runtime events unavailable'))
@@ -235,6 +242,11 @@ function wailAskStream(
           handlers.onToolCall(String(tc.id ?? ''), String(tc.name ?? ''))
         } else if (type === 'tool_result') {
           handlers.onToolResult(String(ev.tool_call_id ?? ''), ev.content)
+        } else if (ev.cancelled) {
+          // Stopped by the reader: a stop, not a failure. The UI already
+          // settled the message when it asked to stop, so there is nothing
+          // left to paint — the terminal flag is here so a future caller can
+          // tell "stopped" from "still running".
         } else if (ev.error) {
           handlers.onError(new Error(String(ev.error)))
         } else if (ev.done) {
@@ -246,6 +258,20 @@ function wailAskStream(
   return () => {
     disposed = true
     off?.()
+    // Unsubscribing is not stopping. Without this the backend keeps generating
+    // and billing for an answer nobody will read — the reason the IDs' Stop
+    // cancels the request instead of hiding it.
+    if (streamID) void cancelAskStream(streamID)
+  }
+}
+
+/** Stop a desktop ask stream server-side; a no-op once it has finished. */
+async function cancelAskStream(streamID: string): Promise<void> {
+  try {
+    await wail('CancelAskStream', streamID)
+  } catch {
+    // The stream finished between the stop and this call: nothing to cancel,
+    // and nothing worth telling the reader about.
   }
 }
 

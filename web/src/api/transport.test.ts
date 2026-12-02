@@ -268,4 +268,48 @@ describe('askAIWithEvidenceStream (Wails)', () => {
     })
     expect(errMsg).toBe('boom')
   })
+
+  it('cancelling the stream stops it server-side, not just here', async () => {
+    // Unsubscribing used to leave the model generating and billing for an
+    // answer nobody would read — the desktop Stop was cosmetic.
+    const start = vi.fn().mockResolvedValue({ stream_id: 'ask-123' })
+    const cancelAsk = vi.fn().mockResolvedValue(undefined)
+    ;(window as unknown as { go: unknown }).go = {
+      app: { App: { StartAskStream: start, CancelAskStream: cancelAsk } },
+    }
+    ;(window as unknown as { runtime: unknown }).runtime = { EventsOn: () => () => {} }
+
+    const stop = askAIWithEvidenceStream(9, 'q', [], {
+      onDelta: () => {},
+      onToolCall: () => {},
+      onToolResult: () => {},
+      onDone: () => {},
+      onError: () => {},
+    })
+    // Let the binding's promise settle so the stream id is known.
+    await new Promise(r => setTimeout(r, 0))
+    stop()
+    await new Promise(r => setTimeout(r, 0))
+    expect(cancelAsk).toHaveBeenCalledWith('ask-123')
+  })
+
+  it('a stop that lands before the stream id is known still cancels it', async () => {
+    const start = vi.fn().mockResolvedValue({ stream_id: 'ask-456' })
+    const cancelAsk = vi.fn().mockResolvedValue(undefined)
+    ;(window as unknown as { go: unknown }).go = {
+      app: { App: { StartAskStream: start, CancelAskStream: cancelAsk } },
+    }
+    ;(window as unknown as { runtime: unknown }).runtime = { EventsOn: () => () => {} }
+
+    const stop = askAIWithEvidenceStream(9, 'q', [], {
+      onDelta: () => {},
+      onToolCall: () => {},
+      onToolResult: () => {},
+      onDone: () => {},
+      onError: () => {},
+    })
+    stop() // before the acknowledgement arrives
+    await new Promise(r => setTimeout(r, 10))
+    expect(cancelAsk).toHaveBeenCalledWith('ask-456')
+  })
 })

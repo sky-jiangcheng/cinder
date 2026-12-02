@@ -94,6 +94,10 @@ func TestBindingWritesAreComplete(t *testing.T) {
 		// Same: the import triggers write through the importers; they are
 		// classified, and their names match the verb list — no exemption
 		// actually needed, kept for symmetry with the reviewer notes.
+		// Cancels an in-memory stream context (the provider connection); no SQL
+		// is run, so there is nothing for the elected writer to own. The verb
+		// matcher trips on "Cancel", not on anything it does.
+		"CancelAskStream": "cancels an in-memory ask stream; no DB write",
 	}
 
 	svcNames := serviceWriteMethods(t)

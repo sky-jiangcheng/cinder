@@ -116,7 +116,11 @@ type Service struct {
 	// goroutines when the user rapidly switches between projects.
 	miningInFlight sync.Map
 
-	// askStreams deduplicates in-flight streaming asks by streamID.
+	// askStreams tracks in-flight streaming asks by streamID. The value is the
+	// stream's context.CancelFunc, so "stop" can close the provider connection
+	// instead of only detaching the UI — a Stop that leaves the model
+	// generating spends the user's tokens on an answer nobody will read. The
+	// key doubles as the dedupe set: LoadOrStore refuses a duplicate id.
 	askStreams sync.Map
 
 	// mineBackoff records the last failed mining time per repoID so a burst of

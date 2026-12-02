@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"regexp"
@@ -1002,10 +1003,15 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 		ctx = context.Background()
 	}
 	streamID := fmt.Sprintf("ask-%d", time.Now().UnixNano())
-	if _, loaded := s.askStreams.LoadOrStore(streamID, true); loaded {
+	streamCtx, cancel := context.WithTimeout(ctx, aiAskTimeout)
+	// The cancel func is stored BEFORE the goroutine starts, so a Stop that
+	// arrives while the model is still warming up still finds something to
+	// cancel. The key also dedupes: a duplicate id must not start a second
+	// stream.
+	if _, loaded := s.askStreams.LoadOrStore(streamID, cancel); loaded {
+		cancel()
 		return nil, fmt.Errorf("ask stream %s already running", streamID)
 	}
-	streamCtx, cancel := context.WithTimeout(ctx, aiAskTimeout)
 	s.bgGo("ask-stream "+streamID, func(_ context.Context) {
 		defer cancel()
 		defer s.askStreams.Delete(streamID)
@@ -1013,8 +1019,18 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 			payload["stream_id"] = streamID
 			emit("ai.ask.stream", payload)
 		}
-		if err := streamCtx.Err(); err != nil {
+		// A stop the reader asked for is not a failure: report it as cancelled
+		// so the UI can say "stopped" rather than "request failed". A timeout is
+		// the caller's error and stays one.
+		terminate := func(err error) {
+			if errors.Is(err, context.Canceled) {
+				send(map[string]any{"cancelled": true})
+				return
+			}
 			send(map[string]any{"error": err.Error()})
+		}
+		if err := streamCtx.Err(); err != nil {
+			terminate(err)
 			return
 		}
 		ans, err := s.AskAIWithEvidenceStream(
@@ -1029,8 +1045,8 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 				send(map[string]any{"type": "tool_result", "tool_call_id": id, "content": result})
 			},
 		)
-		if err := streamCtx.Err(); err != nil {
-			send(map[string]any{"error": "ask stream cancelled: " + err.Error()})
+		if ctxErr := streamCtx.Err(); ctxErr != nil {
+			terminate(ctxErr)
 			return
 		}
 		if err != nil {
@@ -1045,6 +1061,27 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 		})
 	})
 	return &AskStreamResult{StreamID: streamID}, nil
+}
+
+// CancelAskStream stops an in-flight StartAskStream.
+//
+// The desktop's Stop button used to only detach the event listener: the model
+// kept generating, the provider connection stayed open, and the tokens were
+// spent on an answer nobody would read. Cancelling the stream's context closes
+// that connection (aitools.AskStream derives its HTTP request from it) and the
+// stream settles as cancelled rather than failed.
+func (s *Service) CancelAskStream(streamID string) error {
+	if strings.TrimSpace(streamID) == "" {
+		return fmt.Errorf("stream id is required")
+	}
+	value, ok := s.askStreams.LoadAndDelete(streamID)
+	if !ok {
+		return fmt.Errorf("ask stream %s is not running", streamID)
+	}
+	if cancel, _ := value.(context.CancelFunc); cancel != nil {
+		cancel()
+	}
+	return nil
 }
 
 func max0(n int) int {
