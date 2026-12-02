@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [2.49.0] - 2026-12-02
+
 ### 新增
 - **两个 IDE 插件边生成边显示，并可停止、复制与重问（ADR-0036，2026-12-02）**：`repotory_ask` 生成时按 `notifications/repotory/ask-delta` 推送增量，两个面板都改成边生成边渲染，不再对着转圈等整段回复。每个提问下多了一组只属于它的操作：生成中「Stop」、失败「Retry」、完成后「Copy」与「Re-ask」——重问作为新的一轮追加，历史不被覆盖。取消走 JSON-RPC `notifications/cancelled`，按请求 id 精确命中，落成「已停止」而非「失败」；停止若晚于回答到达则按正常完成收尾，不留残标记。两个面板同时补了打开面板的快捷键。为了把增量对上是「哪一次提问」，客户端把 id 放进 `params._meta.requestId`（MCP 预留的调用方元数据），服务端原样回传——mcp-go 不向工具处理器暴露 JSON-RPC id，`_meta` 是唯一能精确关联的通道；不带该字段的旧客户端回落到「唯一在途请求」，两个并发时丢弃而不是画到错误的问题下。工具面未变，`CoreVersion` 保持 2.6.0。
 - **收件箱的每个计数链到它统计的那个队列，右栏跟随所在页面的作用域（2026-12-02）**：评审页是一条路由带五个队列，`?view=` 是唯一的区分手段，所以合并建议与失败作业不再指向「待审核」而是各自的队列；待办没有全局路由，改为展开成每个项目一条 `/project/<id>?tab=todos`，不再绕去知识页。知识页的 `?project=` 筛选现在也带动右栏，右栏不再在筛过的列表旁显示全库；「本轮涉及/引用」只留在会话台，dashboard 换成项目速览，各块带上语义 kind 便于一眼分辨。
@@ -15,7 +17,9 @@
 - **卡片描边改用更轻的 `--border-subtle`，代码审查发现卡回到 `--bg-secondary` 底色（2026-12-02）**：周报、代码审查与发现卡的 `--border` 描边在深色下过重，把本应是分隔的线画成了框；换成 subtle 阶梯后层级仍清楚，卡片不再抢内容。
 
 ### 修复
-- **工具循环的强制收尾改成 tool_choice 为 none，并回收模型已写出的文本（2026-12-01）**：ASK 连续触发工具调用到上限（MaxRounds 为 5）后，循环会把最后一轮强制成纯文本，但此前只靠省略工具数组——对话里仍带着前几轮的调用与结果消息，模型会顺着这个模式继续吐调用，于是在收尾轮之后仍请求工具而报错，把已经写在正文里的答案一起丢掉。现在强制轮在保留工具 schema 的同时把 tool_choice 钉成 none，显式要求这一轮用文字回答；万一模型仍然吐调用，循环不再直接报错，而是回收它写出的文本（内联调用形式会把调用标记从正文里剥掉）——只有连一个字都没有时才保留原报错。aiclient 的 Request 与 StreamRequest 各加一个可选 tool_choice 字段，Ask 与 AskStream 两条循环同构处理。
+- **工具循环的强制收尾改成 tool_choice 为 none，并回收模型已写出的文本（2026-12-01）**：ASK 连续触发工具调用到上限（MaxRounds 为 5）后，循环会把最后一轮强制成纯文本，但此前只靠省略工具数组——对话里仍带着前几轮的调用与结果消息，模型会顺着这个模式继续吐调用，于是在收尾轮之后仍请求工具而报错，把已经写在正文里的答案一起丢掉。现在强制轮在保留工具 schema 的同时把 tool_choice 钉成 none，显式要求这一轮用文字回答；万一模型仍然吐调用，循环不再直接报错，而是回收它写出的文本（内联调用形式会把调用标记从正文里剥掉）——只有连一个字都没有时才保留原报错。aiclient 的 Request 与 StreamRequest 各加一个可选 tool_choice 字段，Ask 与 AskStream 两条循环同构处理。事后审查补了两处：端点在强制轮以 400 拒绝 `tool_choice` 时（严格网关会这么干），循环改用旧的「不带 tools」形状重试一次，而不是让已经跑了五轮工具的提问整个失败；被回收的回答按正常完成收尾，不再把 `tool_calls` 透给下游——那会被映射成「回答因长度上限被截断」并给出「继续生成」，而回答其实完整。
+- **IDE 面板的停止与流式渲染收尾（2026-12-02）**：MCP 通道已断时点「停止」不再抛出一个没人接的 Promise 拒绝（通知本就是尽力而为，死管道上没有可停的东西）；流式回答始终贴住底部，新 token 不会长到折叠线以下让回答看起来停住；取消态与空答的操作行不再以一个孤零零的分隔符开头。
+- **收件箱与右栏的四处一致性修正（2026-12-02）**：合并建议的计数改用与评审页同一个窗口（此前收件箱按 100 数、页面只显示 20，点进去像少了 20 条）；某个队列读不到时页面不再把它显示成 0——那是在断言「没有需要决定的事」，而该页唯一会答错的答案就是这句；右栏在作用域指向启动后才新建的项目时补拉一次项目表，名字与速览不再缺失；右栏各分组补上可访问名，读屏器不再只报一串无名分组。
 - **桌面端「停止」此前只退订界面事件，模型仍在生成并计费（2026-12-02）**：`StartAskStream` 只在表里记了一个占位，既没保存取消句柄也没有对应绑定，于是点停止只是不再接收事件——请求照跑，token 照花在没人会读的回答上。现在流表保存 `context.CancelFunc` 并新增 `CancelAskStream` 绑定，前端清理时调用它关闭 provider 连接；取消的终态改为 `cancelled`，不再伪装成一次失败。流式请求本就从调用方 ctx 派生 HTTP 请求，所以取消能一路到达连接层。
 
 ## [2.48.1] - 2026-12-01
@@ -1309,7 +1313,11 @@
 
 > v1.15.1 及更早版本（v1.0.0 – v1.15.1，2026-03 – 2026-10）的变更历史见 [outputs/archive/CHANGELOG-v1.0-v1.15.md](outputs/archive/CHANGELOG-v1.0-v1.15.md)。
 
-[Unreleased]: https://github.com/sky-jiangcheng/cinder/compare/v2.45.1...HEAD
+[Unreleased]: https://github.com/sky-jiangcheng/cinder/compare/v2.49.0...HEAD
+[2.49.0]: https://github.com/sky-jiangcheng/cinder/compare/v2.48.1...v2.49.0
+[2.48.1]: https://github.com/sky-jiangcheng/cinder/compare/v2.47.0...v2.48.1
+[2.47.0]: https://github.com/sky-jiangcheng/cinder/compare/v2.46.0...v2.47.0
+[2.46.0]: https://github.com/sky-jiangcheng/cinder/compare/v2.45.1...v2.46.0
 [2.45.1]: https://github.com/sky-jiangcheng/cinder/compare/v2.45.0...v2.45.1
 [2.45.0]: https://github.com/sky-jiangcheng/cinder/compare/v2.44.0...v2.45.0
 [2.44.0]: https://github.com/sky-jiangcheng/cinder/compare/v2.43.0...v2.44.0
