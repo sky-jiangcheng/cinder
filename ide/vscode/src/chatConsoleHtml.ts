@@ -117,6 +117,25 @@ export function consoleHtml(nonce: string, mermaidUri = "", cspSource = ""): str
     content: ""; position: absolute; top: 3px; right: 3px; width: 5px; height: 5px;
     border-radius: 50%; background: var(--vscode-editorWarning-foreground, #d18616);
   }
+  /* ---------- the channel status dot ---------- */
+  /* The panel cannot ask without the MCP binary, so the header says whether
+     it is on this machine — the same dot the JetBrains panel draws. It is a
+     statement about a FILE (the probe spawns nothing), so "online" never
+     claims a question worked; the offline tip names the one fix. */
+  .status-dot {
+    flex: none; width: 26px; height: 26px; padding: 0; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    background: none; border: none; border-radius: 6px;
+    transition: background 110ms ease;
+  }
+  .status-dot:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128,128,128,.18)); }
+  .status-dot:focus-visible { outline: 1px solid var(--r-accent); outline-offset: -1px; }
+  .status-dot::after {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--r-muted);
+  }
+  .status-dot[data-state="online"]::after { background: var(--vscode-testing-iconPassed, #1a7f37); }
+  .status-dot[data-state="offline"]::after { background: var(--vscode-errorForeground, #c33); }
   /* A narrow sidebar has no room for the wordmark; the icons never shrink. */
   @media (max-width: 260px) { .wordmark { display: none; } }
   /* ---------- announcement bar (ADR-0036 decision 5) ---------- */
@@ -288,6 +307,23 @@ export function consoleHtml(nonce: string, mermaidUri = "", cspSource = ""): str
   .card-actions button:hover, .editor .actions button:hover { filter: brightness(1.12); }
   .card-actions button:disabled, .editor .actions button:disabled { opacity: .55; cursor: default; filter: none; }
   .scope-note { margin-top: 6px; font-size: 10px; line-height: 1.5; color: var(--r-muted); }
+  /* The controls under an ask turn: stop, retry, re-ask, copy. */
+  .turn-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .turn-actions button {
+    padding: 3px 9px; font-size: 11px; cursor: pointer;
+    color: var(--vscode-button-foreground, #fff);
+    background: var(--vscode-button-background, #06c);
+    border: none; border-radius: 4px;
+  }
+  .turn-actions button.secondary {
+    color: var(--vscode-foreground, #333);
+    background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.18));
+  }
+  .turn-actions button:hover { filter: brightness(1.12); }
+  /* A streamed answer: the text as it arrives, not markdown-parsed. Parsing on
+     every delta would cost more than the answer is long, and the settled turn
+     renders the parsed answer in full. */
+  .answer.stream { white-space: pre-wrap; }
   /* ---------- editor (edit / new / AI proposal), inside a card ---------- */
   .editor { display: flex; flex-direction: column; gap: 7px; }
   .editor .banner {
@@ -510,6 +546,23 @@ export function consoleHtml(nonce: string, mermaidUri = "", cspSource = ""): str
   .form-status { margin: 8px 0 0; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
   .form-status.ok { color: var(--vscode-testing-iconPassed, #1a7f37); }
   .form-status.err { color: var(--vscode-errorForeground, #c33); }
+  /* ---------- the empty state's setup hint ---------- */
+  /* The panel can search without an endpoint, but only the endpoint ANSWERS,
+     so the one prerequisite is named before the reader asks and fails: the
+     empty state says what is missing and how to fix it in one step. */
+  .setup-hint {
+    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+    margin: 10px 0 0; padding: 7px 9px; font-size: 11px; line-height: 1.45;
+    border: 1px dashed var(--r-accent); border-radius: 6px;
+    background: rgba(0,120,215,.06); overflow-wrap: anywhere;
+  }
+  .setup-hint .msg { flex: 1; min-width: 0; }
+  .setup-hint button {
+    flex: none; padding: 3px 9px; font-size: 11px; cursor: pointer; border-radius: 4px;
+    color: var(--vscode-button-foreground, #fff);
+    background: var(--vscode-button-background, #06c); border: none;
+  }
+  .setup-hint button:hover { filter: brightness(1.12); }
   /* ---------- the empty state ---------- */
   .empty { padding: 20px 12px 12px; font-size: 12px; line-height: 1.6; color: var(--r-muted); }
   .empty h2 {
@@ -544,6 +597,7 @@ export function consoleHtml(nonce: string, mermaidUri = "", cspSource = ""): str
   <span class="mark">${MARK_SVG}</span>
   <span class="wordmark">Cinder</span>
   <span class="actions">
+    <button class="status-dot" id="channel-dot" type="button" title="Checking whether repotory-mcp is on this machine…" aria-label="MCP channel status"></button>
     <button class="icon-btn" id="history-open" type="button" title="Conversation history" aria-label="Conversation history" aria-haspopup="dialog" aria-controls="history-sheet">${ICON_HISTORY}</button>
     <button class="icon-btn" id="conv-new" type="button" title="New conversation — starts fresh, without the earlier turns" aria-label="New conversation">${ICON_PLUS}</button>
     <button class="icon-btn" id="provider-open" type="button" title="AI provider settings" aria-label="AI provider settings" aria-haspopup="dialog" aria-controls="provider-sheet">${ICON_GEAR}</button>
@@ -660,6 +714,7 @@ const historyStatus = document.getElementById('history-status');
 const historySearch = document.getElementById('history-search');
 const historyClear = document.getElementById('history-clear');
 const providerStatus = document.getElementById('p-status');
+const channelDot = document.getElementById('channel-dot');
 
 // ---- state -----------------------------------------------------------------
 // The host owns the DATA (the turns); this side owns the FOLD STATE. A
@@ -693,6 +748,10 @@ let candidates = [];
 let editor = null;
 // Whether a key is stored server-side (the value itself never reaches here).
 let providerHasKey = false;
+// Whether an AI endpoint is configured. The empty state names the one
+// prerequisite the panel has, so the reader can act BEFORE asking — the
+// panel can search without it, but only the endpoint answers.
+let providerConfigured = false;
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
@@ -1013,6 +1072,26 @@ function renderAnnounce() {
   }
 }
 
+// ---- the channel status dot --------------------------------------------------
+/**
+ * Paint the MCP channel on the header dot.
+ *
+ * Three states, and the tooltip names exactly what was measured: the probe
+ * resolves a file and spawns nothing, so "online" means "the binary is here"
+ * and never claims a question worked. The dot is the same one the JetBrains
+ * panel draws (ADR-0044 revision), so the two IDEs report the same fact in
+ * the same place.
+ */
+function renderChannel(state, problem) {
+  channelDot.dataset.state = state;
+  channelDot.title = state === 'online'
+    ? 'repotory-mcp was found — every ask, search, read and write goes through it. Click to re-check.'
+    : state === 'offline'
+      ? 'repotory-mcp was not found — click to locate it.' + (problem ? ' ' + problem : '')
+      : 'Checking whether repotory-mcp is on this machine…';
+  channelDot.setAttribute('aria-label', channelDot.title);
+}
+
 // ---- the feed --------------------------------------------------------------
 /**
  * Render the mermaid blocks of the feed.
@@ -1056,11 +1135,19 @@ function renderFeed() {
     empty.innerHTML =
       '<h2>Ask what your project knows.</h2>' +
       '<p>Cinder answers from the notes your coding agents left behind, with the sources listed.</p>' +
+      (providerConfigured
+        ? ''
+        // The panel can search without an endpoint, but only the endpoint
+        // ANSWERS. Name the one prerequisite before the reader asks and
+        // fails, with the fix one click away (ADR-0063).
+        : '<div class="setup-hint"><span class="msg">Set the AI endpoint to get answers — the panel can still search your notes and pages without it.</span>' +
+          '<button type="button" data-configure>Configure AI provider</button></div>') +
       '<ul class="examples">' +
       '<li><button type="button" data-example="ask">Why was the retry budget raised?</button></li>' +
       '<li><button type="button" data-example="notes">Search the notes &amp; todos</button></li>' +
       '<li><button type="button" data-example="pages">Browse the approved knowledge pages</button></li>' +
-      '</ul>';    for (const btn of Array.from(empty.querySelectorAll('[data-example]'))) {
+      '</ul>';
+    for (const btn of Array.from(empty.querySelectorAll('[data-example]'))) {
       btn.addEventListener('click', () => {
         const kind = btn.getAttribute('data-example');
         if (kind === 'notes' || kind === 'pages') {
@@ -1072,6 +1159,13 @@ function renderFeed() {
         // The question example: its label IS a question, so the click asks it
         // instead of just moving the caret into an empty composer.
         askNow(btn.textContent.trim());
+      });
+    }
+    const configure = empty.querySelector('[data-configure]');
+    if (configure) {
+      configure.addEventListener('click', () => {
+        openSheet('provider-sheet');
+        vscode.postMessage({ type: 'providerLoad' });
       });
     }
     feedEl.appendChild(empty);
@@ -1120,10 +1214,24 @@ function renderTurn(turn) {
 function renderTurnBody(turn) {
   const frag = document.createDocumentFragment();
   if (turn.state === 'pending') {
-    const p = document.createElement('div');
-    p.className = 'pending';
-    p.textContent = 'Working…';
-    frag.appendChild(p);
+    // A streamed answer is shown as it forms: the ask tool emits the reply as
+    // deltas while the model is still answering, and waiting for the whole
+    // response means a multi-second call shows nothing until it is done.
+    // The streamed text is escaped, not markdown-parsed — parsing on every
+    // delta would be more expensive than the answer is long, and the final
+    // turn (state done) renders the parsed answer in full.
+    if (turn.answer) {
+      const a = document.createElement('div');
+      a.className = 'answer stream';
+      a.textContent = turn.answer;
+      frag.appendChild(a);
+    } else {
+      const p = document.createElement('div');
+      p.className = 'pending';
+      p.textContent = 'Working…';
+      frag.appendChild(p);
+    }
+    frag.appendChild(turnActions(turn));
     return frag;
   }
   if (turn.state === 'error') {
@@ -1131,6 +1239,7 @@ function renderTurnBody(turn) {
     e.className = 'turn-error';
     e.textContent = turn.error || 'The request failed.';
     frag.appendChild(e);
+    frag.appendChild(turnActions(turn));
     return frag;
   }
   if (turn.mode === 'ask') {
@@ -1205,6 +1314,15 @@ function renderTurnBody(turn) {
         frag.appendChild(list);
       }
     }
+    if (turn.cancelled) {
+      // A stopped ask is not a failure: say what happened instead of letting
+      // the answer look like a truncated one.
+      const note = document.createElement('div');
+      note.className = 'scope-note';
+      note.textContent = 'Stopped by the reader — the answer above is what had arrived.';
+      frag.appendChild(note);
+    }
+    frag.appendChild(turnActions(turn));
     return frag;
   }
   const cards = turn.cards || [];
@@ -1219,6 +1337,51 @@ function renderTurnBody(turn) {
     frag.appendChild(note);
   }
   return frag;
+}
+
+/**
+ * The row of controls under an ask turn.
+ *
+ * Stop while it is still answering; retry a failed one or re-ask a finished
+ * one; copy the answer. These are decisions about the reader's own question,
+ * so they sit with the turn rather than in the header — a global "Stop" would
+ * have nothing to point at once the question has settled.
+ */
+function turnActions(turn) {
+  if (turn.mode !== 'ask') return document.createDocumentFragment();
+  const bar = document.createElement('div');
+  bar.className = 'turn-actions';
+  const mk = (label, title, fn, primary) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = primary ? '' : 'secondary';
+    b.textContent = label;
+    b.title = title;
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); fn(b); });
+    return b;
+  };
+  if (turn.state === 'pending') {
+    bar.appendChild(mk('Stop', 'Stop this question and keep what has arrived', () => {
+      vscode.postMessage({ type: 'cancelTurn', turnId: turn.id });
+    }, true));
+    return bar;
+  }
+  if (turn.state === 'error') {
+    bar.appendChild(mk('Retry', 'Ask this question again as a new turn', () => {
+      vscode.postMessage({ type: 'retryTurn', turnId: turn.id });
+    }, true));
+    return bar;
+  }
+  const answer = (turn.answer || '').trim();
+  if (answer) {
+    bar.appendChild(mk('Copy', 'Copy the answer to the clipboard', () => {
+      vscode.postMessage({ type: 'copy', text: answer });
+    }));
+  }
+  bar.appendChild(mk('Re-ask', 'Ask this question again as a new turn', () => {
+    vscode.postMessage({ type: 'reaskTurn', turnId: turn.id });
+  }));
+  return bar;
 }
 
 function renderCard(turn, card) {
@@ -1548,6 +1711,12 @@ document.getElementById('announce-x').addEventListener('click', () => {
   renderAnnounce();
 });
 
+// The dot re-checks the channel, the same action the JetBrains panel's dot
+// performs: the reader sees a state and can ask whether it is still true.
+channelDot.addEventListener('click', () => {
+  vscode.postMessage({ type: 'channelCheck' });
+});
+
 q.addEventListener('input', () => {
   q.style.height = 'auto';
   q.style.height = Math.min(q.scrollHeight, 190) + 'px';
@@ -1699,6 +1868,8 @@ window.addEventListener('message', (event) => {
       q.value = '';
       q.style.height = 'auto';
     }
+  } else if (msg.type === 'channel') {
+    renderChannel(msg.state, msg.problem);
   } else if (msg.type === 'sharedState') {
     const nextId = msg.threadId || null;
     if (nextId !== sharedThreadId) {
@@ -1761,6 +1932,19 @@ window.addEventListener('message', (event) => {
     q.style.height = 'auto';
     renderFeed();
     q.focus();
+  } else if (msg.type === 'askDelta') {
+    if (sharedThreadId) return;
+    const at = turns.findIndex((t) => t.id === msg.turnId);
+    if (at < 0) return;
+    turns[at].answer = (turns[at].answer || '') + msg.delta;
+    // Update only the streaming element: rebuilding the whole feed on every
+    // delta would make a long answer expensive and flicker. If the turn is
+    // collapsed or its body was not rendered, fall back to a full repaint.
+    const turnEl = Array.from(feedEl.querySelectorAll('.turn'))
+      .find((n) => n.dataset.id === msg.turnId);
+    const stream = turnEl && turnEl.querySelector('.answer.stream');
+    if (stream) stream.textContent = turns[at].answer;
+    else renderFeed();
   } else if (msg.type === 'turn') {
     if (sharedThreadId) return;
     const turn = msg.turn;
@@ -1799,6 +1983,11 @@ window.addEventListener('message', (event) => {
     const keyEl = document.getElementById('p-key');
     keyEl.value = '';
     providerHasKey = !!msg.hasKey;
+    // The empty state's prerequisite hint is driven by this: an endpoint that
+    // is there removes it, so the reader is not told to configure what is
+    // already configured.
+    const wasConfigured = providerConfigured;
+    providerConfigured = !!(msg.baseUrl || msg.model);
     keyEl.placeholder = msg.hasKey
       ? 'Saved on this machine — leave blank to keep it'
       : 'Optional for local endpoints';
@@ -1809,6 +1998,9 @@ window.addEventListener('message', (event) => {
     else if (!msg.baseUrl && !msg.model) {
       setProviderStatus('No provider configured yet — answers fail until one is saved.', 'err');
     } else setProviderStatus('Configured. Answers use this endpoint.', 'ok');
+    // The hint only exists in the empty state: repaint it when the answer to
+    // "can I ask yet?" changed and there is nothing else on screen.
+    if (wasConfigured !== providerConfigured && !turns.length) renderFeed();
   } else if (msg.type === 'providerResult') {
     // The round-trip is over whichever button started it: re-enable all
     // three, then flash ✓ on the one that succeeded so the save (or test)
@@ -1840,6 +2032,10 @@ window.addEventListener('message', (event) => {
         document.getElementById('p-key').placeholder = 'Saved on this machine — leave blank to keep it';
         document.getElementById('p-saved').textContent = 'A key is saved for this endpoint. It is never shown again.';
       }
+      // The saved endpoint answers, so the prerequisite is met from here on.
+      const wasConfigured = providerConfigured;
+      providerConfigured = true;
+      if (!wasConfigured && !turns.length) renderFeed();
     }
   }
 });

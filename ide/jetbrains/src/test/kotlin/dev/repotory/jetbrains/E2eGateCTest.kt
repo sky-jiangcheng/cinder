@@ -92,7 +92,19 @@ class E2eGateCTest {
     /** The transport the plugin would hand the session — real channels. */
     private fun realTransport(client: McpStdioClient, serverUrl: String): ChatTransport =
         object : ChatTransport {
-            override fun callTool(name: String, args: Map<String, Any?>): String {
+            override fun callTool(name: String, args: Map<String, Any?>): String =
+                client.callTool(name, toJson(args))
+
+            override fun callToolTracked(
+                name: String,
+                args: Map<String, Any?>,
+                onDelta: (String) -> Unit,
+                onStart: (Long) -> Unit,
+            ): Pair<Long, String> = client.callToolTracked(name, toJson(args), onDelta, onStart)
+
+            override fun cancelRequest(id: Long) = client.cancel(id)
+
+            private fun toJson(args: Map<String, Any?>): com.google.gson.JsonObject {
                 val json = com.google.gson.JsonObject()
                 for ((key, value) in args) {
                     when (value) {
@@ -102,7 +114,7 @@ class E2eGateCTest {
                         else -> json.addProperty(key, value.toString())
                     }
                 }
-                return client.callTool(name, json)
+                return json
             }
 
             override fun rpc(method: String, args: List<Any?>): Map<String, Any?>? {

@@ -35,8 +35,37 @@ class ChatSessionTest {
         /** Every RPC call, in order: the method and its arguments. */
         val rpcCalls = mutableListOf<Pair<String, List<Any?>>>()
 
+        /** Every request the session asked to cancel, in order. */
+        val cancelledIds = mutableListOf<Long>()
+
         override fun callTool(name: String, args: Map<String, Any?>): String {
             calls.add(name to args)
+            return answer(name, args)
+        }
+
+        override fun callToolTracked(
+            name: String,
+            args: Map<String, Any?>,
+            onDelta: (String) -> Unit,
+            onStart: (Long) -> Unit,
+        ): Pair<Long, String> {
+            calls.add(name to args)
+            val text = answer(name, args)
+            // Emit the answer as two deltas, so the streaming path is exercised
+            // by every ask rather than only by a dedicated test.
+            onStart(1L)
+            val half = text.length / 2
+            onDelta(text.substring(0, half))
+            onDelta(text.substring(half))
+            return 1L to text
+        }
+
+        override fun cancelRequest(id: Long) {
+            cancelledIds.add(id)
+        }
+
+        /** The canned text for one tool, or the synthesised one. */
+        private fun answer(name: String, args: Map<String, Any?>): String {
             if (toolFails) throw IllegalStateException("repotory-mcp is not running")
             tools[name]?.let { return it }
             // The config read/write pair (ADR-0063) is synthesised from the
@@ -564,5 +593,89 @@ class ChatSessionTest {
         // must not be told the model said this.
         assertTrue(lastTurn(events).answer.contains("NOT an answer"))
         assertEquals(0, session.contextTurns())
+    }
+
+    // ------------------------------------------------------------- streaming
+
+    /** A transport whose ask blocks until the session cancels it. */
+    private class BlockingAskTransport : ChatTransport {
+        val cancelledIds = mutableListOf<Long>()
+        val started = java.util.concurrent.CountDownLatch(1)
+        val cancelSignal = java.util.concurrent.CountDownLatch(1)
+
+        override fun callTool(name: String, args: Map<String, Any?>): String = ""
+
+        override fun callToolTracked(
+            name: String,
+            args: Map<String, Any?>,
+            onDelta: (String) -> Unit,
+            onStart: (Long) -> Unit,
+        ): Pair<Long, String> {
+            onStart(7L)
+            onDelta("partial")
+            started.countDown()
+            // Block until the session cancels the request.
+            cancelSignal.await(2, java.util.concurrent.TimeUnit.SECONDS)
+            throw IllegalStateException("the request was cancelled")
+        }
+
+        override fun cancelRequest(id: Long) {
+            cancelledIds.add(id)
+            cancelSignal.countDown()
+        }
+
+        override fun rpc(method: String, args: List<Any?>): Map<String, Any?>? = null
+        override fun serverUrl(): String = "http://127.0.0.1:0"
+        override fun workspacePath(): String? = null
+    }
+
+    @Test
+    fun `the ask answer streams as deltas and settles with the full answer`() {
+        val transport = FakeTransport(mapOf("repotory_ask" to "hello world\n\nSources:\n"))
+        val (events, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("q", ChatMode.ASK)
+
+        val deltas = events.filterIsInstance<ChatEvent.AskDelta>()
+        assertTrue(deltas.isNotEmpty(), "each delta is forwarded to the panel")
+        assertEquals("hello world\n\nSources:\n", deltas.joinToString("") { it.delta })
+        val turn = lastTurn(events)
+        assertEquals(TurnState.DONE, turn.state)
+        assertEquals("hello world", turn.answer)
+    }
+
+    @Test
+    fun `a cancelled ask settles as stopped, not as an error`() {
+        val transport = BlockingAskTransport()
+        val (events, post) = collector()
+        val session = ChatSession(transport, post = post)
+        val worker = Thread { session.run("q", ChatMode.ASK) }
+        worker.start()
+        assertTrue(transport.started.await(2, java.util.concurrent.TimeUnit.SECONDS))
+        session.cancelTurn("turn-1")
+        worker.join(3000)
+        assertFalse(worker.isAlive, "the blocking call must settle once cancelled")
+
+        assertEquals(listOf(7L), transport.cancelledIds, "the exact in-flight request is cancelled")
+        val turn = lastTurn(events)
+        assertTrue(turn.cancelled, "a stop is not a failure")
+        assertEquals(TurnState.DONE, turn.state)
+        assertEquals("partial", turn.answer, "what streamed in is kept")
+        assertEquals("", turn.error)
+    }
+
+    @Test
+    fun `re-ask adds the same question as a new turn`() {
+        val transport = FakeTransport(mapOf("repotory_ask" to "answer\n\nSources:\n"))
+        val (events, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("q", ChatMode.ASK)
+        session.reaskTurn("turn-1")
+
+        val turns = session.turns()
+        assertEquals(2, turns.size, "the re-ask joins as its own turn")
+        assertEquals("q", turns[1].query)
+        assertEquals(TurnState.DONE, turns[1].state)
+        assertEquals(2, transport.calls.size)
     }
 }

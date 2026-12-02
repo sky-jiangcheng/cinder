@@ -93,9 +93,10 @@ internal object ChatConsoleHtml {
         expandedSources: Set<String>,
         expandedCards: Set<String>,
         expandedThoughts: Set<String>,
+        providerConfigured: Boolean = true,
     ): String =
         BODY_OPEN +
-            content(turns, collapsedTurns, expandedSources, expandedCards, expandedThoughts) +
+            content(turns, collapsedTurns, expandedSources, expandedCards, expandedThoughts, providerConfigured) +
             BODY_CLOSE
 
     /**
@@ -111,10 +112,11 @@ internal object ChatConsoleHtml {
         expandedSources: Set<String>,
         expandedCards: Set<String>,
         expandedThoughts: Set<String>,
+        providerConfigured: Boolean = true,
     ): String {
         val sb = StringBuilder()
         if (turns.isEmpty()) {
-            sb.append(emptyStateHtml())
+            sb.append(emptyStateHtml(providerConfigured))
         } else {
             for (turn in turns) {
                 sb.append(turnHtml(turn, collapsedTurns, expandedSources, expandedCards, expandedThoughts))
@@ -187,15 +189,34 @@ internal object ChatConsoleHtml {
      * the panel does, then three tappable examples. The old four-paragraph
      * pitch described the product instead of telling the reader what to do.
      */
-    private fun emptyStateHtml(): String = """
+    private fun emptyStateHtml(providerConfigured: Boolean): String = """
         <p style="font-size:13pt; font-weight:bold; margin-top:10px; margin-bottom:6px;">Ask what your project knows.</p>
         <p style="color:$meta; margin-top:0px;">Cinder answers from the notes your coding agents left behind, with the sources listed.</p>
+        ${if (!providerConfigured) setupHintHtml() else ""}
         <table width="100%" cellpadding="0" cellspacing="0" style="margin-top:10px;">
         <tr><td style="padding:4px 0;"><a href="${LINK_SCHEME}//example/ask">→ ${EXAMPLE_ASK}</a></td></tr>
         <tr><td style="padding:4px 0;"><a href="${LINK_SCHEME}//example/notes">→ Search the notes &amp; todos</a></td></tr>
         <tr><td style="padding:4px 0;"><a href="${LINK_SCHEME}//example/pages">→ Browse the approved knowledge pages</a></td></tr>
         </table>
     """.trimIndent()
+
+    /**
+     * The empty state's prerequisite hint: name the one thing the panel needs
+     * before the reader asks.
+     *
+     * The panel can search the notes and pages without an endpoint, but only
+     * the endpoint ANSWERS. Stating that before the first question turns the
+     * most common failure (a 404 on the first ask) into a one-click setup
+     * step instead of an error the reader has to diagnose.
+     */
+    private fun setupHintHtml(): String =
+        "<table width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" " +
+            "style=\"margin-top:10px; border:1px dashed $border;\">" +
+            "<tr><td style=\"padding:6px 9px; font-size:9pt;\">" +
+            "<b>Set the AI endpoint to get answers</b> — the panel can still search your " +
+            "notes and pages without it. " +
+            "<a href=\"${LINK_SCHEME}//configure-provider\">Configure AI provider →</a>" +
+            "</td></tr></table>"
 
     /** The folded history: one row for every turn older than the visible ones. */
     /**
@@ -248,10 +269,20 @@ internal object ChatConsoleHtml {
         expandedThoughts: Set<String>,
     ): String {
         if (turn.state == TurnState.PENDING) {
-            return "<p><i>Working…</i></p>"
+            // A streamed answer is shown as it forms: the ask tool emits the
+            // reply as deltas while the model is still answering, and waiting
+            // for the whole response means a multi-second call shows nothing
+            // until it is done. The streamed text is escaped, not
+            // markdown-parsed — the settled turn renders the parsed answer.
+            val streamed = if (turn.answer.isNotBlank()) {
+                "<div style=\"font-size:9pt;\">" + esc(turn.answer).replace("\n", "<br>") + "</div>"
+            } else {
+                "<p><i>Working…</i></p>"
+            }
+            return streamed + turnActionsHtml(turn)
         }
         if (turn.state == TurnState.ERROR) {
-            return errorBoxHtml(turn.error.ifBlank { "The request failed." })
+            return errorBoxHtml(turn.error.ifBlank { "The request failed." }) + turnActionsHtml(turn)
         }
         if (turn.mode == ChatMode.ASK) {
             val split = splitThinking(turn.answer)
@@ -262,7 +293,15 @@ internal object ChatConsoleHtml {
                 split.body.isBlank() -> ""
                 else -> MarkdownLite.toHtml(split.body)
             }
-            return thoughtsHtml(turn, split.thoughts, expandedThoughts) + answer + sourcesHtml(turn, expandedSources)
+            // A stopped ask is not a failure: say what happened instead of
+            // letting the answer look like a truncated one.
+            val stopped = if (turn.cancelled) {
+                "<p style=\"font-size:8pt; color:$meta;\">Stopped by the reader — the answer above is what had arrived.</p>"
+            } else {
+                ""
+            }
+            return thoughtsHtml(turn, split.thoughts, expandedThoughts) + answer +
+                sourcesHtml(turn, expandedSources) + stopped + turnActionsHtml(turn)
         }
         val sb = StringBuilder()
         for (card in turn.cards) {
@@ -271,6 +310,34 @@ internal object ChatConsoleHtml {
         if (turn.scopeNote.isNotBlank()) {
             sb.append("<p style=\"font-size:8pt; color:$meta;\">${esc(turn.scopeNote)}</p>")
         }
+        return sb.toString()
+    }
+
+    /**
+     * The controls under an ask turn.
+     *
+     * Stop while it is still answering; retry a failed one or re-ask a
+     * finished one; copy the answer. These are decisions about the reader's own
+     * question, so they sit with the turn rather than in the header — a global
+     * "Stop" would have nothing to point at once the question has settled.
+     */
+    private fun turnActionsHtml(turn: ChatTurn): String {
+        if (turn.mode != ChatMode.ASK) return ""
+        val sb = StringBuilder()
+        sb.append("<p style=\"font-size:9pt; margin-top:6px;\">")
+        when {
+            turn.state == TurnState.PENDING ->
+                sb.append("<a href=\"${LINK_SCHEME}//turn/${turn.id}/stop\">Stop</a>")
+            turn.state == TurnState.ERROR ->
+                sb.append("<a href=\"${LINK_SCHEME}//turn/${turn.id}/retry\">Retry</a>")
+            else -> {
+                if (turn.answer.isNotBlank()) {
+                    sb.append("<a href=\"${LINK_SCHEME}//turn/${turn.id}/copy\">Copy</a>")
+                }
+                sb.append(" · <a href=\"${LINK_SCHEME}//turn/${turn.id}/reask\">Re-ask</a>")
+            }
+        }
+        sb.append("</p>")
         return sb.toString()
     }
 

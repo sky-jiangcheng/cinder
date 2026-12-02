@@ -134,6 +134,11 @@
                 text="Cinder"
                 description="Open the Cinder chat console">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <!-- The panel is the product, so reaching it is one keystroke: the
+                 action reveals and focuses the tool window. -->
+            <keyboard-shortcut>
+                <keystroke>ctrl+alt+r</keystroke>
+            </keyboard-shortcut>
         </action>
     </actions>
 </idea-plugin>

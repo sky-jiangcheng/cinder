@@ -95,6 +95,8 @@ import java.awt.Graphics
 import java.awt.Graphics2D
 import java.awt.GridLayout
 import java.awt.RenderingHints
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.awt.event.FocusAdapter
 import java.awt.event.FocusEvent
 import java.awt.event.KeyAdapter
@@ -202,6 +204,16 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     /** Once-per-panel offer to open the AI provider settings (a 404 is fixable). */
     private var providerHelpOffered = false
 
+    /**
+     * Once-per-panel first-run guidance.
+     *
+     * The plugin has no VS Code-style onboarding wizard, and a modal on open
+     * would interrupt the work. So the first time the panel comes up with no
+     * endpoint configured, a notification names the one setup step and offers
+     * to take the reader there — before the first question fails.
+     */
+    private var firstRunGuided = false
+
     private data class ThreadChoice(val id: String?, val label: String) {
         override fun toString(): String = label
     }
@@ -234,6 +246,14 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
 
     /** Turns whose inline reasoning is open. Folded by default (Thinking ▸). */
     private val expandedThoughts = mutableSetOf<String>()
+
+    /**
+     * Whether an AI endpoint is configured.
+     *
+     * The empty state names the one prerequisite the panel has before the
+     * reader asks, so the panel keeps the answer as the session reports it.
+     */
+    private var providerConfigured = false
 
     /** The mode the composer sends to. */
     private var mode = ChatMode.ASK
@@ -760,13 +780,14 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     private fun applyEvent(event: ChatEvent) {
         when (event) {
             is ChatEvent.Turn -> renderFeed()
+            is ChatEvent.AskDelta -> renderFeed()
             is ChatEvent.Announce -> {
                 showAnnouncement(event.level, event.message)
                 // A model-endpoint failure is the one error the reader can fix
-                // from this panel, so it points at the provider settings page
-                // instead of leaving a dead-end message.
+                // from this panel, so the banner carries the one action that
+                // repairs it instead of leaving a dead-end message.
                 if (event.level == ChatLevel.ERROR && needsProviderHint(event.message)) {
-                    offerProviderHelpOnce()
+                    offerProviderHelpOnce(event.message)
                 }
             }
             is ChatEvent.Scope -> renderScope()
@@ -784,6 +805,16 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
             // The candidates arrived: the chip now has something to offer, so
             // it says "choose a project" instead of "no project".
             is ChatEvent.Candidates -> renderScope()
+            // The prerequisite changed: the empty state's hint appears or
+            // disappears with it, so the feed is repainted.
+            is ChatEvent.ProviderConfigured -> {
+                providerConfigured = event.configured
+                renderFeed()
+                // The panel came up with nothing to answer with: guide the
+                // reader to the one setup step once, before the first
+                // question fails (the VS Code side's onboarding wizard).
+                if (!event.configured) offerFirstRunGuidance()
+            }
         }
     }
 
@@ -798,22 +829,60 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
      *
      * A notification, not a modal: the endpoint can fail on every question, and
      * an unrequested dialog would interrupt the work each time. The reader can
-     * still reach the dialog from the header at any moment.
+     * still reach the dialog from the header at any moment. The banner that
+     * announced the fault also carries the action, so the fix is in place when
+     * the panel is on screen — the notification covers the case where it is not.
      */
-    private fun offerProviderHelpOnce() {
+    private fun offerProviderHelpOnce(message: String) {
         if (providerHelpOffered) return
         providerHelpOffered = true
+        announcement.setAction("AI Provider settings…") { openProviderSettings() }
         val manager = NotificationGroupManager.getInstance()
         if (!manager.isGroupRegistered(NOTIFICATION_GROUP)) return
         manager.getNotificationGroup(NOTIFICATION_GROUP).createNotification(
             "Cinder: AI provider",
-            "The answer failed at the model endpoint. Configure the Base URL and model on the " +
+            "The answer failed at the model endpoint: $message Configure the Base URL and model on the " +
                 "AI Provider settings page.",
             NotificationType.WARNING,
         ).apply {
             addAction(NotificationAction.createSimple("AI Provider settings…") { openProviderSettings() })
             notify(null)
         }
+    }
+
+    /**
+     * First-run guidance: name the one setup step before the first question.
+     *
+     * A notification rather than a modal: the panel is a tool window the
+     * reader opened, and an unrequested dialog would interrupt whatever they
+     * were doing. The empty state already carries the same hint in place, so
+     * this covers the case where the panel is not on screen when it comes up.
+     * The "Open panel" action brings the panel forward so the guidance and
+     * the panel arrive together.
+     */
+    private fun offerFirstRunGuidance() {
+        if (firstRunGuided) return
+        firstRunGuided = true
+        val manager = NotificationGroupManager.getInstance()
+        if (!manager.isGroupRegistered(NOTIFICATION_GROUP)) return
+        manager.getNotificationGroup(NOTIFICATION_GROUP).createNotification(
+            "Cinder: set the AI endpoint",
+            "The panel can search your notes and pages already, but only an " +
+                "OpenAI-compatible endpoint answers a question. Configure one on " +
+                "the AI Provider settings page — it takes a base URL and a model.",
+            NotificationType.INFORMATION,
+        ).apply {
+            addAction(NotificationAction.createSimple("AI Provider settings…") { openProviderSettings() })
+            addAction(NotificationAction.createSimple("Open panel") { activateToolWindow() })
+            notify(null)
+        }
+    }
+
+    /** Bring the Cinder tool window forward, so a guidance action lands on it. */
+    private fun activateToolWindow() {
+        val project = project ?: return
+        ToolWindowManagerEx.getInstanceEx(project)
+            .getToolWindow("Cinder")?.activate(null)
     }
 
     /** Switch the knowledge face the composer talks to. */
@@ -940,6 +1009,7 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
                 expandedSources = expandedSources,
                 expandedCards = expandedCards,
                 expandedThoughts = expandedThoughts,
+                providerConfigured = providerConfigured,
             )
         }
         feed.show(fragment)
@@ -966,6 +1036,11 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     private fun handleFeedAction(target: String) {
         val parts = target.trim('/').split('/')
         when (parts.firstOrNull()) {
+            // The empty state's prerequisite hint: the one action that meets it.
+            // The settings tree is the home of the endpoint, so the reader is
+            // taken there rather than to a panel-local form that would be a
+            // second place to change the same setting.
+            "configure-provider" -> openProviderSettings()
             "shared" -> {
                 if (!sharedSection || parts.getOrNull(1) != "retry") return
                 val job = shared.prepareRetry(parts.getOrNull(2) ?: return) ?: return
@@ -990,15 +1065,22 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
                 when (parts.getOrNull(2)) {
                     "toggle" -> {
                         if (!collapsedTurns.remove(turnId)) collapsedTurns.add(turnId)
+                        renderFeed()
                     }
                     "sources" -> {
                         if (!expandedSources.remove(turnId)) expandedSources.add(turnId)
+                        renderFeed()
                     }
                     "think" -> {
                         if (!expandedThoughts.remove(turnId)) expandedThoughts.add(turnId)
+                        renderFeed()
                     }
+                    // In-flight ask control. Stop and re-ask touch the network,
+                    // so they run off the EDT; the turn's own settle repaints.
+                    "stop" -> background { session.cancelTurn(turnId) }
+                    "copy" -> copyAnswer(turnId)
+                    "retry", "reask" -> background { session.reaskTurn(turnId) }
                 }
-                renderFeed()
             }
             "card" -> {
                 val turnId = parts.getOrNull(1) ?: return
@@ -1022,6 +1104,28 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
      * "Loading…" instead of a card that does not react; the body arrives
      * with the turn update.
      */
+    /**
+     * Copy an answer to the system clipboard.
+     *
+     * The feed is HTML inside a browser view, so the panel cannot read the
+     * clipboard through the page; it writes through the JVM's clipboard and
+     * says so, because a copy that silently failed would read as a broken
+     * button.
+     */
+    private fun copyAnswer(turnId: String) {
+        val turn = session.turns().firstOrNull { it.id == turnId } ?: return
+        val text = turn.answer.ifBlank { return }
+        try {
+            Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+            showAnnouncement(ChatLevel.INFO, "Answer copied to the clipboard.")
+        } catch (e: Exception) {
+            showAnnouncement(
+                ChatLevel.ERROR,
+                "Could not copy the answer: ${e.message ?: e.javaClass.simpleName}",
+            )
+        }
+    }
+
     private fun toggleCard(turnId: String, cardType: String, cardId: Long) {
         val key = "$turnId/$cardType/$cardId"
         if (!expandedCards.remove(key)) {
@@ -1370,6 +1474,12 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     private fun offerMcpBinaryOnce() {
         if (mcpHelpOffered) return
         mcpHelpOffered = true
+        // The banner that announced the missing binary carries the one action
+        // that fixes it, so the reader locates it in place. The notification
+        // below still lists every directory that was tried — the one place the
+        // whole attempt list fits — and covers the case where the panel is
+        // not on screen.
+        announcement.setAction("Locate…") { locateMcpBinary() }
         val manager = NotificationGroupManager.getInstance()
         if (!manager.isGroupRegistered(NOTIFICATION_GROUP)) return
         val resolution = McpBinaryResolver.resolveHere(RepotorySettings.mcpBinaryPath())
@@ -1721,10 +1831,15 @@ private class ChatTextArea : JTextArea() {
 private class AnnouncementBar : JPanel(BorderLayout(JBUI.scale(6), 0)) {
     private val badge = JLabel()
     private val message = AnnouncementText()
+    private val action = JButton()
+    private val right = JPanel(BorderLayout(0, 0)).apply { isOpaque = false }
     private val dismiss = IconButton(PanelIcons.close(JBUI.scale(12)), "Dismiss") { onDismiss?.invoke() }
 
     /** Called when the reader dismisses the banner. */
     var onDismiss: (() -> Unit)? = null
+
+    /** Called when the reader presses the banner's action, when it has one. */
+    var onAction: (() -> Unit)? = null
 
     init {
         isVisible = false
@@ -1733,9 +1848,18 @@ private class AnnouncementBar : JPanel(BorderLayout(JBUI.scale(6), 0)) {
             JBUI.Borders.empty(5, 8),
         )
         message.foreground = JBColor.foreground()
+        action.isBorderPainted = false
+        action.isContentAreaFilled = false
+        action.isFocusPainted = false
+        action.isOpaque = false
+        action.font = action.font.deriveFont(Font.PLAIN, JBUI.scaleFontSize(11f).toFloat())
+        action.foreground = JBColor.foreground()
+        action.isVisible = false
+        right.add(action, BorderLayout.CENTER)
+        right.add(dismiss, BorderLayout.EAST)
         add(badge, BorderLayout.WEST)
         add(message, BorderLayout.CENTER)
-        add(dismiss, BorderLayout.EAST)
+        add(right, BorderLayout.EAST)
     }
 
     /** Show a message, replacing whatever was there. */
@@ -1752,9 +1876,40 @@ private class AnnouncementBar : JPanel(BorderLayout(JBUI.scale(6), 0)) {
         repaint()
     }
 
+    /**
+     * Give the banner one action, so a failure the reader can fix is repaired
+     * in place instead of sending them to a settings page they have to find.
+     *
+     * The VS Code panel's announcement bar has always carried an action
+     * (start the service, open the provider); the JetBrains bar was text and a
+     * dismiss mark, so an error ended in a sentence. The action is added after
+     * `show`, so the message that announced the fault is not replaced.
+     */
+    fun setAction(label: String, onClick: () -> Unit) {
+        action.text = label
+        action.isVisible = true
+        onAction = onClick
+        action.removeActionListener(actionActionListener)
+        action.addActionListener(actionActionListener)
+        revalidate()
+        repaint()
+    }
+
+    /** Remove the action; the banner keeps whatever text it shows. */
+    fun clearAction() {
+        action.isVisible = false
+        onAction = null
+        action.removeActionListener(actionActionListener)
+        revalidate()
+        repaint()
+    }
+
+    private val actionActionListener = java.awt.event.ActionListener { onAction?.invoke() }
+
     /** Take the banner down; the panel keeps its state, the banner does not. */
     fun dismiss() {
         message.text = ""
+        clearAction()
         isVisible = false
         revalidate()
         repaint()

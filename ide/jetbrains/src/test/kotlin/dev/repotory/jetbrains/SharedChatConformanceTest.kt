@@ -336,6 +336,18 @@ class SharedChatConformanceTest {
             "repotory_chat" -> store.call(args)
             else -> error("unknown tool: $name")
         }.also { calls.add(name to args) }
+        override fun callToolTracked(
+            name: String,
+            args: Map<String, Any?>,
+            onDelta: (String) -> Unit,
+            onStart: (Long) -> Unit,
+        ): Pair<Long, String> {
+            val text = callTool(name, args)
+            onStart(1L)
+            onDelta(text)
+            return 1L to text
+        }
+        override fun cancelRequest(id: Long) {}
         override fun rpc(method: String, args: List<Any?>): Map<String, Any?>? = null
         override fun workspacePath() = "/workspace/conformance"
         override fun serverUrl() = "unused"

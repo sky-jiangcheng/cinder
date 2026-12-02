@@ -91,6 +91,20 @@ class ChatHistoryTest {
         override fun callTool(name: String, args: Map<String, Any?>): String =
             if (name == "repotory_ask") reply else """{"Project":null}"""
 
+        override fun callToolTracked(
+            name: String,
+            args: Map<String, Any?>,
+            onDelta: (String) -> Unit,
+            onStart: (Long) -> Unit,
+        ): Pair<Long, String> {
+            val text = callTool(name, args)
+            onStart(1L)
+            onDelta(text)
+            return 1L to text
+        }
+
+        override fun cancelRequest(id: Long) {}
+
         override fun rpc(method: String, args: List<Any?>): Map<String, Any?>? = null
         override fun serverUrl(): String = "http://127.0.0.1:0"
         override fun workspacePath(): String? = null

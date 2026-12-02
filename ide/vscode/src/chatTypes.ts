@@ -126,7 +126,14 @@ export interface Turn {
   mode: Mode;
   query: string;
   state: "pending" | "done" | "error";
-  /** The answer (ask mode). */
+  /**
+   * The answer so far, while it is still streaming.
+   *
+   * Non-empty only while `state` is `pending`: the ask tool emits the reply
+   * as it forms, and the panel paints it as it arrives instead of waiting for
+   * the whole response. It is cleared when the turn settles, so a stored
+   * turn never carries a half-answer.
+   */
   answer?: string;
   /**
    * True when the answer must be shown VERBATIM: the source list could not be
@@ -145,6 +152,15 @@ export interface Turn {
   scopeNote?: string;
   /** The failure text, when the turn failed. */
   error?: string;
+  /**
+   * True when the reader stopped this turn.
+   *
+   * A cancelled ask is not a failure: the model was still working when the
+   * reader chose to stop it, and labelling that as an error would blame the
+   * endpoint for a decision the reader made. It settles as a turn that was
+   * stopped, with whatever had streamed in.
+   */
+  cancelled?: boolean;
   /**
    * True when this turn IS an answer with no question in the thread: an
    * assistant message whose `replyTo` names a user message that is not in
@@ -222,6 +238,8 @@ export type ExtMessage =
    * come up empty. The webview says hello, the host answers with the state.
    */
   | { type: "ready" }
+  /** Re-check the MCP channel and report it back on the panel's status dot. */
+  | { type: "channelCheck" }
   | { type: "submit"; query: string; mode: Mode }
   | { type: "mode"; mode: Mode }
   // ---- the local conversation history ---------------------------------------
@@ -244,17 +262,45 @@ export type ExtMessage =
   | { type: "save"; turnId: string; cardType: string; cardId: number; draft: EditorDraft }
   | { type: "cancelEdit"; turnId: string; cardType: string; cardId: number }
   // ---- project recognition (ADR-0044 decision 6) ----------------------------
-  | { type: "pickProject"; projectId: number };
+  | { type: "pickProject"; projectId: number }
+  // ---- in-flight ask control ----------------------------------------------------
+  // The ask answer streams as it forms, and the reader can stop a call that is
+  // taking too long, retry a failed one, or ask the same question again without
+  // retyping it. These four are the panel's side of that.
+  | { type: "cancelTurn"; turnId: string }
+  | { type: "retryTurn"; turnId: string }
+  | { type: "reaskTurn"; turnId: string }
+  /** Copy text to the editor's clipboard (a webview has no clipboard API). */
+  | { type: "copy"; text: string };
 /** host → webview. */
 export type ViewMessage =
   | { type: "sharedSent"; threadId: string; query: string }
   | ({ type: "sharedState" } & import("./sharedChat.js").SharedChatState)
   | { type: "init"; mode: Mode; scope: ScopeState; turns: Turn[] }
+  /**
+   * The state of the MCP channel the panel talks to.
+   *
+   * The panel cannot ask a question without it, so the header's dot says
+   * whether the binary is on this machine — and, when it is not, names the
+   * problem the reader can act on. The dot is a statement about a FILE, not
+   * about a channel that answered: the probe resolves the binary and spawns
+   * nothing, so "online" never claims a question worked.
+   */
+  | { type: "channel"; state: "online" | "offline" | "checking"; problem?: string }
   /** The history list, newest first, with the conversation on screen marked. */
   | { type: "history"; conversations: HistoryEntry[]; currentId: string }
   /** The feed now shows another conversation (new, opened, or cleared). */
   | { type: "conversation"; turns: Turn[]; conversationId: string }
   | { type: "turn"; turn: Turn }
+  /**
+   * One piece of a streaming answer.
+   *
+   * The ask tool emits the reply as `notifications/repotory/ask-delta`
+   * notifications while the call runs; each is forwarded here and appended to
+   * the turn's `answer` so the panel paints the reply as it forms. The final
+   * `turn` message still carries the complete, source-annotated answer.
+   */
+  | { type: "askDelta"; turnId: string; delta: string }
   /**
    * One line of status, optionally with the one action that fixes it.
    *

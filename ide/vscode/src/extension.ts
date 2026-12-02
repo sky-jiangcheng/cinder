@@ -257,6 +257,32 @@ async function pingHeadless(): Promise<boolean> {
   }
 }
 
+/**
+ * Report the MCP channel on the panel's status dot.
+ *
+ * The dot states a fact about a FILE on this machine, not about a channel
+ * that answered: it resolves the same binary the first ask would, and never
+ * spawns a process. Re-checked when the panel comes on screen and after the
+ * mcpPath setting changes, so a binary located after the panel opened shows up
+ * without a restart. The probe is cheap (existence checks) and runs off the
+ * extension host's ready path, not on every message.
+ */
+function probeChannel(chatConsole: RepotoryChatConsoleProvider): void {
+  chatConsole.post({ type: "channel", state: "checking" });
+  void Promise.resolve()
+    .then(() => resolveMcpBinary())
+    .then((resolution) => {
+      chatConsole.post(
+        resolution.path
+          ? { type: "channel", state: "online" }
+          : { type: "channel", state: "offline", problem: resolution.problem },
+      );
+    })
+    .catch(() =>
+      chatConsole.post({ type: "channel", state: "offline", problem: "无法检查 MCP 通道" }),
+    );
+}
+
 function serverLauncherFor(): ServerLauncher {
   if (!serverLauncher) {
     const logDir = extensionContext?.globalStorageUri.fsPath;
@@ -740,6 +766,21 @@ export function activate(context: vscode.ExtensionContext): void {
   const chatConsole = new RepotoryChatConsoleProvider(context.extensionUri);
   const transport: Transport = {
     callTool,
+    // The streaming form of the ask call: the panel paints the answer as the
+    // model emits it. `onStart` hands the JSON-RPC id back before the call
+    // settles, so a cancellation can address the request while it runs.
+    callToolTracked: async (name, args, onDelta, onStart) => {
+      const client = await getMcp();
+      return client.callToolTracked(name, args, onDelta, onStart);
+    },
+    cancelRequest: (id) => {
+      // The request is cancelled on the wire; its promise settles with an
+      // error the session turns into a "stopped" turn.
+      mcp?.cancel(id);
+    },
+    copy: (text) => {
+      void vscode.env.clipboard.writeText(text);
+    },
     // The headless RPC bridge: the one place MCP deliberately does not carry
     // (project resolution, moving a note between projects, the AI provider
     // settings). `timeoutMs` lets a model probe wait longer than a health ping.
@@ -775,19 +816,32 @@ export function activate(context: vscode.ExtensionContext): void {
       await startServerCommand();
       return;
     }
+    if (msg.type === "channelCheck") {
+      probeChannel(chatConsole);
+      return;
+    }
     await session.handle(msg);
   };
   chatConsole.onReady = () => {
     session.init();
     session.setVisible(true);
+    probeChannel(chatConsole);
   };
-  chatConsole.onVisibilityChanged = visible => session.setVisible(visible);
+  chatConsole.onVisibilityChanged = visible => {
+    session.setVisible(visible);
+    // Re-check when the panel is shown again: the binary may have been located
+    // in another window or by the installer while this one was hidden.
+    if (visible) probeChannel(chatConsole);
+  };
   context.subscriptions.push(session);
   void session.refreshScope();
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => void session.refreshScope()),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration(`${CONFIG_SECTION}.${MCP_PATH_KEY}`)) resetMcp();
+      if (event.affectsConfiguration(`${CONFIG_SECTION}.${MCP_PATH_KEY}`)) {
+        resetMcp();
+        probeChannel(chatConsole);
+      }
     }),
   );
 
@@ -820,6 +874,11 @@ export function activate(context: vscode.ExtensionContext): void {
 
   register("repotory.loadContext", loadContext);
   register("repotory.handoff", writeHandoff);
+  // The panel is the product, so reaching it is one keystroke: the command
+  // focuses the webview (and reveals the activity-bar entry if it is hidden).
+  register("repotory.openPanel", async () => {
+    await vscode.commands.executeCommand(`${CONSOLE_VIEW_ID}.focus`);
+  });
   register("repotory.ask", () =>
     askInConsole("ask", "Cinder — ask the knowledge base (answer with sources)"),
   );

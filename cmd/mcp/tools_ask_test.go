@@ -1,8 +1,11 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/mark3labs/mcp-go/mcp"
 
 	"repotory/internal/bounds"
 )
@@ -104,5 +107,27 @@ func TestAskHistoryFromArgsReadsTheDocumentedKeys(t *testing.T) {
 	got := askHistoryFromArgs([]any{map[string]any{"query": "q", "reply": "a"}})
 	if len(got) != 1 || got[0].Question != "" {
 		t.Fatalf("got %+v, want one empty turn (the service drops it)", got)
+	}
+}
+
+// The streamed answer's correlation token rides in params._meta, not in the
+// tool's arguments: MCP reserves _meta for caller metadata, and mcp-go does not
+// expose a tool handler's JSON-RPC id. This pins the wire shape → field mapping
+// that lets a delta be addressed to the ask that started it when two overlap.
+func TestAskRequestIDComesFromMeta(t *testing.T) {
+	raw := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{` +
+		`"name":"repotory_ask","arguments":{"query":"q"},` +
+		`"_meta":{"requestId":"42"}}}`
+	var req mcp.CallToolRequest
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got := askRequestID(req); got != "42" {
+		t.Errorf("askRequestID = %q, want %q", got, "42")
+	}
+	// A request with no _meta must not fabricate a token: the client falls back
+	// to its single in-flight ask, and a made-up id would route to nothing.
+	if got := askRequestID(mcp.CallToolRequest{}); got != "" {
+		t.Errorf("absent token = %q, want empty", got)
 	}
 }

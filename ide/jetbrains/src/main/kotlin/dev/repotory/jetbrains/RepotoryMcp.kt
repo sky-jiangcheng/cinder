@@ -73,6 +73,56 @@ class RepotoryMcp {
         callTool(tool, toJsonArgs(arguments))
 
     /**
+     * Call one tool and receive its answer incrementally.
+     *
+     * The ask tool emits its answer as deltas while the model is still
+     * answering, so `onDelta` paints the panel as it forms. `onStart` is handed
+     * the request id before the call settles, so the caller can cancel it while
+     * it runs; the returned id is what [cancelRequest] addresses. A client that
+     * ignores the deltas still gets the authoritative final text.
+     */
+    @Throws(McpException::class)
+    fun callToolTracked(
+        tool: String,
+        arguments: Map<String, Any?>,
+        onDelta: (String) -> Unit = {},
+        onStart: (Long) -> Unit = {},
+    ): Pair<Long, String> {
+        var lastError: McpException? = null
+        for (attempt in 0 until 2) {
+            val active = try {
+                client()
+            } catch (e: McpException) {
+                lastError = e
+                continue
+            }
+            try {
+                return active.callToolTracked(tool, toJsonArgs(arguments), onDelta, onStart)
+            } catch (e: McpException) {
+                lastError = e
+                // A dead child is worth one restart; anything else (a tool that
+                // refused, a timeout) is the answer itself.
+                if (!active.isRunning) {
+                    shutdown()
+                } else {
+                    throw e
+                }
+            }
+        }
+        throw lastError ?: McpException("repotory-mcp call failed: $tool")
+    }
+
+    /** Cancel an in-flight request by its JSON-RPC id. */
+    fun cancelRequest(id: Long) {
+        try {
+            client()?.cancel(id)
+        } catch (_: Exception) {
+            // Nothing to cancel (the server is down); the request will settle on
+            // its own timeout and the session handles that as a failure.
+        }
+    }
+
+    /**
      * Search notes and todos.
      *
      * The scope is deliberately unscoped: a project scope would FILTER the

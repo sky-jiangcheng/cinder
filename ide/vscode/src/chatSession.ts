@@ -62,6 +62,28 @@ export interface Transport {
   /** Call an MCP tool and return its text content. */
   callTool(name: string, args: Record<string, unknown>): Promise<string>;
   /**
+   * Call a tool and receive its answer incrementally.
+   *
+   * Optional because only `repotory_ask` streams: a transport without it still
+   * works, and `runAsk` falls back to the one-shot form. When present it
+   * returns the request id, which [Transport.cancelRequest] addresses.
+   */
+  callToolTracked?(
+    name: string,
+    args: Record<string, unknown>,
+    onDelta: (delta: string) => void,
+    onStart: (id: number) => void,
+  ): Promise<{ id: number; text: string }>;
+  /** Cancel an in-flight request by its JSON-RPC id. Optional for the same reason. */
+  cancelRequest?(id: number): void;
+  /**
+   * Write text to the editor's clipboard.
+   *
+   * The webview's CSP forbids its own clipboard API, so the panel asks the host,
+   * which owns the editor's clipboard.
+   */
+  copy?(text: string): void | Promise<void>;
+  /**
    * Call a headless-service RPC method (the bridge MCP does not carry).
    *
    * `timeoutMs` is for calls that legitimately take minutes (a model test, a
@@ -112,6 +134,24 @@ export class ChatSession {
   private mode: Mode = "ask";
   private scope: ScopeState = { projectId: 0, projectName: "", repository: "", locked: false };
 
+  /**
+   * The ask requests still in flight, by turn id.
+   *
+   * The id is the JSON-RPC request id the transport handed back, so "stop this
+   * question" addresses the exact call the reader started — never a later one
+   * that happens to be running. Cleared when the call settles.
+   */
+  private inFlight = new Map<string, number>();
+
+  /**
+   * Turns the reader has stopped.
+   *
+   * A cancelled call settles as "stopped", not as an error: the model was
+   * still working when the reader chose to stop it, and blaming the endpoint
+   * for that would be wrong. Cleared when the turn settles.
+   */
+  private cancelled = new Set<string>();
+
   /** The conversation the feed is showing; its id is what history saves. */
   private conversationId = newConversationId();
 
@@ -143,6 +183,11 @@ export class ChatSession {
   init(): void {
     this.post({ type: "init", mode: this.mode, scope: this.scope, turns: this.turns });
     void this.refreshScope();
+    // The panel needs the provider state EARLIER than the sheet: the empty
+    // state has to say whether the reader can ask yet, and it must not lie.
+    // The read is quiet on purpose — the "start the service" notice belongs
+    // to the moment the provider sheet is opened, not to every panel open.
+    void this.loadProviderQuiet();
   }
 
   /** The current scope, for the status bar and the command palette. */
@@ -425,6 +470,18 @@ export class ChatSession {
       case "pickProject":
         await this.bindWorkspaceToProject(msg.projectId);
         break;
+      // ---- in-flight ask control -------------------------------------------
+      case "cancelTurn":
+        await this.cancelTurn(msg.turnId);
+        break;
+      case "retryTurn":
+      case "reaskTurn":
+        await this.reaskTurn(msg.turnId);
+        break;
+      case "copy":
+        // The webview has no clipboard API under its CSP; the host writes it.
+        await this.transport.copy?.(msg.text);
+        break;
       // ---- the AI provider sheet -------------------------------------------
       // The panel used to have no way to name its own model endpoint: a 404 was
       // the last thing it could say. These four land on the SAME settings rows
@@ -518,6 +575,24 @@ export class ChatSession {
         label: "启动本地服务",
         target: "startServer",
       });
+    }
+  }
+
+  /**
+   * Report the saved provider when the panel opens, without the setup notice.
+   *
+   * `loadProvider()` announces when the read fails; that notice belongs to the
+   * moment the user OPENS the provider sheet. The panel needs the state before
+   * that — the empty state tells the reader whether they can ask yet — so it
+   * reads quietly and stays silent on failure, keeping its own default until
+   * the sheet is opened for the actionable message.
+   */
+  private async loadProviderQuiet(): Promise<void> {
+    try {
+      const saved = await this.readSavedProvider();
+      this.post({ type: "providerState", ...saved });
+    } catch {
+      /* the panel's default stands; loadProvider() owns the notice */
     }
   }
 
@@ -694,24 +769,71 @@ export class ChatSession {
       else if (turn.mode === "notes") await this.runNotes(turn);
       else await this.runPages(turn);
     } catch (err) {
-      turn.state = "error";
-      turn.error = aiFailureHint(err instanceof Error ? err.message : String(err));
-      this.post({ type: "turn", turn });
-      // The failure now sits where the reader is looking — in the turn, under
-      // the question. The bar only carries what the feed cannot: the button
-      // that opens the fix, and a one-line pointer to it (never the same error
-      // text twice).
-      if (turn.mode === "ask" && needsProvider(turn.error)) {
-        this.announce("error", "The AI provider needs a fix — open it to repair this.", {
-          label: "Configure AI provider",
-          target: "provider",
-        });
+      if (this.cancelled.delete(turn.id)) {
+        // The reader stopped it: settle as stopped, keeping whatever streamed
+        // in. Not an error — the model was still working when the reader chose
+        // to stop it, and blaming the endpoint would be the wrong lesson.
+        turn.state = "done";
+        turn.cancelled = true;
+        if (!turn.answer) turn.answer = "Stopped before an answer arrived.";
+        this.post({ type: "turn", turn });
+      } else {
+        turn.state = "error";
+        turn.error = aiFailureHint(err instanceof Error ? err.message : String(err));
+        this.post({ type: "turn", turn });
+        // The failure now sits where the reader is looking — in the turn, under
+        // the question. The bar only carries what the feed cannot: the button
+        // that opens the fix, and a one-line pointer to it (never the same error
+        // text twice).
+        if (turn.mode === "ask" && needsProvider(turn.error)) {
+          this.announce("error", "The AI provider needs a fix — open it to repair this.", {
+            label: "Configure AI provider",
+            target: "provider",
+          });
+        }
       }
     }
+    // A stop that arrived after the answer did is still a stop the reader
+    // asked for, but the turn settled normally — drop the flag so it cannot
+    // outlive the request it described.
+    this.cancelled.delete(turn.id);
     // After the turn settles — a failed turn is history too, and a failed
     // answer is exactly the one worth finding again.
     await this.persist();
     await this.postHistory();
+  }
+
+  // ------------------------------------------------ in-flight ask control
+
+  /**
+   * Stop a turn that is still being answered.
+   *
+   * The transport cancels the JSON-RPC request; the turn settles as
+   * "cancelled" with whatever had streamed in. Stopping is a reader decision,
+   * not a failure, so the panel never blames the endpoint for it.
+   */
+  async cancelTurn(turnId: string): Promise<void> {
+    const id = this.inFlight.get(turnId);
+    if (id == null) return;
+    this.cancelled.add(turnId);
+    this.transport.cancelRequest?.(id);
+    // The request's promise settles with an error when the server honours the
+    // cancellation; run()'s catch sees the cancelled flag and settles the turn
+    // as stopped instead of failed.
+  }
+
+  /**
+   * Ask the same question again, as a new turn.
+   *
+   * Used by both "Retry" (a failed turn) and "Re-ask" (a turn that answered):
+   * the feed is a history, so the previous attempt stays and the new question
+   * joins it as its own turn — the reader keeps the thread and the new answer
+   * is read in the same sequence.
+   */
+  async reaskTurn(turnId: string): Promise<void> {
+    const previous = this.turns.find((t) => t.id === turnId);
+    if (!previous) return;
+    await this.run(previous.query, previous.mode);
   }
 
   // --------------------------------------------------------------- the turns
@@ -732,8 +854,41 @@ export class ChatSession {
     // match, and the words of a follow-up match nothing.
     const history = askHistory(this.turns);
     if (history.length) args.history = history;
-    const text = await this.transport.callTool("repotory_ask", args);
 
+    // Stream the answer as it forms. The ask tool emits the reply as deltas
+    // while the model is still answering; painting them as they arrive replaces
+    // a spinner that sits there for the whole (often multi-second) call. The
+    // transport may not support it (a test double, an older client) — the
+    // one-shot form below is the same call and the panel cannot tell.
+    if (this.transport.callToolTracked) {
+      try {
+        const { text } = await this.transport.callToolTracked(
+          "repotory_ask",
+          args,
+          (delta) => {
+            // The accumulated text lives ON the turn, so a cancellation that
+            // arrives mid-stream still has the partial answer to settle with.
+            turn.answer = (turn.answer ?? "") + delta;
+            this.post({ type: "askDelta", turnId: turn.id, delta });
+          },
+          (id) => this.inFlight.set(turn.id, id),
+        );
+        this.settleAsk(turn, text);
+      } finally {
+        this.inFlight.delete(turn.id);
+      }
+      return;
+    }
+    this.settleAsk(turn, await this.transport.callTool("repotory_ask", args));
+  }
+
+  /**
+   * Turn a completed `repotory_ask` response into the turn's final state.
+   *
+   * The order matters: the verbatim fallback is decided FIRST, and the
+   * empty-answer note only applies to a reply that really came back empty.
+   */
+  private settleAsk(turn: Turn, text: string): void {
     if (text.startsWith(ASK_ERROR_PREFIX)) {
       throw new Error(text.slice(ASK_ERROR_PREFIX.length).trim() || "The AI endpoint failed.");
     }
@@ -748,8 +903,6 @@ export class ChatSession {
     turn.state = "done";
     // A source list that does not parse is shown VERBATIM: the raw text still
     // carries the sources, and a half-parsed list would hide which ones.
-    // The order matters: the verbatim fallback is decided FIRST, and the
-    // empty-answer note only applies to a reply that really came back empty.
     turn.answer = parsed.parsed ? parsed.answer : parsed.raw;
     turn.verbatim = !parsed.parsed;
     turn.sources = parsed.parsed ? parsed.sources : [];

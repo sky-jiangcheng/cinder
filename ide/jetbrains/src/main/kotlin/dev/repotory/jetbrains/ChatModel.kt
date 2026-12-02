@@ -173,6 +173,15 @@ data class ChatTurn(
     val scopeNote: String = "",
     /** The failure text, when the turn failed. */
     val error: String = "",
+    /**
+     * True when the reader stopped this turn.
+     *
+     * A cancelled ask is not a failure: the model was still working when the
+     * reader chose to stop it, and labelling that as an error would blame the
+     * endpoint for a decision the reader made. It settles as a turn that was
+     * stopped, with whatever had streamed in.
+     */
+    val cancelled: Boolean = false,
 )
 
 /**
@@ -346,6 +355,16 @@ sealed interface ChatEvent {
     /** A turn was created or changed. */
     data class Turn(val turn: ChatTurn) : ChatEvent
 
+    /**
+     * One piece of a streaming answer.
+     *
+     * The ask tool emits the reply as `notifications/repotory/ask-delta`
+     * notifications while the call runs; each is forwarded here so the panel
+     * paints the reply as it forms. The final [Turn] still carries the
+     * complete, source-annotated answer.
+     */
+    data class AskDelta(val turnId: String, val delta: String) : ChatEvent
+
     /** Something the reader should know about, shown in the announcement bar. */
     data class Announce(val level: ChatLevel, val message: String) : ChatEvent
 
@@ -371,6 +390,15 @@ sealed interface ChatEvent {
      * conversation that is gone, so it is dropped rather than carried over.
      */
     object Reset : ChatEvent
+
+    /**
+     * Whether an AI endpoint is configured.
+     *
+     * The empty state names the one prerequisite the panel has — it can search
+     * the notes and pages without an endpoint, but only the endpoint answers —
+     * so the panel has to know the answer before the reader asks and fails.
+     */
+    data class ProviderConfigured(val configured: Boolean) : ChatEvent
 }
 
 // --------------------------------------------------------------- ask answers

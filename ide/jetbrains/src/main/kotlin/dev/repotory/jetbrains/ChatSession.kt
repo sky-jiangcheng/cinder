@@ -36,6 +36,23 @@ interface ChatTransport {
     /** Call an MCP tool and return its text content. */
     fun callTool(name: String, args: Map<String, Any?>): String
 
+    /**
+     * Call a tool and receive its answer incrementally.
+     *
+     * Optional because only `repotory_ask` streams: a transport without it
+     * still works, and `runAsk` falls back to the one-shot form. When present
+     * it returns the request id, which [cancelRequest] addresses.
+     */
+    fun callToolTracked(
+        name: String,
+        args: Map<String, Any?>,
+        onDelta: (String) -> Unit,
+        onStart: (Long) -> Unit,
+    ): Pair<Long, String>
+
+    /** Cancel an in-flight request by its JSON-RPC id. */
+    fun cancelRequest(id: Long)
+
     /** Call a headless-service RPC method (the bridge MCP does not carry). */
     fun rpc(method: String, args: List<Any?>): Map<String, Any?>?
 
@@ -77,6 +94,24 @@ internal class ChatSession(
      * The last resolution filled it; the chip's picker reads it.
      */
     private var candidates: List<ProjectOption> = emptyList()
+
+    /**
+     * Ask requests still in flight, by turn id.
+     *
+     * The id is the JSON-RPC request id the transport handed back, so "stop this
+     * question" addresses the exact call the reader started — never a later one
+     * that happens to be running. Cleared when the call settles.
+     */
+    private val inFlight = mutableMapOf<String, Long>()
+
+    /**
+     * Turns the reader has stopped.
+     *
+     * A cancelled call settles as "stopped", not as an error: the model was
+     * still working when the reader chose to stop it, and blaming the endpoint
+     * for that would be wrong. Cleared when the turn settles.
+     */
+    private val cancelled = mutableSetOf<String>()
 
     // ------------------------------------------------------------- the state
 
@@ -145,6 +180,13 @@ internal class ChatSession(
         post(ChatEvent.Scope(scope))
         turns.forEach { post(ChatEvent.Turn(it)) }
         refreshScope()
+        // The empty state names the one prerequisite the panel has — it can
+        // search the notes and pages without an endpoint, but only the
+        // endpoint ANSWERS — so it needs the answer before the reader asks
+        // and fails. The read is quiet: loadProvider() reports failures to
+        // whoever calls it, and the panel only needs the boolean.
+        val outcome = loadProvider()
+        post(ChatEvent.ProviderConfigured(outcome.settings?.let { it.baseUrl.isNotBlank() || it.model.isNotBlank() } == true))
     }
 
     // ------------------------------------------------------------- the scope
@@ -404,14 +446,65 @@ internal class ChatSession(
                 ChatMode.PAGES -> runPages(turn)
             }
         } catch (e: Exception) {
-            // The failure belongs to THIS turn: the error box renders under the
-            // question, where the reader is already looking. The announcement
-            // bar stays about panel-level state, so the same sentence is never
-            // shown twice (the rule ProviderOutcome already follows).
-            val message = aiFailureHint(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
-            update(turn.id) { it.copy(state = TurnState.ERROR, error = message) }
+            if (cancelled.remove(turn.id)) {
+                // The reader stopped it: settle as stopped, keeping whatever had
+                // streamed in. Not an error — the model was still working when
+                // the reader chose to stop it, and blaming the endpoint would
+                // be the wrong lesson.
+                val partial = turns.find { it.id == turn.id }?.answer.orEmpty()
+                update(turn.id) {
+                    it.copy(
+                        state = TurnState.DONE,
+                        cancelled = true,
+                        answer = if (partial.isNotEmpty()) partial else "Stopped before an answer arrived.",
+                    )
+                }
+            } else {
+                // The failure belongs to THIS turn: the error box renders under
+                // the question, where the reader is already looking. The
+                // announcement bar stays about panel-level state, so the same
+                // sentence is never shown twice (the rule ProviderOutcome already
+                // follows).
+                val message = aiFailureHint(e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName)
+                update(turn.id) { it.copy(state = TurnState.ERROR, error = message) }
+            }
         }
+        // A stop that arrived after the answer did is still a stop the reader
+        // asked for, but the turn settled normally — drop the flag so it cannot
+        // outlive the request it described.
+        cancelled.remove(turn.id)
         persist()
+    }
+
+    // ------------------------------------------------ in-flight ask control
+
+    /**
+     * Stop a turn that is still being answered.
+     *
+     * The transport cancels the JSON-RPC request; the turn settles as
+     * "cancelled" with whatever had streamed in. Stopping is a reader decision,
+     * not a failure, so the panel never blames the endpoint for it.
+     */
+    fun cancelTurn(turnId: String) {
+        val id = inFlight[turnId] ?: return
+        cancelled.add(turnId)
+        transport.cancelRequest(id)
+        // The request settles with an error when the server honours the
+        // cancellation; run()'s catch sees the cancelled flag and settles the
+        // turn as stopped instead of failed.
+    }
+
+    /**
+     * Ask the same question again, as a new turn.
+     *
+     * Used by both "Retry" (a failed turn) and "Re-ask" (a turn that answered):
+     * the feed is a history, so the previous attempt stays and the new question
+     * joins it as its own turn — the reader keeps the thread and the new answer
+     * is read in the same sequence.
+     */
+    fun reaskTurn(turnId: String) {
+        val previous = turns.firstOrNull { it.id == turnId } ?: return
+        run(previous.query, previous.mode)
     }
 
     /**
@@ -430,8 +523,35 @@ internal class ChatSession(
         // match, and the words of a follow-up match nothing.
         val history = askHistory(turns)
         if (history.isNotEmpty()) args["history"] = history
-        val text = transport.callTool(ChatMode.ASK.tool, args)
 
+        // Stream the answer as it forms. The ask tool emits the reply as deltas
+        // while the model is still answering; painting them as they arrive
+        // replaces a spinner that sits there for the whole (often multi-second)
+        // call. The accumulated text lives in the model, so a cancellation that
+        // arrives mid-stream still has the partial answer to settle with; the
+        // final response is the authoritative answer (sources included).
+        val text = transport.callToolTracked(
+            ChatMode.ASK.tool,
+            args,
+            { delta ->
+                val index = turns.indexOfFirst { it.id == turn.id }
+                if (index >= 0) turns[index] = turns[index].copy(answer = turns[index].answer + delta)
+                post(ChatEvent.AskDelta(turn.id, delta))
+            },
+            { id -> inFlight[turn.id] = id },
+        ).second
+        settleAsk(turn, text)
+    }
+
+    /**
+     * Turn a completed `repotory_ask` response into the turn's final state.
+     *
+     * Two failure shapes have to be told apart. The tool reports a configured
+     * endpoint that failed as a TEXT error, not as a protocol error — it comes
+     * back as a normal result whose body starts with "error: ". Treating that as
+     * an answer would put a failure in the feed in the shape of knowledge.
+     */
+    private fun settleAsk(turn: ChatTurn, text: String) {
         checkAskResponse(text)
         if (text.startsWith(ASK_NO_ENDPOINT_PREFIX)) {
             announce(

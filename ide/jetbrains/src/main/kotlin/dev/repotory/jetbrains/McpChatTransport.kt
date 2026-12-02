@@ -25,6 +25,15 @@ internal class McpChatTransport(private val project: Project?) : ChatTransport {
     override fun callTool(name: String, args: Map<String, Any?>): String =
         repotoryMcp.callToolText(name, args)
 
+    override fun callToolTracked(
+        name: String,
+        args: Map<String, Any?>,
+        onDelta: (String) -> Unit,
+        onStart: (Long) -> Unit,
+    ): Pair<Long, String> = repotoryMcp.callToolTracked(name, args, onDelta, onStart)
+
+    override fun cancelRequest(id: Long) = repotoryMcp.cancelRequest(id)
+
     override fun rpc(method: String, args: List<Any?>): Map<String, Any?>? {
         val result = repotoryClient.rpc(RepotorySettings.serverUrl(), method, args) ?: return null
         return toMap(result) ?: return null

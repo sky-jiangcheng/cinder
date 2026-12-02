@@ -686,3 +686,127 @@ test("a labelled keyword fallback is not retold as a model answer", async () => 
   await session.run("why 503?", "ask");
   assert.equal(askHistoryArg(transport, 1), undefined);
 });
+
+// --------------------------------------------------------------- streaming
+
+/**
+ * A transport that streams the ask answer and records cancellations.
+ *
+ * `callToolTracked` emits the given deltas through the callback, hands the
+ * request id to `onStart` before awaiting, and resolves with the full answer —
+ * exactly what the real MCP client does for a streaming ask.
+ */
+function streamingTransport(
+  answer: string,
+  deltas: string[],
+): { transport: Transport; cancelled: number[]; started: number[] } {
+  const cancelled: number[] = [];
+  const started: number[] = [];
+  const transport: Transport = {
+    async callTool() {
+      return answer;
+    },
+    async callToolTracked(_name, _args, onDelta, onStart) {
+      onStart(1);
+      started.push(1);
+      for (const d of deltas) onDelta(d);
+      return { id: 1, text: answer };
+    },
+    cancelRequest(id) {
+      cancelled.push(id);
+    },
+    async rpc() {
+      return null;
+    },
+    serverUrl: () => "http://127.0.0.1:18765",
+    workspacePath: () => "/tmp/work",
+  };
+  return { transport, cancelled, started };
+}
+
+test("the ask answer streams as deltas and settles with the full answer", async () => {
+  const { transport } = streamingTransport("hello world\n\nSources:\n", ["hello", " world"]);
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("q", "ask");
+
+  const deltas = messages.filter((m) => m.type === "askDelta");
+  assert.equal(deltas.length, 2, "each delta is forwarded to the panel");
+  assert.deepEqual(
+    deltas.map((d) => (d as { turnId: string; delta: string }).delta),
+    ["hello", " world"],
+  );
+  const settled = lastTurn(messages);
+  assert.equal(settled.state, "done");
+  assert.equal(settled.answer, "hello world");
+});
+
+test("the streaming request id is handed out before the call settles", async () => {
+  const { transport, started } = streamingTransport("a\n\nSources:\n", ["a"]);
+  const { post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("q", "ask");
+  // The id must exist while the call is running, not only after it resolves —
+  // a cancellation sent in between would find nothing to address.
+  assert.deepEqual(started, [1]);
+});
+
+test("a cancelled ask settles as stopped, not as an error", async () => {
+  const { transport, cancelled } = streamingTransport("partial", ["partial"]);
+  // The server honours the cancellation by failing the request, but only once
+  // it is asked to stop — hold the call open until cancelTurn reaches it.
+  let release!: () => void;
+  const gate = new Promise<void>((r) => {
+    release = r;
+  });
+  transport.callToolTracked = async (_name, _args, onDelta, onStart) => {
+    onStart(7);
+    onDelta("partial");
+    await gate;
+    throw new Error("the request was cancelled");
+  };
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post);
+  const pending = session.run("q", "ask");
+  // Let the request reach its in-flight state, then stop it.
+  await new Promise((r) => setTimeout(r, 10));
+  await session.cancelTurn("turn-1");
+  release();
+  await pending;
+
+  assert.deepEqual(cancelled, [7], "the exact in-flight request is cancelled");
+  const settled = lastTurn(messages);
+  assert.equal(settled.cancelled, true, "a stop is not a failure");
+  assert.equal(settled.state, "done");
+  assert.equal(settled.answer, "partial", "what streamed in is kept");
+  assert.equal(settled.error, undefined);
+});
+
+test("retry re-asks the failed question as a new turn", async () => {
+  let fail = true;
+  const transport: Transport = {
+    async callTool(name) {
+      if (fail) throw new Error("endpoint down");
+      return "answer\n\nSources:\n";
+    },
+    async rpc() {
+      return null;
+    },
+    serverUrl: () => "http://127.0.0.1:18765",
+    workspacePath: () => "/tmp/work",
+  };
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("q", "ask");
+  assert.equal(lastTurn(messages).state, "error");
+
+  fail = false;
+  await session.reaskTurn("turn-1");
+  // Each run posts the pending turn and then its settled turn, so the retry
+  // adds two more messages; the failed attempt stays in the feed behind it.
+  const turns = messages.filter((m) => m.type === "turn");
+  assert.equal(turns.length, 4, "the retry joins as its own turn, the failure stays");
+  const settled = turns[3]!.turn;
+  assert.equal(settled.query, "q", "the retry asks the same question");
+  assert.equal(settled.state, "done");
+});

@@ -148,6 +148,113 @@ class ChatConsoleHtmlTest {
         )
     }
 
+    /**
+     * The empty state names the panel's one prerequisite before the reader
+     * asks — and only when the endpoint is actually missing.
+     *
+     * The panel can search the notes and pages without an endpoint, but only
+     * the endpoint answers, so the hint must appear exactly when there is
+     * nothing to answer with, and carry the one action that fixes it.
+     */
+    @Test
+    fun `the empty state names the missing endpoint only when it is unconfigured`() {
+        val unconfigured = ChatConsoleHtml.render(
+            emptyList(),
+            collapsedTurns = emptySet(),
+            expandedSources = emptySet(),
+            expandedCards = emptySet(),
+            expandedThoughts = emptySet(),
+            providerConfigured = false,
+        )
+        assertTrue(unconfigured.contains("//configure-provider"), "the setup hint must offer the fix")
+        assertTrue(unconfigured.contains("Configure AI provider"), "the hint's action must be labelled")
+
+        val configured = ChatConsoleHtml.render(
+            emptyList(),
+            collapsedTurns = emptySet(),
+            expandedSources = emptySet(),
+            expandedCards = emptySet(),
+            expandedThoughts = emptySet(),
+            providerConfigured = true,
+        )
+        assertFalse(configured.contains("//configure-provider"), "a configured panel must not nag")
+        // The examples stay: the hint is an addition, not a replacement.
+        assertTrue(configured.contains("//example/ask"), "the examples must still render")
+    }
+
+    // -------------------------------------------------- in-flight ask control
+
+    private fun renderAsk(turn: ChatTurn): String = ChatConsoleHtml.render(
+        listOf(turn),
+        collapsedTurns = emptySet(),
+        expandedSources = emptySet(),
+        expandedCards = emptySet(),
+        expandedThoughts = emptySet(),
+    )
+
+    @Test
+    fun `a streaming answer is painted as it arrives, with a stop control`() {
+        val turn = ChatTurn(
+            id = "t1",
+            mode = ChatMode.ASK,
+            query = "q",
+            state = TurnState.PENDING,
+            answer = "the gateway retries",
+        )
+        val html = renderAsk(turn)
+        assertTrue(html.contains("the gateway retries"), "the streamed text must be visible")
+        assertTrue(html.contains("/turn/t1/stop"), "a pending ask offers Stop")
+        assertFalse(html.contains("Working"), "a streamed answer replaces the spinner")
+    }
+
+    @Test
+    fun `a pending ask with no text yet shows the spinner and Stop`() {
+        val turn = ChatTurn(id = "t1", mode = ChatMode.ASK, query = "q", state = TurnState.PENDING)
+        val html = renderAsk(turn)
+        assertTrue(html.contains("Working"))
+        assertTrue(html.contains("/turn/t1/stop"))
+    }
+
+    @Test
+    fun `a finished ask offers copy and re-ask`() {
+        val turn = ChatTurn(
+            id = "t1",
+            mode = ChatMode.ASK,
+            query = "q",
+            state = TurnState.DONE,
+            answer = "an answer",
+        )
+        val html = renderAsk(turn)
+        assertTrue(html.contains("/turn/t1/copy"))
+        assertTrue(html.contains("/turn/t1/reask"))
+        assertFalse(html.contains("/turn/t1/stop"), "a settled ask cannot be stopped")
+    }
+
+    @Test
+    fun `a failed ask offers retry`() {
+        val turn = ChatTurn(id = "t1", mode = ChatMode.ASK, query = "q", state = TurnState.ERROR, error = "boom")
+        val html = renderAsk(turn)
+        assertTrue(html.contains("/turn/t1/retry"))
+        assertFalse(html.contains("/turn/t1/copy"), "there is no answer to copy")
+    }
+
+    @Test
+    fun `a cancelled ask says it was stopped and keeps what arrived`() {
+        val turn = ChatTurn(
+            id = "t1",
+            mode = ChatMode.ASK,
+            query = "q",
+            state = TurnState.DONE,
+            answer = "partial answer",
+            cancelled = true,
+        )
+        val html = renderAsk(turn)
+        assertTrue(html.contains("partial answer"))
+        assertTrue(html.contains("Stopped by the reader"))
+        assertTrue(html.contains("/turn/t1/copy"))
+        assertTrue(html.contains("/turn/t1/reask"))
+    }
+
     /** One card inside one turn — the smallest thing that renders a badge. */
     private fun renderCard(hit: RepotoryHit, expanded: Boolean = false): String {
         val turn = ChatTurn(

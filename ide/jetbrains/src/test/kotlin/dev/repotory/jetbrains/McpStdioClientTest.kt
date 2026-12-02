@@ -73,6 +73,40 @@ class McpStdioClientTest {
     }
 
     @Test
+    fun `a streamed delta is routed back to the ask that started it`() {
+        val payload = "the answer"
+        val deltaFile = payloadFile("the ")
+        val seenMeta = Files.createTempFile("repotory-seen-meta", ".txt").toFile()
+        seenMeta.deleteOnExit()
+        val client = McpStdioClient(
+            command = javaBin(),
+            args = listOf(
+                fakeServer().path,
+                payloadFile(payload).path,
+                payloadFile("").path,
+                deltaFile.path,
+                seenMeta.path,
+            ),
+        )
+        try {
+            client.start()
+            val received = mutableListOf<String>()
+            val (id, text) = client.callToolTracked(
+                "repotory_ask",
+                com.google.gson.JsonObject(),
+                onDelta = { received.add(it) },
+            )
+            assertEquals(payload, text)
+            assertEquals(listOf("the "), received, "the delta reached the calling request")
+            // The token on the wire is this request's own id, so a second,
+            // overlapping ask could not have its stream stolen by this one.
+            assertEquals(id.toString(), seenMeta.readText(), "the call carried its id in _meta")
+        } finally {
+            client.close()
+        }
+    }
+
+    @Test
     fun `a missing binary fails with a message that says so`() {
         val client = McpStdioClient(command = "/definitely/not/here/repotory-mcp")
         val failure = assertFailsWith<McpException> { client.start() }
@@ -107,6 +141,7 @@ class McpStdioClientTest {
                     // `java FakeMcpServer.java a b` hands the program [a, b].
                     String text = args.length > 0 ? read(args[0]) : "";
                     String error = args.length > 1 ? read(args[1]) : "";
+                    String delta = args.length > 2 ? read(args[2]) : "";
                     String line;
                     while ((line = in.readLine()) != null) {
                         String id = idOf(line);
@@ -116,6 +151,22 @@ class McpStdioClientTest {
                                     + "\"capabilities\":{},"
                                     + "\"serverInfo\":{\"name\":\"fake\",\"version\":\"0.0.0\"}}}");
                         } else if (line.contains("\"method\":\"tools/call\"")) {
+                            String meta = metaRequestId(line);
+                            // Mirror the real server: it echoes the caller's
+                            // _meta.requestId on every delta, which is what makes
+                            // the routing exact. Record what it saw so the test
+                            // can prove the token was actually on the wire.
+                            if (args.length > 3) {
+                                Files.write(Paths.get(args[3]),
+                                        meta.getBytes(StandardCharsets.UTF_8));
+                            }
+                            if (!delta.isEmpty()) {
+                                out.println("{\"jsonrpc\":\"2.0\","
+                                        + "\"method\":\"notifications/repotory/ask-delta\","
+                                        + "\"params\":{\"delta\":" + quote(delta)
+                                        + (meta.isEmpty() ? "" : ",\"requestId\":" + quote(meta))
+                                        + "}}");
+                            }
                             if (!error.isEmpty()) {
                                 out.println("{\"jsonrpc\":\"2.0\",\"id\":" + id
                                         + ",\"error\":{\"code\":-32000,\"message\":" + quote(error) + "}}");
@@ -143,6 +194,15 @@ class McpStdioClientTest {
                         i++;
                     }
                     return digits.length() == 0 ? "0" : digits.toString();
+                }
+
+                /** The _meta correlation token the client tagged the call with. */
+                private static String metaRequestId(String line) {
+                    int at = line.indexOf("\"requestId\":\"");
+                    if (at < 0) return "";
+                    int i = at + 13;
+                    int end = line.indexOf('"', i);
+                    return end < 0 ? "" : line.substring(i, end);
                 }
 
                 /** A JSON string literal, escaped. */

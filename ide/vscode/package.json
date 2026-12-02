@@ -23,6 +23,10 @@
         "title": "Cinder: Load Session Context"
       },
       {
+        "command": "repotory.openPanel",
+        "title": "Cinder: Open Chat Panel"
+      },
+      {
         "command": "repotory.handoff",
         "title": "Cinder: Record Session Handoff"
       },
@@ -68,6 +72,11 @@
         "command": "repotory.loadContext",
         "key": "ctrl+alt+r c",
         "mac": "ctrl+cmd+r c"
+      },
+      {
+        "command": "repotory.openPanel",
+        "key": "ctrl+alt+r o",
+        "mac": "ctrl+cmd+r o"
       },
       {
         "command": "repotory.handoff",

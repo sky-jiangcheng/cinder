@@ -534,8 +534,11 @@ internal class LevelBadgeIcon(private val level: ChatLevel, private val size: In
             g2.color = color()
             g2.fillOval(x, y, size, size)
             g2.color = JBColor(Color.WHITE, Color(0x1E, 0x1E, 0x1E))
+            // The shape separates the levels as well as the colour does, so a
+            // colour-blind reader still tells "this failed" from "this needs
+            // attention": ERROR is a cross, WARN a mark, INFO a dotted i.
             val glyph = when (level) {
-                ChatLevel.ERROR -> "!"
+                ChatLevel.ERROR -> "×"
                 ChatLevel.WARN -> "!"
                 ChatLevel.INFO -> "i"
             }

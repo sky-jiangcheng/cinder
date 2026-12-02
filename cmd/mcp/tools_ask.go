@@ -36,6 +36,25 @@ import (
 // titles as a conclusion. And a configured-but-failing endpoint is an ERROR,
 // not a fallback: "the endpoint is down" and "you have no endpoint" are
 // different facts, and only the first one is worth retrying.
+//
+// The answer is streamed: the handler runs AskAIWithEvidenceStream and pushes
+// each content delta to the client as a notification
+// (notifications/repotory/ask-delta, param {"delta": ...}) so a client that
+// understands it can render the reply as it forms. The notification channel is
+// fire-and-forget — its error is deliberately ignored, because a blocked or
+// closed notification pipe must never fail a tool call whose answer is still
+// being computed. The FINAL tool result is unchanged: formatEvidenceAnswer(answer)
+// with the full reply and sources, so a client that does not follow the deltas
+// still gets the authoritative, complete answer.
+//
+// The notification carries the caller's correlation token: a client may send
+// params._meta.requestId (MCP reserves _meta for caller metadata) and every
+// delta echoes it back as "requestId". mcp-go does not expose a tool handler's
+// JSON-RPC id — requests carry no id in their struct, and
+// notifications/cancelled is matched inside the server by the transport — so
+// _meta is the mechanism that makes the correlation exact. A client that sends
+// none gets deltas without the field and routes them to its single in-flight
+// ask; with two running it drops them rather than paint one on the wrong turn.
 func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 	mcpServer.AddTool(mcp.Tool{
 		Name: "repotory_ask",
@@ -94,7 +113,28 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 			return makeInvalidResult(msg), nil
 		}
 
-		answer, err := svc.AskAIWithEvidence(ctx, projectID, query, service.DefaultEvidenceBudget, askHistoryFromArgs(args["history"]))
+		// The client may tag the call with its own correlation token in
+		// params._meta.requestId — MCP reserves _meta for caller metadata, and
+		// mcp-go does not expose a handler's JSON-RPC id. Echoing it on every
+		// delta is what lets a client tell WHICH ask a delta belongs to when two
+		// overlap. An older client sends none, and its sink falls back to the
+		// single in-flight ask.
+		requestID := askRequestID(req)
+
+		// Stream the answer to the client while it forms. onToolCall /
+		// onToolResult are no-ops: this tool reports the final answer and its
+		// sources, not the model's tool chatter.
+		answer, err := svc.AskAIWithEvidenceStream(ctx, projectID, query, service.DefaultEvidenceBudget, askHistoryFromArgs(args["history"]),
+			func(delta string) {
+				params := map[string]any{"delta": delta}
+				if requestID != "" {
+					params["requestId"] = requestID
+				}
+				_ = mcpServer.SendNotificationToClient(ctx, "notifications/repotory/ask-delta", params)
+			},
+			func(id, name string) {},
+			func(id string, result any) {},
+		)
 		if err != nil {
 			if errors.Is(err, service.ErrAIChatNotConfigured) {
 				fallback, fbErr := keywordFallback(ctx, svc, query)
@@ -113,6 +153,21 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 
 // askHistoryFromArgs reads the optional `history` argument.
 //
+// askRequestID reads the caller's correlation token off a tools/call request.
+//
+// MCP reserves params._meta for caller metadata, and mcp-go does not expose a
+// tool handler's JSON-RPC id (requests carry no id in their struct), so this is
+// the only channel by which a client can say "these deltas are mine". The token
+// is echoed verbatim on every ask-delta notification. Empty means an older
+// client, whose sink falls back to its single in-flight ask.
+func askRequestID(req mcp.CallToolRequest) string {
+	if req.Params.Meta == nil {
+		return ""
+	}
+	id, _ := req.Params.Meta.AdditionalFields["requestId"].(string)
+	return id
+}
+
 // Defensive, not creative: a client may send the array it built or the same
 // array stringified (agents do this), and either way the entries are maps that
 // may be missing a key. Anything that is not a question-and-answer pair is
