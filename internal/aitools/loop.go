@@ -44,9 +44,20 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 	candidates := aiclient.CandidateURLs(p.BaseURL, "/chat/completions")
 	url := candidates[0]
 	round := 0
+	// toolChoice is pinned to "none" on the forced final text-only round. Omitting
+	// `tools` alone is not enough: the messages still carry the tool-call/tool
+	// result turns of the earlier rounds, and a model can keep emitting
+	// tool_calls from that pattern - which is exactly the case the round cap was
+	// added for. "none" tells the provider the turn must be words. The schemas
+	// stay in the request so that tool_choice is a well-formed field.
+	var toolChoice *string
+	// forceText marks the round whose answer must be words: the request is pinned
+	// to tool_choice "none", and if the model still emits a call the loop
+	// salvages any text it produced instead of failing the ask.
+	var forceText bool
 	for {
 		round++
-		body, err := json.Marshal(aiclient.Request{Model: p.Model, Messages: messages, Tools: tools})
+		body, err := json.Marshal(aiclient.Request{Model: p.Model, Messages: messages, Tools: tools, ToolChoice: toolChoice})
 		if err != nil {
 			return "", "", err
 		}
@@ -111,16 +122,29 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 		if len(calls) == 0 {
 			return assistantContent, cr.Choices[0].FinishReason, nil
 		}
-		if tools == nil {
-			// The previous round hit the cap and forced text-only (below); a
-			// provider that still answers with tool calls is broken.
-			return "", "", fmt.Errorf("the model kept requesting tools after the final round")
+		if tools == nil || forceText {
+			// The caller offered no tools at all, or this is the forced final
+			// text round: a call the model emits now is uncallable. Inline markup
+			// is prose it wrote, not a call it can make, and a native tool_calls
+			// turn can still carry the answer in its content. Return the text it
+			// produced - with any inline markup stripped - rather than discarding
+			// a usable answer and failing the ask. Only a turn that is empty once
+			// the markup is gone is a provider that ignores the missing tools.
+			text := ContentWithoutInlineCalls(assistantContent)
+			if strings.TrimSpace(text) == "" {
+				return "", "", fmt.Errorf("the model kept requesting tools after the final round")
+			}
+			return text, cr.Choices[0].FinishReason, nil
 		}
 		if round >= MaxRounds {
 			// Round cap. Returning the current turn would surface an empty
-			// reply - the model spoke in tool_calls, not words. One last call
-			// WITHOUT tools forces an answer in text.
-			tools = nil
+			// reply - the model spoke in tool_calls, not words. One last call,
+			// with tool_choice pinned to "none", forces an answer in text. The
+			// schemas stay in the request so the field is well-formed; the model
+			// is told not to use them.
+			forceText = true
+			none := "none"
+			toolChoice = &none
 		}
 		for i := range calls {
 			if calls[i].ID == "" {
@@ -171,13 +195,18 @@ func AskStream(
 	candidates := aiclient.CandidateURLs(p.BaseURL, "/chat/completions")
 	url := candidates[0]
 	round := 0
+	// Same rule as the batch loop: pin tool_choice to "none" on the forced
+	// final text-only round; forceText marks that round so a call the model
+	// emits anyway is salvaged rather than executed or failed.
+	var toolChoice *string
+	var forceText bool
 	for {
 		round++
 		// StreamRequest, not Request: the flag is what makes the endpoint
 		// answer in SSE. Without it OpenAI-compatible providers return a
 		// single JSON body that parseSSE skips line by line, yielding an
 		// empty reply with no error — the UI then spins forever.
-		body, err := json.Marshal(aiclient.StreamRequest{Model: p.Model, Messages: messages, Tools: tools, Stream: true})
+		body, err := json.Marshal(aiclient.StreamRequest{Model: p.Model, Messages: messages, Tools: tools, ToolChoice: toolChoice, Stream: true})
 		if err != nil {
 			return "", "", err
 		}
@@ -231,13 +260,26 @@ func AskStream(
 		if len(calls) == 0 {
 			return acc.String(), finishReason, nil
 		}
-		if tools == nil {
-			// The previous round hit the cap and forced text-only (below); a
-			// provider that still answers with tool calls is broken.
-			return "", "", fmt.Errorf("the model kept requesting tools after the final round")
+		if tools == nil || forceText {
+			// The caller offered no tools at all, or this is the forced final
+			// text round: a call emitted now is uncallable. The text is already
+			// streamed; return it (inline markup stripped) instead of failing a
+			// turn the user has already seen. Only a turn that is empty once the
+			// markup is gone is a provider that ignores the tools.
+			text := ContentWithoutInlineCalls(acc.String())
+			if strings.TrimSpace(text) == "" {
+				return "", "", fmt.Errorf("the model kept requesting tools after the final round")
+			}
+			return text, finishReason, nil
 		}
 		if round >= MaxRounds {
-			tools = nil
+			// Round cap. Returning the current turn would surface an empty
+			// reply - the model spoke in tool_calls, not words. One last call,
+			// with tool_choice pinned to "none", forces an answer in text. The
+			// schemas stay in the request so the field is well-formed.
+			forceText = true
+			none := "none"
+			toolChoice = &none
 		}
 		for i := range calls {
 			if calls[i].ID == "" {

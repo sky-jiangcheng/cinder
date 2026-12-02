@@ -78,6 +78,14 @@ func messageAt(t *testing.T, body map[string]any, i int) map[string]any {
 	return message
 }
 
+// isForcedRound reports whether a request is the round the loop forces to be
+// text-only. The tool schemas stay in the request (a well-formed tool_choice
+// needs them); the choice is pinned to "none".
+func isForcedRound(body map[string]any) bool {
+	choice, _ := body["tool_choice"].(string)
+	return choice == "none"
+}
+
 func TestAskWithToolsEchoesToolCallsBackToTheProvider(t *testing.T) {
 	requests := 0
 	var followUp map[string]any
@@ -245,7 +253,7 @@ func TestAskWithToolsRoundCapForcesAFinalTextOnlyRound(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request: %v", err)
 		}
-		if _, hasTools := body["tools"]; !hasTools {
+		if isForcedRound(body) {
 			textRequests++
 			respondJSON(t, w, textTurn("final answer"))
 			return
@@ -268,6 +276,246 @@ func TestAskWithToolsRoundCapForcesAFinalTextOnlyRound(t *testing.T) {
 	}
 	if textRequests != 1 {
 		t.Fatalf("%d text-only rounds, want exactly 1", textRequests)
+	}
+}
+
+// Omitting `tools` on the forced final round is not enough: the messages still
+// carry the earlier tool-call turns, and a model can keep emitting tool_calls
+// from that pattern — the failure the round cap exists to prevent. The forced
+// final round therefore pins tool_choice to "none" as well, so the provider is
+// explicitly told to answer in words.
+func TestAskWithToolsPinsToolChoiceNoneOnTheForcedFinalRound(t *testing.T) {
+	finalBody := map[string]any{}
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if isForcedRound(body) {
+			finalBody = body
+			respondJSON(t, w, textTurn("final answer"))
+			return
+		}
+		respondJSON(t, w, toolCallTurn("call_loop"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	reply, _, err := aitools.Ask(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "loop me"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry, 5*time.Second)
+	if err != nil {
+		t.Fatalf("askWithTools: %v", err)
+	}
+	if reply != "final answer" {
+		t.Fatalf("reply = %q", reply)
+	}
+	if got := finalBody["tool_choice"]; got != "none" {
+		t.Fatalf("forced final round tool_choice = %v, want %q", got, "none")
+	}
+	if _, hasTools := finalBody["tools"]; !hasTools {
+		t.Fatalf("forced final round dropped the schemas tool_choice needs: %v", finalBody["tools"])
+	}
+}
+
+// The round cap forces one final text-only round, but a provider is free to
+// answer it with a tool_call anyway. The call is uncallable now, yet the turn
+// can still carry the answer in its content; the loop must return that text
+// rather than fail the whole ask. Before this, the final round's native
+// tool_call discarded a perfectly good answer and surfaced "the model kept
+// requesting tools after the final round" for a question that had been answered.
+func TestAskWithToolsSalvagesTextWhenModelStillCallsAfterFinalRound(t *testing.T) {
+	toolRequests := 0
+	finalRequests := 0
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if isForcedRound(body) {
+			finalRequests++
+			respondJSON(t, w, map[string]any{
+				"choices": []map[string]any{{
+					"message": map[string]any{
+						"content": "The dominant patterns are observer and repository.",
+						"tool_calls": []map[string]any{{
+							"id":   "call_n",
+							"type": "function",
+							"function": map[string]any{
+								"name":      "list_projects",
+								"arguments": "{}",
+							},
+						}},
+					},
+					"finish_reason": "tool_calls",
+				}},
+			})
+			return
+		}
+		toolRequests++
+		respondJSON(t, w, toolCallTurn("call_loop"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	reply, _, err := aitools.Ask(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "what patterns?"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry, 5*time.Second)
+	if err != nil {
+		t.Fatalf("askWithTools must salvage the text, got: %v", err)
+	}
+	if reply != "The dominant patterns are observer and repository." {
+		t.Fatalf("reply = %q, want the salvaged text", reply)
+	}
+	if toolRequests != aitools.MaxRounds {
+		t.Fatalf("%d tool rounds, want %d", toolRequests, aitools.MaxRounds)
+	}
+	if finalRequests != 1 {
+		t.Fatalf("%d text-only rounds, want 1", finalRequests)
+	}
+}
+
+// The inline form (a tool call written as content) is uncallable once tools are
+// gone, but the prose around it is still the answer: return it with the markup
+// stripped instead of failing.
+func TestAskWithToolsSalvagesInlineTextWhenModelStillCallsAfterFinalRound(t *testing.T) {
+	toolRequests := 0
+	finalRequests := 0
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if isForcedRound(body) {
+			finalRequests++
+			respondJSON(t, w, map[string]any{
+				"choices": []map[string]any{{
+					"message": map[string]any{
+						"content": "The answer. " + "<tool" + "_call><function=list_projects></function></tool" + "_call>",
+					},
+					"finish_reason": "stop",
+				}},
+			})
+			return
+		}
+		toolRequests++
+		respondJSON(t, w, toolCallTurn("call_loop"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	reply, _, err := aitools.Ask(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "what patterns?"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry, 5*time.Second)
+	if err != nil {
+		t.Fatalf("askWithTools must salvage the inline text, got: %v", err)
+	}
+	if reply != "The answer." {
+		t.Fatalf("reply = %q, want the prose with the markup stripped", reply)
+	}
+}
+
+// A forced round that carries ONLY the inline call markup and no prose has no
+// answer to salvage: stripping the markup leaves nothing, so the loop must keep
+// the original error rather than return an empty reply.
+func TestAskWithToolsErrorsWhenForcedRoundCarriesOnlyInlineMarkup(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		if isForcedRound(body) {
+			respondJSON(t, w, map[string]any{
+				"choices": []map[string]any{{
+					"message": map[string]any{
+						"content": "<tool" + "_call><function=list_projects></function></tool" + "_call>",
+					},
+					"finish_reason": "stop",
+				}},
+			})
+			return
+		}
+		respondJSON(t, w, toolCallTurn("call_loop"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	_, _, err := aitools.Ask(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "what patterns?"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry, 5*time.Second)
+	if err == nil {
+		t.Fatal("expected an error when the forced round carries only markup")
+	}
+	if !strings.Contains(err.Error(), "kept requesting tools") {
+		t.Fatalf("error = %v, want the tool-request error", err)
+	}
+}
+
+// Streaming twin: the salvaged text has already been streamed, so the call must
+// return it as the answer instead of erroring on the uncallable call.
+func TestStreamAskWithToolsSalvagesTextWhenModelStillCallsAfterFinalRound(t *testing.T) {
+	toolRequests := 0
+	finalRequests := 0
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if isForcedRound(body) {
+			finalRequests++
+			// The forced text-only round still answers with a tool call, but it
+			// carries the answer as content too: the loop must return that text
+			// rather than error on the uncallable call.
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{
+					"content": "salvaged answer",
+					"tool_calls": []map[string]any{{
+						"index": 0, "id": "call_n", "type": "function",
+						"function": map[string]any{"name": "list_projects", "arguments": "{}"},
+					}},
+				}}},
+			}) + "\n\n"))
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "tool_calls"}},
+			}) + "\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			return
+		}
+		toolRequests++
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{
+				"tool_calls": []map[string]any{{
+					"index": 0, "id": "call_loop", "type": "function",
+					"function": map[string]any{"name": "list_projects", "arguments": "{}"},
+				}},
+			}}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "tool_calls"}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	var deltas strings.Builder
+	reply, _, err := aitools.AskStream(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "what patterns?"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry,
+		func(d string) { deltas.WriteString(d) }, nil, nil, 5*time.Second)
+	if err != nil {
+		t.Fatalf("streamAskWithTools must salvage the text, got: %v", err)
+	}
+	if reply != "salvaged answer" {
+		t.Fatalf("reply = %q, want the salvaged text", reply)
+	}
+	if deltas.String() != "salvaged answer" {
+		t.Fatalf("streamed deltas = %q, want the salvaged text", deltas.String())
+	}
+	if toolRequests != aitools.MaxRounds || finalRequests != 1 {
+		t.Fatalf("tool rounds = %d, text-only rounds = %d; want %d and 1",
+			toolRequests, finalRequests, aitools.MaxRounds)
 	}
 }
 

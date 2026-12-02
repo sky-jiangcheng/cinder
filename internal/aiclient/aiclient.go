@@ -34,6 +34,13 @@ type Request struct {
 	Model    string           `json:"model"`
 	Messages []Message        `json:"messages"`
 	Tools    []ToolDefinition `json:"tools,omitempty"`
+	// ToolChoice, when set, pins the provider's tool-selection policy. The tool
+	// loop sets it to "none" on the forced final text-only round: omitting
+	// `tools` alone does not stop a model that has been calling tools all
+	// conversation — it keeps emitting calls, and the loop then has nothing to
+	// execute and no text to show. "none" is the protocol's explicit
+	// "answer in words".
+	ToolChoice *string `json:"tool_choice,omitempty"`
 }
 
 // ToolDefinition is the OpenAI-compatible "tools" array entry. Parameters is
@@ -101,7 +108,10 @@ type StreamRequest struct {
 	Model    string           `json:"model"`
 	Messages []Message        `json:"messages"`
 	Tools    []ToolDefinition `json:"tools,omitempty"`
-	Stream   bool             `json:"stream"`
+	// ToolChoice mirrors Request's; the streaming tool loop pins it to "none"
+	// on the forced final text-only round for the same reason.
+	ToolChoice *string `json:"tool_choice,omitempty"`
+	Stream     bool    `json:"stream"`
 }
 
 // StreamDelta is one SSE data: payload of a streaming /chat/completions
