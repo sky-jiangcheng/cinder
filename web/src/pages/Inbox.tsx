@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
+  MERGE_TOP_K,
   findMergeCandidates,
   getProjects,
   getTodoCounts,
@@ -38,12 +39,20 @@ export default function Inbox() {
   const [projects, setProjects] = useState<Project[]>([])
   const [todosOpen, setTodosOpen] = useState(false)
   const [loading, setLoading] = useState(true)
+  // Queues that could not be read. Their rows still render (an unreadable
+  // queue must not blank the page) but the count is then a guess, so the page
+  // says so instead of presenting a zero as a fact.
+  const [failed, setFailed] = useState(0)
 
   useEffect(() => {
     let alive = true
     // One bad queue must not blank the whole inbox: each row falls back to
-    // its own empty value, so a failed binding shows "0" rather than nothing.
-    const settled = <T,>(p: Promise<T>, fallback: T): Promise<T> => p.catch(() => fallback)
+    // its own empty value. The failure is counted, though — a row that reads
+    // zero because the binding threw is the page asserting "nothing needs a
+    // decision", and that is the one wrong answer this page can give.
+    let failedCount = 0
+    const settled = <T,>(p: Promise<T>, fallback: T): Promise<T> =>
+      p.catch(() => { failedCount += 1; return fallback })
 
     // The review page is one route with five queues: a bare "/review" means
     // "pending". Every row must therefore carry the ?view it counts, or a
@@ -55,11 +64,12 @@ export default function Inbox() {
       settled(getTodoCounts(), [] as TodoCount[]),
       settled(getProjects(), [] as Project[]),
       settled(listPendingWikiPages(0), [] as WikiPendingPage[]),
-      settled(findMergeCandidates(0, 100), { candidates: [] } as unknown as MergeCandidateReport),
+      settled(findMergeCandidates(0, MERGE_TOP_K), { candidates: [] } as unknown as MergeCandidateReport),
       settled(listCompileJobs(0, '', 100), [] as CompileJob[]),
       settled(latestReviewReport(), { findings: [] } as ReviewSnapshot),
     ]).then(([todos, projectList, pending, merge, jobs, review]) => {
       if (!alive) return
+      setFailed(failedCount)
       setTodoCounts(todos)
       setProjects(projectList)
       setRows([
@@ -91,6 +101,14 @@ export default function Inbox() {
         <p className="section-desc">{t('common.loading', { defaultValue: '加载中…' })}</p>
       ) : (
         <>
+          {failed > 0 && (
+            <p className={s.failed} role="status">
+              {t('inbox.unreadable', {
+                count: failed,
+                defaultValue: '{{count}} 个队列读取失败，下面的计数可能偏少',
+              })}
+            </p>
+          )}
           <p className={s.summary}>{t('inbox.total', { count: total, defaultValue: '{{count}} 项待处理' })}</p>
           <ul className={s.list}>
             {rows.map(row => (

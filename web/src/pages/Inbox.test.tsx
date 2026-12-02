@@ -99,4 +99,14 @@ describe('Inbox — a count links to the queue it counts', () => {
     expect(alpha.getAttribute('href')).toBe('/project/4?tab=todos')
     expect(beta.getAttribute('href')).toBe('/project/9?tab=todos')
   })
+
+  it('says the counts are not reliable when a queue cannot be read', async () => {
+    mockPending.mockRejectedValueOnce(new Error('binding unavailable'))
+    await renderReady(<Inbox />)
+    // The page exists to answer "what needs a decision", and "nothing" is the
+    // one wrong answer it can give. A dead binding still renders its row, but
+    // the page has to say the number is a guess rather than present the zero.
+    expect(await screen.findByText(/读取失败/)).toBeTruthy()
+    expect(screen.getByRole('link', { name: linkNamed('pending') })).toBeTruthy()
+  })
 })

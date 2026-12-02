@@ -90,6 +90,7 @@
     "title": "Action inbox",
     "desc": "Everything that needs a decision, in one place.",
     "total": "{{count}} open items",
+    "unreadable": "{{count}} queue(s) could not be read — the counts below may be low",
     "todos": "Open todos",
     "todosEmpty": "No open todos",
     "pending": "Pages awaiting review",

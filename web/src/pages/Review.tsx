@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigationType, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
-  approveWikiPage, assignWikiPageProject, cancelCompileJob, deleteCompiledPage, diffWikiPageVersion,
+  MERGE_TOP_K, approveWikiPage, assignWikiPageProject, cancelCompileJob, deleteCompiledPage, diffWikiPageVersion,
   findMergeCandidates, getProjects, listApprovedWikiPages, listCompileJobs, listPendingWikiPages,
   listRejectedWikiPages, listWikiPageVersions, mergeWikiPages, promoteWikiPageToGlobal,
   rejectWikiPage, runCommunitySummary, startCompileJob, startLintJob,
@@ -27,10 +27,9 @@ import s from './Review.module.css'
 // only scheduling the page does — the work itself is a backend job.
 const jobPollMs = 5000
 const maxNotesPerRun = 10
-// How many merge pairs the review surface asks for. The backend's own default
-// (mergeDefaultTopK) is the same number; passing it explicitly keeps the note
-// ("仅显示前 N 对") true no matter what the binding's default becomes.
-const mergeTopK = 20
+// How many merge pairs the review surface asks for is MERGE_TOP_K, shared with
+// the inbox: the inbox's count links to this tab, so both must read the same
+// window or the number shown is not the number the tab shows.
 // The scope surface lists every approved page, and a long-lived library has
 // hundreds of them. The rows are one line each, but the list still has to end
 // somewhere — and it says so rather than pretending the count is the whole
@@ -187,7 +186,7 @@ function ReviewPage() {
       listRejectedWikiPages(projectFilter),
       listApprovedWikiPages(projectFilter),
       listCompileJobs(projectFilter, '', 10),
-      findMergeCandidates(projectFilter, mergeTopK),
+      findMergeCandidates(projectFilter, MERGE_TOP_K),
     ]).then(([projs, pend, rej, appr, jb, cand]) => {
       if (cancelled) return
       const errors: Record<string, string> = {}

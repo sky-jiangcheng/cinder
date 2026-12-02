@@ -54,20 +54,39 @@ describe('prose reading surface', () => {
   })
 
   it('every markdown-body carrier resolves the cascade by doubling', async () => {
-    // name -> the doubled selector each file must contain
-    const carriers: Array<[string, RegExp]> = [
+    // file -> the doubled selector, and which face that block must resolve to.
+    // Asserting only "the selector is doubled" left the face itself untested:
+    // a chrome surface could drift back to the serif prose ramp with the suite
+    // still green. A reading surface inherits the display face (or restates
+    // it); a scanned surface must actively opt out to the sans ramp.
+    const carriers: Array<[string, RegExp, 'prose' | 'scanned']> = [
       // reading surfaces: serif prose wins, deterministically
-      ['src/pages/wiki/WikiDetail.module.css', /^\.body\.body\s*\{/m],
-      ['src/components/NoteSection.module.css', /^\.body\.body\s*\{/m],
+      ['src/pages/wiki/WikiDetail.module.css', /^\.body\.body\s*\{([^}]*)\}/m, 'prose'],
+      ['src/components/NoteSection.module.css', /^\.body\.body\s*\{([^}]*)\}/m, 'prose'],
       // chrome surfaces: the compact sans wins, deterministically
-      ['src/pages/home/HomeKnowledgeAssistant.module.css', /^\.markdownText\.markdownText\s*\{/m],
-      ['src/pages/knowledge/KnowledgeCard.module.css', /^\.snippet\.snippet\s*\{/m],
-      ['src/pages/project/ProjectOverviewSection.module.css', /^\.readme\.readme\s*\{/m],
-      ['src/pages/Review.module.css', /^\.body\.body\s*\{/m],
+      ['src/pages/home/HomeKnowledgeAssistant.module.css', /^\.markdownText\.markdownText\s*\{([^}]*)\}/m, 'scanned'],
+      ['src/pages/knowledge/KnowledgeCard.module.css', /^\.snippet\.snippet\s*\{([^}]*)\}/m, 'scanned'],
+      ['src/pages/project/ProjectOverviewSection.module.css', /^\.readme\.readme\s*\{([^}]*)\}/m, 'scanned'],
+      ['src/pages/Review.module.css', /^\.body\.body\s*\{([^}]*)\}/m, 'scanned'],
     ]
-    for (const [file, pattern] of carriers) {
+    for (const [file, pattern, face] of carriers) {
       const css = await read(file)
-      expect(pattern.test(css), `${file} must double the selector that shares an element with .markdown-body`).toBe(true)
+      const block = css.match(pattern)?.[1]
+      expect(
+        block,
+        `${file} must double the selector that shares an element with .markdown-body`,
+      ).toBeTruthy()
+      if (face === 'scanned') {
+        expect(
+          block,
+          `${file} is scanned, not read: it must opt out to the sans ramp`,
+        ).toContain('font-family: var(--font-sans)')
+      } else {
+        expect(
+          block,
+          `${file} is a reading surface: it must not opt out of the prose face`,
+        ).not.toContain('var(--font-sans)')
+      }
     }
   })
 })

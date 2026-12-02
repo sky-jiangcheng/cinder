@@ -729,12 +729,25 @@
   margin-top: 12px;
 }
 
+/* The global `.markdown-body h1/h2/h3` sets the serif display face at (0,1,1).
+   The container's sans above is only INHERITED, so a heading inside an answer
+   kept the reading face and mixed two typefaces in one turn. Override the
+   heading itself, doubled so it wins regardless of bundle order. */
+.markdownText.markdownText h1,
+.markdownText.markdownText h2,
+.markdownText.markdownText h3 {
+  font-family: var(--font-sans);
+}
+
 /* A warning converted from a leading ⚠️ uses the shared callout surface. */
 .markdownText .callout {
   margin: 8px 0;
 }
 
-.markdownText pre {
+/* Doubled like the rest: `.markdown-body pre` sets 13px at the same (0,1,1)
+   specificity, so the 12px below would lose whenever the global sheet came
+   second in the bundle. */
+.markdownText.markdownText pre {
   background: var(--bg-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);

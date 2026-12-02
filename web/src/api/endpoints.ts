@@ -1122,11 +1122,17 @@ export function suggestWikiLinks(projectId: number, content: string): Promise<Wi
     .then(list => list ?? [])
 }
 
+// The window the review surface's merge tab reads. The inbox shows a count
+// that links to that tab, so it has to come from the SAME window — counting
+// with a bigger topK made the destination look like it had dropped items.
+// Mirrors wikigen.MergeDefaultTopK on the server.
+export const MERGE_TOP_K = 20
+
 // findMergeCandidates runs the free structural pass over a project's pages.
 // The report is normalised rather than passed through because the review page
 // maps over `candidates` directly: a null here would take the whole page down,
 // and "no report" and "no candidates" render the same empty state anyway.
-export function findMergeCandidates(projectId: number, topK: number): Promise<MergeCandidateReport> {
+export function findMergeCandidates(projectId: number, topK: number = MERGE_TOP_K): Promise<MergeCandidateReport> {
   return call<MergeCandidateReport | null>({ method: 'FindMergeCandidates', args: [projectId, topK] })
     .then(d => ({
       project_id: d?.project_id ?? projectId,

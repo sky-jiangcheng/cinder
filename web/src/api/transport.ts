@@ -231,6 +231,16 @@ function wailAskStream(
         handlers.onError(new Error('Wails runtime events unavailable'))
         return
       }
+      // Terminal event: drop the listener here. A completed ask never calls the
+      // disposer below — the caller keeps that one to STOP a running stream —
+      // so without this every finished question left an 'ai.ask.stream'
+      // listener registered for the life of the window, each one filtering
+      // every later event by stream_id.
+      const finish = () => {
+        off?.()
+        off = null
+        streamID = null
+      }
       off = w.runtime.EventsOn('ai.ask.stream', (data) => {
         const ev = (data ?? {}) as Record<string, unknown>
         if (String(ev.stream_id) !== stream_id) return
@@ -247,9 +257,12 @@ function wailAskStream(
           // settled the message when it asked to stop, so there is nothing
           // left to paint — the terminal flag is here so a future caller can
           // tell "stopped" from "still running".
+          finish()
         } else if (ev.error) {
+          finish()
           handlers.onError(new Error(String(ev.error)))
         } else if (ev.done) {
+          finish()
           handlers.onDone(normalizeDone(ev))
         }
       })

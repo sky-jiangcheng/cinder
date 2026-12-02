@@ -90,6 +90,7 @@
     "title": "待办收件箱",
     "desc": "所有需要你决定的事，一处看完。",
     "total": "{{count}} 项待处理",
+    "unreadable": "{{count}} 个队列读取失败，下面的计数可能偏少",
     "todos": "待办任务",
     "todosEmpty": "暂无待办任务",
     "pending": "待审知识页",

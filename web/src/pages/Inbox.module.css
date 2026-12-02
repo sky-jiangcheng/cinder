@@ -4,6 +4,12 @@
   margin: 0 0 12px;
 }
 
+.failed {
+  font-size: 13px;
+  color: var(--warning);
+  margin: 0 0 8px;
+}
+
 .list {
   list-style: none;
   margin: 0;

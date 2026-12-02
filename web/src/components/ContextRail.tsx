@@ -18,7 +18,7 @@
 // It collapses to a handle on the right edge and stays that way until the
 // user opens it again; the state is remembered per machine.
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Icon from './Icon'
@@ -122,6 +122,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
   // One fetch serves both name resolution and the dashboard's starred list.
   // The project list is stable for the life of the window, so a scope hop
   // should never re-fetch it just to look up a name it already holds.
+  const triedProjectIds = useRef(new Set<number>())
   useEffect(() => {
     let cancelled = false
     load(
@@ -131,6 +132,25 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
     )
     return () => { cancelled = true }
   }, [])
+
+  // A project created after launch — a scan in Settings, a new project on the
+  // dashboard — is not in that snapshot, and the scope's heading badge, the
+  // queue placeholder and the overview block all resolve names from it. Re-read
+  // the list when the scope names a project the map does not know yet. The ref
+  // keeps a deleted project from turning this into a fetch loop: each id is
+  // asked for once per window.
+  useEffect(() => {
+    if (explicitProjectId <= 0 || projectNames[explicitProjectId]) return
+    if (triedProjectIds.current.has(explicitProjectId)) return
+    triedProjectIds.current.add(explicitProjectId)
+    let cancelled = false
+    load(
+      () => getProjects(),
+      list => { if (!cancelled) setProjects(list ?? []) },
+      () => {},
+    )
+    return () => { cancelled = true }
+  }, [explicitProjectId, projectNames])
 
   useEffect(() => {
     let cancelled = false
@@ -202,7 +222,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
       ) : (
         <>
           {cards.projectCards.length > 0 && (
-            <section role="group" className={s.block} data-kind="projects">
+            <section role="group" aria-label={t('shell.answerProjects')} className={s.block} data-kind="projects">
               <h3 className={s.blockTitle}>
                 <span>{t('shell.answerProjects')}</span>
                 <span className={s.count}>{cards.projectCards.length}</span>
@@ -221,7 +241,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
           )}
 
           {cards.knowledgeCards.length > 0 && (
-            <section role="group" className={s.block} data-kind="knowledge">
+            <section role="group" aria-label={t('shell.answerKnowledge')} className={s.block} data-kind="knowledge">
               <h3 className={s.blockTitle}>
                 <span>{t('shell.answerKnowledge')}</span>
                 <span className={s.count}>{cards.knowledgeCards.length}</span>
@@ -249,7 +269,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
           the block answers "where do I go from this overview" without adding
           a fourth copy of the review queue. */}
       {isDashboard && projects.length > 0 && (
-        <section role="group" className={s.block} data-kind="projects">
+        <section role="group" aria-label={t('shell.projectOverview')} className={s.block} data-kind="projects">
           <h3 className={s.blockTitle}>
             <span>{t('shell.projectOverview')}</span>
             <span className={s.count}>{Math.min(6, projects.length)}</span>
@@ -267,7 +287,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
         </section>
       )}
 
-      <section role="group" className={s.block} data-kind="review">
+      <section role="group" aria-label={t('shell.pendingTitle')} className={s.block} data-kind="review">
         {/* Same rule as the answer blocks: an empty queue is one muted line,
             not a heading followed by a sentence that repeats it. When the
             scope follows a single project from the newest answer, the project
@@ -309,7 +329,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
         )}
       </section>
 
-      <section role="group" className={s.block} data-kind="recent">
+      <section role="group" aria-label={t('shell.recentTitle')} className={s.block} data-kind="recent">
         <h3 className={s.blockTitle}>
           <span>{t('shell.recentTitle')}</span>
           {focusProjectName && <span className={s.scope}>{focusProjectName}</span>}
