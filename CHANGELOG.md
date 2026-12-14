@@ -6,6 +6,15 @@
 
 ## [Unreleased]
 
+## [2.50.1] - 2026-12-14
+
+> v2.50.0 的发布门禁没有通过（CI 红，Release 工作流被「Require a green CI run」拦下，所以那个 tag 没有产出任何产物）。2.50.1 只做让门禁变绿所必需的事，功能与 2.50.0 相同。
+
+### 修复
+- **`grep_code` / `read_source_file` 返回的路径在 Windows 上是反斜杠（2026-12-14）**：工具描述承诺 `path:line: text`，但 `filepath.Rel` 在 Windows 上给的是 `src\a.go`——同一个问题在不同平台给出不同形状的答案，模型还得自己反转义才能把结果当 `file_path` 用。`grep_code` 与 `read_source_file` 的 `file` 字段统一走 `filepath.ToSlash`（`list_repo_files` 本来就是），并补了「输出不含反斜杠」的断言。
+- **两侧 Gate C 的模型桩只回 JSON，ask 旅程在流式路径下必挂（2026-12-14）**：面板改成边生成边显示之后，服务端发 `stream:true`，`aiclient` 对「200 但没有 `data:` 帧」的响应直接报错 `endpoint returned no SSE data frames`。VS Code 与 JetBrains 的 Gate C 桩仍按旧的 JSON 形状作答，于是 journey 3（问一句、拿回带来源的答案）稳定失败，journey 1–2 因为不调模型反而通过——发布门卡在这里。现在两侧桩都按请求里的 `stream` 字段分别回 SSE 帧与 JSON，真实二进制跑通三条旅程。
+- **`govulncheck` 报 3 条标准库漏洞（GO-2026-7049 / 7051 / 7052），发布门因此红（2026-12-14）**：`golang.org/x/net` 从 v0.62.0 升到 v0.64.0（连同 x/crypto v0.60.0、x/sys v0.50.0、x/text v0.44.0），`toolchain` 与 CI 各处的 Go 从 1.26.11 升到 1.26.12（`net/http` 的修复版本）。按 CHANGELOG 里记过的坑，扫描器必须与 `toolchain` 行一致才有真实结论；升级后 `govulncheck` 归零。
+
 ## [2.50.0] - 2026-12-14
 
 ### 新增
@@ -22,9 +31,6 @@
 - **单行截断按字节切会切断多字节字符，且实际长度超过声明上限（2026-12-14）**：`read_source_file` 的单行上限是 2048 字节，原来直接 `line[:2048]` 再拼 `" …<elided>"`——一来中文行会被切出半个字，模型收到的是乱码；二来加上标记后实为 2059 字节，超过常量承诺的上限。现在标记改为纯 ASCII 的 `" ...[elided]"`，并按 rune 边界截断（`truncateToRuneBoundary`），单行总长严格不超过上限。
 - **依据闸门识别不了中文数字，「三十五次提交」不会被标 `UNVERIFIED`（2026-12-14）**：闸门的断言检测原本只认 `[0-9]`，而中文回答常把数字写成「三十五次」「两百行」。现在识别全角数字（`０-９`）与中文数字（`零〇一二三四五六七八九十百千万亿`）；`两`、`半` 有意排除，避免「两点意见」「半天」这类普通叙述被误标。
 - **读代码工具此前没有任何测试（2026-12-14）**：新增 `aitools_code_test.go`，覆盖路径穿越与软链逃逸、行区间边界（`start_line` 为 0 / 负数 / 越过文件末尾、倒置区间）、单行与命中数上限、忽略目录、以及多仓库路径解析的歧义拒绝。
-- **`grep_code` / `read_source_file` 返回的路径在 Windows 上是反斜杠（2026-12-14）**：工具描述承诺 `path:line: text`，但 `filepath.Rel` 在 Windows 上给的是 `src\a.go`——同一个问题在不同平台给出不同形状的答案，模型还得自己反转义才能把结果当 `file_path` 用。`grep_code` 与 `read_source_file` 的 `file` 字段统一走 `filepath.ToSlash`（`list_repo_files` 本来就是），并补了「输出不含反斜杠」的断言。
-- **两侧 Gate C 的模型桩只回 JSON，ask 旅程在流式路径下必挂（2026-12-14）**：面板改成边生成边显示之后，服务端发 `stream:true`，`aiclient` 对「200 但没有 `data:` 帧」的响应直接报错 `endpoint returned no SSE data frames`。VS Code 与 JetBrains 的 Gate C 桩仍按旧的 JSON 形状作答，于是 journey 3（问一句、拿回带来源的答案）稳定失败，journey 1–2 因为不调模型反而通过——发布门卡在这里。现在两侧桩都按请求里的 `stream` 字段分别回 SSE 帧与 JSON，真实二进制跑通三条旅程。
-- **`govulncheck` 报 3 条标准库漏洞（GO-2026-7049 / 7051 / 7052），发布门因此红（2026-12-14）**：`golang.org/x/net` 从 v0.62.0 升到 v0.64.0（连同 x/crypto v0.60.0、x/sys v0.50.0、x/text v0.44.0），`toolchain` 与 CI 各处的 Go 从 1.26.11 升到 1.26.12（`net/http` 的修复版本）。按 CHANGELOG 里记过的坑，扫描器必须与 `toolchain` 行一致才有真实结论；升级后 `govulncheck` 归零。
 
 ## [2.49.0] - 2026-12-02
 
