@@ -141,6 +141,11 @@ func TestReadSourceFileLineRange(t *testing.T) {
 	if !strings.Contains(content, "    1\tline1\n") || !strings.Contains(content, "   10\tline10\n") {
 		t.Errorf("whole file missing numbered lines:\n%s", content)
 	}
+	// The echoed file name is portable too: the model may pass it back as
+	// file_path on the next call.
+	if f, _ := meta["file"].(string); strings.Contains(f, `\`) || f != "f.txt" {
+		t.Errorf("file must be the portable relative path, got %q", f)
+	}
 
 	// A slice is inclusive on both ends.
 	content, meta, err = read(map[string]any{"start_line": float64(3), "end_line": float64(5)})
@@ -257,8 +262,16 @@ func TestGrepCodeFindsAndTruncates(t *testing.T) {
 			t.Errorf("ignored directory leaked into results: %s", mt)
 		}
 	}
-	if !strings.Contains(matches[0], "src/a.go:2: func Hello() {}") {
-		t.Errorf("match should be path:line: text, got: %s", matches[0])
+	if !strings.Contains(strings.Join(matches, "\n"), "src/a.go:2: func Hello() {}") {
+		t.Errorf("match should be path:line: text, got: %v", matches)
+	}
+	// The path is emitted with forward slashes on every platform: on Windows
+	// filepath.Rel would otherwise hand the model 'src\\a.go', which it then
+	// has to un-escape to use as a file_path.
+	for _, mt := range matches {
+		if strings.Contains(mt, `\`) {
+			t.Errorf("path must use forward slashes on every platform, got: %s", mt)
+		}
 	}
 	if m["truncated"] != false {
 		t.Error("small result must not be truncated")

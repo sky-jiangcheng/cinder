@@ -11,7 +11,7 @@ import (
 // feedback row plus a join table: the ranking query only ever asks "what is
 // the net vote for this page/note", and a flat row answers it with one GROUP BY.
 const (
-	answerFeedbackMaxRefs = 8
+	answerFeedbackMaxRefs  = 8
 	answerFeedbackMaxChars = 400
 )
 
@@ -52,7 +52,7 @@ func clipAnswerFeedback(s string) string {
 // InsertAnswerFeedback stores one vote. refs use the same "page:12" / "note:7"
 // shape the answer renders as citations; unknown or malformed refs are skipped
 // rather than failing the whole vote. A vote with no usable refs is still
-// stored (type='', id=0) so the feedback event is not lost.
+// stored (type=”, id=0) so the feedback event is not lost.
 func InsertAnswerFeedback(database *sql.DB, question, answerExcerpt string, vote int, refs []string) error {
 	if vote != 1 && vote != -1 {
 		return fmt.Errorf("answer feedback vote must be 1 or -1, got %d", vote)

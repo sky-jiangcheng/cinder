@@ -40,10 +40,10 @@ func TestRenderRepoMetaIsEmptyForAnEmptyCache(t *testing.T) {
 
 func TestRenderRepoMetaStampsTheCacheAge(t *testing.T) {
 	meta := &db.RepoMeta{
-		TechStack: `["Go"]`,
-		Languages: `{"go":80}`,
+		TechStack:       `["Go"]`,
+		Languages:       `{"go":80}`,
 		TopContributors: `[{"name":"jiangcheng","commits":42}]`,
-		UpdatedAt: "2026-10-07",
+		UpdatedAt:       "2026-10-07",
 	}
 	got := renderRepoMeta(meta)
 	for _, want := range []string{

@@ -75,10 +75,32 @@ class E2eGateCTest {
     private fun startFakeModel(port: Int): com.sun.net.httpserver.HttpServer {
         val server = com.sun.net.httpserver.HttpServer.create(java.net.InetSocketAddress("127.0.0.1", port), 0)
         server.createContext("/") { exchange ->
-            exchange.requestBody.readBytes()
+            val request = String(exchange.requestBody.readBytes(), Charsets.UTF_8)
+            val content =
+                "The gateway retries a 503 because the upstream pod may still be rolling out; " +
+                    "the retry lives in pay-gateway, not in the client."
+            // The ask journey goes through the STREAMING path: the service sends
+            // stream:true and the client rejects a 200 whose body carries no
+            // data: frame ("endpoint returned no SSE data frames"). A JSON-only
+            // stub failed journey 3 while journeys 1-2 (no model call) passed.
+            if (Regex("\"stream\"\\s*:\\s*true").containsMatchIn(request)) {
+                val chunk = buildString {
+                    append("data: {\"id\":\"e2e\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":")
+                    append(quote(content))
+                    append("},\"finish_reason\":null}]}\n\n")
+                    append("data: {\"id\":\"e2e\",\"object\":\"chat.completion.chunk\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+                    append("data: [DONE]\n\n")
+                }
+                val body = chunk.toByteArray(Charsets.UTF_8)
+                exchange.responseHeaders.add("Content-Type", "text/event-stream")
+                exchange.responseHeaders.add("Cache-Control", "no-cache")
+                exchange.sendResponseHeaders(200, body.size.toLong())
+                exchange.responseBody.use { it.write(body) }
+                return@createContext
+            }
             val body = """
                 {"id":"e2e","object":"chat.completion","choices":[{"index":0,
-                "message":{"role":"assistant","content":"The gateway retries a 503 because the upstream pod may still be rolling out; the retry lives in pay-gateway, not in the client."},
+                "message":{"role":"assistant","content":${quote(content)}},
                 "finish_reason":"stop"}],"usage":{}}
             """.trimIndent().toByteArray()
             exchange.responseHeaders.add("Content-Type", "application/json")
@@ -87,6 +109,20 @@ class E2eGateCTest {
         }
         server.start()
         return server
+    }
+
+    /** JSON-quotes a string for the hand-built stub bodies (no Gson here). */
+    private fun quote(s: String): String {
+        val sb = StringBuilder("\"")
+        for (c in s) {
+            when (c) {
+                '"' -> sb.append("\\\"")
+                '\\' -> sb.append("\\\\")
+                '\n' -> sb.append("\\n")
+                else -> sb.append(c)
+            }
+        }
+        return sb.append('"').toString()
     }
 
     /** The transport the plugin would hand the session — real channels. */

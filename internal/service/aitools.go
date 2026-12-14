@@ -846,7 +846,12 @@ func (s *Service) toolGrepCode(ctx context.Context, args map[string]any) (any, e
 			if rerr != nil {
 				rel = p
 			}
-			prefix := rel + ":"
+			// The tool promises 'path:line: text' to the model. On Windows
+			// filepath.Rel returns backslashes, so the same question produced
+			// a different-looking answer per platform (and a match string
+			// the model then has to un-escape to use as a file_path). Emit
+			// forward slashes everywhere, like list_repo_files does.
+			prefix := filepath.ToSlash(rel) + ":"
 			for i, line := range strings.Split(string(data), "\n") {
 				if strings.Contains(strings.ToLower(line), pattern) {
 					matches = append(matches, fmt.Sprintf("%s%d: %s", prefix, i+1, strings.TrimRight(line, "\r")))
@@ -951,6 +956,9 @@ func (s *Service) toolReadSourceFile(ctx context.Context, args map[string]any) (
 	if rerr != nil {
 		rel = abs
 	}
+	// Same reason as grep_code: the model reads this back and may pass it as
+	// file_path on the next call, so it must be the portable form.
+	rel = filepath.ToSlash(rel)
 
 	return map[string]any{
 		"repo_path":    repoPath,

@@ -106,8 +106,38 @@ function startFakeModel(): Promise<Server> {
         res.end(body);
         return;
       }
-      req.resume();
+      let rawBody = "";
+      req.on("data", (c: Buffer) => { rawBody += c.toString("utf8"); });
       req.on("end", () => {
+        // The ask journey goes through the STREAMING path: the service sends
+        // stream:true and aiclient rejects a 200 whose body carries no data:
+        // frame ("endpoint returned no SSE data frames"). A JSON-only stub
+        // therefore failed journey 3 while journeys 1-2 (no model call)
+        // passed. Answer in the shape the caller asked for.
+        const wantsStream = /"stream"\s*:\s*true/.test(rawBody);
+        const content =
+          "The gateway retries a 503 because the upstream pod may still be rolling out; " +
+          "the retry lives in pay-gateway, not in the client.";
+        if (wantsStream) {
+          res.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            "Cache-Control": "no-cache",
+            Connection: "keep-alive",
+          });
+          res.write(`data: ${JSON.stringify({
+            id: "e2e",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: { role: "assistant", content }, finish_reason: null }],
+          })}\n\n`);
+          res.write(`data: ${JSON.stringify({
+            id: "e2e",
+            object: "chat.completion.chunk",
+            choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+          })}\n\n`);
+          res.write("data: [DONE]\n\n");
+          res.end();
+          return;
+        }
         const body = JSON.stringify({
           id: "e2e",
           object: "chat.completion",
@@ -115,9 +145,7 @@ function startFakeModel(): Promise<Server> {
             index: 0,
             message: {
               role: "assistant",
-              content:
-                "The gateway retries a 503 because the upstream pod may still be rolling out; " +
-                "the retry lives in pay-gateway, not in the client.",
+              content,
             },
             finish_reason: "stop",
           }],
