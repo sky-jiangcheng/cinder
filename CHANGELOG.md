@@ -6,6 +6,21 @@
 
 ## [Unreleased]
 
+### 新增
+- **对话能读源码了：`grep_code` / `read_source_file` / `list_repo_files`（ADR-0079，2026-12-04）**：「`createCbVirtualCustomer` 里生成翻译件的逻辑为什么被删了」这类问题，答案在代码里，笔记里没有——此前模型只有 `search_notes`，检索不到就空转，直到轮数上限逼出一轮纯文本、仍然答不出来。现在服务端给对话注册三个读代码工具：`grep_code` 按子串跨仓库搜（最多 50 条命中）、`read_source_file` 读单个文件正文（带行号，支持 `start_line`/`end_line` 切片，单文件上限 100KB、单行上限 2KB）、`list_repo_files` 列目录树（跳过 `node_modules`/`vendor`/`build` 等，最多 200 条）。三者只注册在服务内部的工具注册表，**不进 MCP 工具面**，故 `CoreVersion` 保持 2.6.0；`repo_path` 复用仪表盘那套 `resolveStatsRepoPaths`，所以「一个仓库或一个装着仓库的目录」两种传法与统计工具口径一致。历史 golden（`tool_loop_golden.json`）同步补进这三个工具定义，请求体逐字节钉住。
+- **答案没有实时依据时，尾部标 `UNVERIFIED`（ADR-0079，2026-12-04）**：问题像「要数字/要名单」、却既没有实时统计块、也没有任何测量工具跑成功，而答案仍然断言了数字或清单——这条答案就是没有依据的，现在会在尾部追加一段 `UNVERIFIED:` 说明，讲清「本次没有取到实时数据，请当作未确认」。闸门**只标注、不改写、不拦截**，答案原样保留；只认 `query_daily_stats` / `get_recent_commits` / `get_heatmap` 等真正读了 git 的工具，`list_projects` 这类浏览工具不算——否则「多少提交」会被一个只看了项目名的调用标成已核实。为了让服务知道哪些工具真的成功了，`aitools.Ask` / `AskStream` 的注册表参数从 `*Registry` 改成新接口 `Caller`，`*Registry` 直接满足它，服务侧再包一层 `recordingCaller` 记账；同一个 ask 里的统计预取块改为只算一次并传给闸门复用，不再重复跑 git。
+- **两个 IDE 面板在没有答案的回合给「How to continue」三个出口（2026-12-04）**：模型没给出可用答案时，面板不再只留一句空回答，而是在该轮下面给三个按钮——「Read the source code」（改走读代码工具族）、「Answer from code statistics」（改走统计工具族）、「Add context & continue」（把问题放回输入框，让读者补上下文）。VSCode 与 JetBrains 两侧结构、措辞、触发条件一致（仅在答案为空或不可用时出现，正常回答不出现）。
+
+### 变更
+- **项目背景给每个仓库都带挖矿元数据，并标注缓存年龄（2026-12-04）**：此前只有第一个仓库带技术栈/语言/贡献者摘要，问第二个仓库时模型是「裸奔」的，只能靠自觉去调工具。现在每个列出的仓库都附上自己的元数据（最多 5 个，避免提示词按仓库数线性膨胀），并且每条都带 `last scanned` 时间戳——从未扫描过的仓库明确写 `never scanned`，因为「没扫过」与「没有活动」是两件事，标签存在就是为了不让模型读成后者。
+
+### 修复
+- **JetBrains 插件在 IDEA 2025.x 启动时报 `"first-keystroke" attribute must be specified`，`Ctrl+Alt+R` 从未生效（2026-12-14）**：2.49.0 的说明里写了「两个面板同时补了打开面板的快捷键」，但 JetBrains 侧用的是旧式 `<keyboard-shortcut><keystroke>ctrl+alt+r</keystroke></keyboard-shortcut>` 子元素写法。252 平台的 `KeymapShortcutOperationKt.processKeyboardShortcutNode` 只认 `first-keystroke` / `second-keystroke` **属性**（`<keystroke>` 只留给 `<mouse-shortcut>`），于是 `ActionManager` 在注册 action 时抛出 `PluginException`，快捷键一次也没注册上。改为 `<keyboard-shortcut first-keystroke="ctrl alt R"/>`，属性写法在 242 与 252 上都成立，`sinceBuild` 不变。
+- **`read_source_file` 能被仓库内的符号链接带出仓库（2026-12-14）**：越界守卫 `withinRoot` 只做字符串前缀比较，`../../etc/passwd` 这类写法被挡住了，但仓库里一个指向外部的软链（`link.txt -> ~/.ssh/id_rsa`）能通过前缀检查，把仓库外的文件读给模型。现在守卫先 `EvalSymlinks` 解析两侧再比较（`withinRootResolved`），指向仓库内部的软链照常可读。
+- **单行截断按字节切会切断多字节字符，且实际长度超过声明上限（2026-12-14）**：`read_source_file` 的单行上限是 2048 字节，原来直接 `line[:2048]` 再拼 `" …<elided>"`——一来中文行会被切出半个字，模型收到的是乱码；二来加上标记后实为 2059 字节，超过常量承诺的上限。现在标记改为纯 ASCII 的 `" ...[elided]"`，并按 rune 边界截断（`truncateToRuneBoundary`），单行总长严格不超过上限。
+- **依据闸门识别不了中文数字，「三十五次提交」不会被标 `UNVERIFIED`（2026-12-14）**：闸门的断言检测原本只认 `[0-9]`，而中文回答常把数字写成「三十五次」「两百行」。现在识别全角数字（`０-９`）与中文数字（`零〇一二三四五六七八九十百千万亿`）；`两`、`半` 有意排除，避免「两点意见」「半天」这类普通叙述被误标。
+- **读代码工具此前没有任何测试（2026-12-14）**：新增 `aitools_code_test.go`，覆盖路径穿越与软链逃逸、行区间边界（`start_line` 为 0 / 负数 / 越过文件末尾、倒置区间）、单行与命中数上限、忽略目录、以及多仓库路径解析的歧义拒绝。
+
 ## [2.49.0] - 2026-12-02
 
 ### 新增

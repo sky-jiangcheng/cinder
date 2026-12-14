@@ -810,3 +810,35 @@ test("retry re-asks the failed question as a new turn", async () => {
   assert.equal(settled.query, "q", "the retry asks the same question");
   assert.equal(settled.state, "done");
 });
+
+test("a routed re-ask appends the tool-family nudge to the question", async () => {
+  const transport: Transport = {
+    async callTool() {
+      return "an answer";
+    },
+    async rpc() {
+      return null;
+    },
+    serverUrl: () => "http://127.0.0.1:18765",
+    workspacePath: () => "/tmp/work",
+  };
+  const { messages, post } = collector();
+  const session = new ChatSession(transport, post);
+  await session.run("original question", "ask");
+  await session.reaskRouted("turn-1", "code");
+  // The routed re-ask joins as its own turn; the previous one stays behind it.
+  const turns = messages.filter((m) => m.type === "turn");
+  const reasked = turns[turns.length - 1]!.turn;
+  assert.ok(reasked.query.startsWith("original question"), "the original question is kept");
+  assert.match(reasked.query, /grep_code/, "the read-source route names its tools");
+  assert.match(reasked.query, /read_source_file/, "the read-source route names its tools");
+
+  const { messages: messages2, post: post2 } = collector();
+  const session2 = new ChatSession(transport, post2);
+  await session2.run("stats question", "ask");
+  await session2.reaskRouted("turn-1", "stats");
+  const statsTurns = messages2.filter((m) => m.type === "turn");
+  const statsReasked = statsTurns[statsTurns.length - 1]!.turn;
+  assert.match(statsReasked.query, /query_daily_stats/, "the stats route names its tool");
+  assert.match(statsReasked.query, /list_projects/, "the stats route names its tool");
+});

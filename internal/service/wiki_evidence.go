@@ -746,6 +746,14 @@ var askRefPattern = regexp.MustCompile(`\s?\[[PN][0-9]+\]`)
 // streaming claim is "same answer, delivered sooner", which requires identical
 // prompts).
 func (s *Service) evidenceMessages(ctx context.Context, projectID int64, question, ev string, history []AskTurn) []aiclient.Message {
+	return s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev, history, s.prefetchStatsBlock(ctx, projectID, question))
+}
+
+// evidenceMessagesWithPrefetch takes the already-computed live-measurements block so
+// a caller that ALSO needs it (the grounding gate in ai_grounding.go) does not run
+// the git sweep twice for one ask. evidenceMessages keeps the old shape for callers
+// - and the tests - that only want the assembled message list.
+func (s *Service) evidenceMessagesWithPrefetch(ctx context.Context, projectID int64, question, ev string, history []AskTurn, prefetch string) []aiclient.Message {
 	// Normalized ONCE, here: the cap and the clipping are prompt budget, and a
 	// caller-supplied 30-turn history is not something each transport should be
 	// trusted to have already trimmed.
@@ -765,7 +773,7 @@ func (s *Service) evidenceMessages(ctx context.Context, projectID int64, questio
 	// contract matters as much as the list: some providers train models to
 	// emit calls as inline text, which only reaches execution when the model
 	// understands the call→result→continue round-trip.
-	messages = append(messages, aiclient.Message{Role: "system", Content: s.toolHeader() + s.prefetchStatsBlock(ctx, projectID, question) + s.contextBlock(ctx, projectID, ev) + historyHeader(history)})
+	messages = append(messages, aiclient.Message{Role: "system", Content: s.toolHeader() + prefetch + s.contextBlock(ctx, projectID, ev) + historyHeader(history)})
 	messages = append(messages, historyMessages(history)...)
 	messages = append(messages, aiclient.Message{Role: "user", Content: question})
 	return messages
@@ -923,12 +931,15 @@ func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, questi
 		return nil, err
 	}
 	ev := s.GatherEvidence(ctx, projectID, question, budget)
-	messages := s.evidenceMessages(ctx, projectID, question, ev.Render(), history)
+	prefetch := s.prefetchStatsBlock(ctx, projectID, question)
+	messages := s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev.Render(), history, prefetch)
 
-	reply, finishReason, err := aitools.Ask(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), s.toolRegistry, aiAskTimeout)
+	rec := newRecordingCaller(s.toolRegistry)
+	reply, finishReason, err := aitools.Ask(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), rec, aiAskTimeout)
 	if err != nil {
 		return nil, err
 	}
+	reply += s.groundingTail(question, reply, prefetch, rec)
 	return &EvidenceAnswer{
 		Reply:     reply,
 		Evidence:  ev,
@@ -965,12 +976,15 @@ func (s *Service) AskAIWithEvidenceStream(
 		return nil, err
 	}
 	ev := s.GatherEvidence(ctx, projectID, question, budget)
-	messages := s.evidenceMessages(ctx, projectID, question, ev.Render(), history)
+	prefetch := s.prefetchStatsBlock(ctx, projectID, question)
+	messages := s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev.Render(), history, prefetch)
 
-	reply, reason, err := aitools.AskStream(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), s.toolRegistry, onDelta, onToolCall, onToolResult, aiAskTimeout)
+	rec := newRecordingCaller(s.toolRegistry)
+	reply, reason, err := aitools.AskStream(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), rec, onDelta, onToolCall, onToolResult, aiAskTimeout)
 	if err != nil {
 		return nil, err
 	}
+	reply += s.groundingTail(question, reply, prefetch, rec)
 	return &EvidenceAnswer{
 		Reply:     reply,
 		Evidence:  ev,

@@ -320,6 +320,16 @@ export function consoleHtml(nonce: string, mermaidUri = "", cspSource = ""): str
     background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.18));
   }
   .turn-actions button:hover { filter: brightness(1.12); }
+  /* The "How to continue" options under an ask turn that produced no usable answer. */
+  .turn-clarify { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+  .turn-clarify .label { font-size: 10px; color: var(--r-muted); }
+  .turn-clarify button {
+    padding: 3px 9px; font-size: 11px; cursor: pointer;
+    color: var(--vscode-foreground, #333);
+    background: var(--vscode-button-secondaryBackground, rgba(128,128,128,.18));
+    border: none; border-radius: 4px;
+  }
+  .turn-clarify button:hover { filter: brightness(1.12); }
   /* A streamed answer: the text as it arrives, not markdown-parsed. Parsing on
      every delta would cost more than the answer is long, and the settled turn
      renders the parsed answer in full. */
@@ -1349,6 +1359,7 @@ function renderTurnBody(turn) {
  */
 function turnActions(turn) {
   if (turn.mode !== 'ask') return document.createDocumentFragment();
+  const wrap = document.createElement('div');
   const bar = document.createElement('div');
   bar.className = 'turn-actions';
   const mk = (label, title, fn, primary) => {
@@ -1364,24 +1375,101 @@ function turnActions(turn) {
     bar.appendChild(mk('Stop', 'Stop this question and keep what has arrived', () => {
       vscode.postMessage({ type: 'cancelTurn', turnId: turn.id });
     }, true));
-    return bar;
-  }
-  if (turn.state === 'error') {
+  } else if (turn.state === 'error') {
     bar.appendChild(mk('Retry', 'Ask this question again as a new turn', () => {
       vscode.postMessage({ type: 'retryTurn', turnId: turn.id });
     }, true));
-    return bar;
-  }
-  const answer = (turn.answer || '').trim();
-  if (answer) {
-    bar.appendChild(mk('Copy', 'Copy the answer to the clipboard', () => {
-      vscode.postMessage({ type: 'copy', text: answer });
+  } else {
+    const answer = (turn.answer || '').trim();
+    if (answer) {
+      bar.appendChild(mk('Copy', 'Copy the answer to the clipboard', () => {
+        vscode.postMessage({ type: 'copy', text: answer });
+      }));
+    }
+    bar.appendChild(mk('Re-ask', 'Ask this question again as a new turn', () => {
+      vscode.postMessage({ type: 'reaskTurn', turnId: turn.id });
     }));
   }
-  bar.appendChild(mk('Re-ask', 'Ask this question again as a new turn', () => {
-    vscode.postMessage({ type: 'reaskTurn', turnId: turn.id });
-  }));
-  return bar;
+  wrap.appendChild(bar);
+  // An ASK turn that produced no usable answer offers the "How to continue"
+  // options: two routes to a tool family, and a hand-back to the reader.
+  if (isUnanswered(turn)) wrap.appendChild(clarifyRow(turn));
+  return wrap;
+}
+
+/**
+ * True when an ASK turn has no usable answer: it failed (error), settled as a
+ * labelled keyword fallback or an empty reply, or was left blank. A pending or
+ * cancelled turn is NOT here - it is still working, or was stopped on purpose
+ * - and a real answer needs no options. Mirrors the JetBrains panel's
+ * isUnanswered (ADR-0036 decision 8: the two panels look the same).
+ */
+function isUnanswered(turn) {
+  if (turn.mode !== 'ask') return false;
+  if (turn.state === 'pending') return false;
+  if (turn.cancelled) return false;
+  if (turn.state === 'error') return true;
+  const answer = (turn.answer || '').trim();
+  if (!answer) return true;
+  // The same refusal markers the host treats as "not an answer"
+  // (chatSession.ts / chatHistory.ts). Kept here as literals so the webview
+  // stays dependency-free; they must stay in sync with the host constants.
+  if (answer.startsWith('No AI endpoint is configured')) return true;
+  if (answer.startsWith('No results found for: ')) return true;
+  if (answer === 'The service returned an empty answer.') return true;
+  return false;
+}
+
+/**
+ * The "How to continue" options under an ask turn that produced no usable
+ * answer. Two ROUTE the re-ask to the tool family that fits (read the source
+ * code, or read the code statistics); the third hands the composer back to
+ * the reader so they add the context the model was missing and continue in the
+ * next round. The routes post a clarifyTurn message; the supplement is a
+ * local composer edit, like the card's "Ask about this".
+ */
+function clarifyRow(turn) {
+  const row = document.createElement('div');
+  row.className = 'turn-clarify';
+  const label = document.createElement('span');
+  label.className = 'label';
+  label.textContent = 'How to continue:';
+  row.appendChild(label);
+  const route = (kind, label_) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label_;
+    b.title = kind === 'code'
+      ? 'Re-ask, routing to the source-reading tools (list_repo_files / grep_code / read_source_file)'
+      : 'Re-ask, routing to the statistics tools (query_daily_stats / list_projects)';
+    b.addEventListener('click', (ev) => { ev.stopPropagation(); vscode.postMessage({ type: 'clarifyTurn', turnId: turn.id, kind }); });
+    row.appendChild(b);
+  };
+  route('code', 'Read the source code');
+  route('stats', 'Answer from code statistics');
+  const supp = document.createElement('button');
+  supp.type = 'button';
+  supp.textContent = 'Add context & continue';
+  supp.title = 'Put this question back in the composer so you can add context and continue';
+  supp.addEventListener('click', (ev) => { ev.stopPropagation(); supplementFromTurn(turn); });
+  row.appendChild(supp);
+  return row;
+}
+
+/**
+ * The supplement option: hand the composer back to the reader. A LOCAL edit,
+ * not a request - the question is prefilled (so the turn records it and the
+ * follow-up has something to attach to) and the caret waits at its end for the
+ * reader to add context and press Enter; that submit is the next round, routed
+ * through the ordinary path with the conversation history.
+ */
+function supplementFromTurn(turn) {
+  setMode('ask');
+  vscode.postMessage({ type: 'mode', mode: 'ask' });
+  q.value = turn.query;
+  q.dispatchEvent(new Event('input'));
+  q.focus();
+  if (q.setSelectionRange) q.setSelectionRange(q.value.length, q.value.length);
 }
 
 function renderCard(turn, card) {

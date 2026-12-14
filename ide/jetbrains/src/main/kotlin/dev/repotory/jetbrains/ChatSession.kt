@@ -515,6 +515,25 @@ internal class ChatSession(
     }
 
     /**
+     * Re-ask [turnId]'s question routed to the tool family [kind] fits.
+     *
+     * The routing instruction is appended in-band in parentheses: the model sees
+     * every registered tool in its environment header, and a concrete handle
+     * ("use grep_code / read_source_file" or "read the Live measurements / call
+     * query_daily_stats") is what makes it route to the family that fits instead
+     * of defaulting to knowledge-base search. This is the next round: the
+     * previous unanswered attempt stays in the feed, and the routed re-ask joins
+     * it as its own turn. SUPPLEMENT is the reader's move — it hands the composer
+     * back to the human — so it is not a re-ask and is rejected here.
+     */
+    fun reaskRouted(turnId: String, kind: ClarifyKind) {
+        val previous = turns.firstOrNull { it.id == turnId } ?: return
+        val instruction = clarifyInstruction(kind)
+        if (instruction.isBlank()) return
+        run(previous.query + "\n\n(" + instruction + ")", previous.mode)
+    }
+
+    /**
      * Ask mode: `repotory_ask` answers with a reply and a source list (ADR-0033).
      *
      * Two failure shapes have to be told apart. The tool reports a configured

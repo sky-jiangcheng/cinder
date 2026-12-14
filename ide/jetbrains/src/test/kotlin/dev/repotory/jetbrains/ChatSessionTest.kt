@@ -354,6 +354,48 @@ class ChatSessionTest {
     }
 
     @Test
+    fun `a routed re-ask appends the tool-family nudge to the question`() {
+        val transport = FakeTransport(mapOf("repotory_ask" to "an answer"))
+        val (_, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("original question", ChatMode.ASK)
+        session.reaskRouted("turn-1", ClarifyKind.CODE)
+        val asks = transport.calls.filter { it.first == "repotory_ask" }
+        // The first call is the original; the second is the routed re-ask.
+        assertEquals(2, asks.size)
+        val reasked = asks[1].second["query"] as? String ?: ""
+        assertTrue(reasked.startsWith("original question"), "the original question is kept")
+        assertTrue(reasked.contains("grep_code"), "the read-source route names its tools")
+        assertTrue(reasked.contains("read_source_file"), "the read-source route names its tools")
+    }
+
+    @Test
+    fun `a routed re-ask to the stats family names the statistics tools`() {
+        val transport = FakeTransport(mapOf("repotory_ask" to "an answer"))
+        val (_, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("original question", ChatMode.ASK)
+        session.reaskRouted("turn-1", ClarifyKind.STATS)
+        val asks = transport.calls.filter { it.first == "repotory_ask" }
+        val reasked = asks[1].second["query"] as? String ?: ""
+        assertTrue(reasked.contains("query_daily_stats"), "the stats route names its tool")
+        assertTrue(reasked.contains("list_projects"), "the stats route names its tool")
+    }
+
+    @Test
+    fun `a supplement re-ask is not a re-ask - it adds no new turn`() {
+        val transport = FakeTransport(mapOf("repotory_ask" to "an answer"))
+        val (_, post) = collector()
+        val session = ChatSession(transport, post = post)
+        session.run("original question", ChatMode.ASK)
+        val before = session.turns().size
+        session.reaskRouted("turn-1", ClarifyKind.SUPPLEMENT)
+        // SUPPLEMENT hands control to the reader; the session refuses it, so the
+        // turn count is unchanged (the panel's supplement path is a local edit).
+        assertEquals(before, session.turns().size)
+    }
+
+    @Test
     fun `a card opens in place and carries the body it read`() {
         val hits = """[{"type":"note","id":42,"project_id":7,"title":"FTS5 quirk","snippet":"s"}]"""
         val transport = FakeTransport(

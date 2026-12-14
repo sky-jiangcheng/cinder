@@ -239,6 +239,16 @@ class ChatConsoleHtmlTest {
     }
 
     @Test
+    fun `a failed ask offers the continue options alongside retry`() {
+        val turn = ChatTurn(id = "t1", mode = ChatMode.ASK, query = "q", state = TurnState.ERROR, error = "boom")
+        val html = renderAsk(turn)
+        assertTrue(html.contains("How to continue:"), "an unanswered turn offers the options")
+        assertTrue(html.contains("/turn/t1/clarify/code"), "the read-source option is offered")
+        assertTrue(html.contains("/turn/t1/clarify/stats"), "the code-stats option is offered")
+        assertTrue(html.contains("/turn/t1/clarify/supplement"), "the add-context option is offered")
+    }
+
+    @Test
     fun `a cancelled ask says it was stopped and keeps what arrived`() {
         val turn = ChatTurn(
             id = "t1",

@@ -165,6 +165,7 @@ func NewWithDeps(database *sql.DB, provider git.Provider, runtime *pluginruntime
 	s.toolRegistry = aitools.NewRegistry()
 	s.registerDashboardTools(s.toolRegistry)
 	s.registerDashboardToolsExtra(s.toolRegistry)
+	s.registerCodeTools(s.toolRegistry)
 	// Every finished download is written to disk, so a bundle the user
 	// downloaded stays reachable after a restart (update_state.go). The hook
 	// itself is installed when a download STARTS: it carries the state file's

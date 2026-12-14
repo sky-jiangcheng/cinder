@@ -1080,6 +1080,16 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
                     "stop" -> background { session.cancelTurn(turnId) }
                     "copy" -> copyAnswer(turnId)
                     "retry", "reask" -> background { session.reaskTurn(turnId) }
+                    // The reader's choice under an unanswered turn: two routes
+                    // re-ask to a tool family (off the EDT, like re-ask), the
+                    // supplement hands the composer back to the reader so they
+                    // add context and continue - a local edit, no request.
+                    "clarify" -> when (parts.getOrNull(3)) {
+                        "code" -> background { session.reaskRouted(turnId, ClarifyKind.CODE) }
+                        "stats" -> background { session.reaskRouted(turnId, ClarifyKind.STATS) }
+                        "supplement" -> supplementFromTurn(turnId)
+                        else -> Unit
+                    }
                 }
             }
             "card" -> {
@@ -1180,6 +1190,27 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
         inputField.text = text
         submit()
         inputField.requestFocusInWindow()
+    }
+
+    /**
+     * The supplement option under an unanswered turn: hand the composer back
+     * to the reader so they add the context the model was missing.
+     *
+     * It is a LOCAL edit, not a request - no network, no new turn yet. The
+     * question is prefilled into the composer (so the turn records it and the
+     * follow-up has something to attach to, like a card's "Ask about this"),
+     * and the caret waits at its end for the reader to append context and
+     * press Enter. That submit is the next round, routed through the ordinary
+     * path with the conversation history, so the supplement and the original
+     * question travel together.
+     */
+    private fun supplementFromTurn(turnId: String) {
+        val turn = session.turns().firstOrNull { it.id == turnId } ?: return
+        switchMode(ChatMode.ASK)
+        inputField.text = turn.query
+        inputField.requestFocusInWindow()
+        // Put the caret at the end, ready for the reader to type context.
+        runCatching { inputField.caretPosition = inputField.text.length }
     }
 
     /**

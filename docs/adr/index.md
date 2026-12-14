@@ -95,9 +95,10 @@ order: 27
 
 | [0077](0077-progressive-search-job-polling.md) | 渐进式搜索——本地命中即刻返回，语义召回走异步 job 轮询 | **Accepted（2026-11-24，用户拍板「搜索改后端加异步 job + 轮询」）**：实测词法 3 ms / 查询嵌入 4–12 s（远程端点），旧 `SearchAll` 把两段合进一个同步响应，防抖后数秒空白被读作「搜索坏了」。拆成 `searchLexical`（同步返回，`hits` 必有值）+ `fuseHits`（后台时间轴/语义两臂）；`StartSearchJob`/`GetSearchJob` 两个 DesktopOnly 绑定，400 ms 轮询、TTL 2 min、上限 32、同 query 复用；语义关闭时直接 done、前端从不轮询；job 存内存不落库（避免把搜索历史写进知识库）；`SearchAll` 保留给 agent/CLI/问答证据链，两条路共用同一份融合定义；MCP 工具面与 CoreVersion 不变。真机：首答 4.5 ms，首批卡片 476 ms + 「正在补充语义结果…」，10.7 s 语义补入（20→44）。同批修扫描反馈（完成只写 visually-hidden → toast；后端英文进度 → 前端本地化计数） |
 | [0078](0078-note-detail-route.md) | 笔记有自己的地址——`/note/:id` 详情路由 | **Proposed（2026-11-24，用户提出「知识点进详情是详情页，笔记点进详情就进了项目」并选择落码）**：知识页有 `slug` + `/wiki/:id`，笔记是 `project_id NOT NULL` 的子记录、地址只能是 `/project/<pid>?tab=notes&noteId=<n>` 这对参数——`MoveNote` 换项目后旧链接即失效，且读一条笔记要穿过整个项目页。决策：新增 `/note/:id`，数据模型不动（笔记仍属于项目，地址不必经过项目，`GetNote` 已在绑定面上）；9 处跨页跳转改指笔记页，待办不动；`?noteId=` 保留为「管理入口」（老链接与「在项目中打开」仍可用）；返回来源走 `state.from`；项目内笔记卡改为「标题即链接 + 正文折叠（≈168px + 展开全文）」。代价：两处动作入口需同步维护、详情页刻意不含 AI 整理与新建、两种地址并存且无法互相重定向 |
+| [0079](0079-code-tools-and-grounding-gate.md) | 对话能读源码，答案没有依据时自己说明 | **Accepted（2026-12-04）**：两个失败同源——模型答了但答案没依据。① 答案在代码里而工具面只有知识库检索（`search_notes` 查的是人写下的结论，不是代码本身），于是「某段逻辑为什么被删」检索不到就空转、轮数上限逼出一轮纯文本仍答不出；② 没有依据的数字读起来和有依据的一模一样，而预取只兜住「像统计问题」的那一类，模型自主调用那条路服务端此前不知道它成功调了什么。决策：新增 `grep_code`（50 条命中）/ `read_source_file`（100KB/文件、2KB/行，支持行区间）/ `list_repo_files`（200 条、跳过依赖与构建目录）三个读代码工具，**只注册在服务内部注册表、不进 MCP 工具面**（`CoreVersion` 保持 2.6.0），`repo_path` 复用 `resolveStatsRepoPaths` 与统计工具同口径；新增接地闸门 `ai_grounding.go`，四条件同时成立（像测量问题 + 无实时块 + 无测量工具成功 + 答案断言了数字或 ≥2 条清单）才在尾部追加 `UNVERIFIED:`，**只标注不改写不拦截**，`measurementTools` 只收真读了 git 的六个、`list_projects` 这类浏览工具不算接地；`aitools.Ask`/`AskStream` 的注册表参数从 `*Registry` 改为最小接口 `Caller`，服务侧包 `recordingCaller` 记账，预取块提出来只算一次不重复跑 git；两个 IDE 面板在无答案回合给「Read the source code / Answer from code statistics / Add context & continue」三个出口；项目背景给每个仓库都带挖矿元数据（上限 5）并标 `last scanned`，未扫描写 `never scanned`（「没扫过」≠「没有活动」）。代价：提示词变长、闸门有子串误报（Warden 侧同批补 `MEASURE_INTENT_NEGATIVES`）、三个工具是新上下文消耗源、`Caller` 是只有一层实现的间接 |
 
 ## 约定
 
 - 每个重大不可逆决策一篇：背景 → 决策 → 后果
 - 被 superseded 的 ADR 保留原文与横幅，不删除
-- 新 ADR 从 `0078` 递增编号，文件名 `NNNN-kebab-title.md`
+- 新 ADR 从 `0079` 递增编号，文件名 `NNNN-kebab-title.md`

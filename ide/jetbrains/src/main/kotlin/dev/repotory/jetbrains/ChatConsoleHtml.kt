@@ -342,7 +342,33 @@ internal object ChatConsoleHtml {
             }
         }
         sb.append("</p>")
+        if (isUnanswered(turn)) {
+            sb.append(clarifyOptionsHtml(turn))
+        }
         return sb.toString()
+    }
+
+    /**
+     * The "How to continue" options under an ASK turn that produced no usable
+     * answer (a failure, a keyword fallback, or an empty reply).
+     *
+     * Three ways forward, in the order they should be tried: route the
+     * re-ask to the tool family that fits (read the source, or read the code
+     * statistics), and - when neither route is the reader's intent - hand the
+     * composer back so they add the context the model was missing and continue
+     * in the next round. The options are a static set, so they render from the
+     * turn's state alone; nothing is stored.
+     */
+    private fun clarifyOptionsHtml(turn: ChatTurn): String {
+        val lead = "How to continue:"
+        val codeLink = "<a href=\"${LINK_SCHEME}//turn/${turn.id}/clarify/code\">Read the source code</a>"
+        val statsLink = "<a href=\"${LINK_SCHEME}//turn/${turn.id}/clarify/stats\">Answer from code statistics</a>"
+        val suppLink = "<a href=\"${LINK_SCHEME}//turn/${turn.id}/clarify/supplement\">Add context &amp; continue</a>"
+        val items = listOf(codeLink, statsLink, suppLink)
+        return "<p style=\"font-size:9pt; margin-top:8px; color:$meta;\">" +
+            "<b>${esc(lead)}</b> " +
+            items.joinToString(" · ") +
+            "</p>"
     }
 
     /**

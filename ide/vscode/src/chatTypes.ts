@@ -270,6 +270,12 @@ export type ExtMessage =
   | { type: "cancelTurn"; turnId: string }
   | { type: "retryTurn"; turnId: string }
   | { type: "reaskTurn"; turnId: string }
+  /**
+   * Route a re-ask of an unanswered question to the tool family that fits it.
+   * The two route kinds name the source-reading tools or the statistics tools;
+   * the panel's "Add context" option is a local composer edit, not a message.
+   */
+  | { type: "clarifyTurn"; turnId: string; kind: "code" | "stats" }
   /** Copy text to the editor's clipboard (a webview has no clipboard API). */
   | { type: "copy"; text: string };
 /** host → webview. */

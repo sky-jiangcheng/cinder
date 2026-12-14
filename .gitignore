@@ -75,6 +75,9 @@ assets/releases/
 
 # 根目录游离的 npm 依赖（图标脚本等的临时安装，真正的依赖树在 web/node_modules）
 /node_modules/
+# 根目录没有 package.json，这份 lock 是在根目录误跑 npm install 留下的孤儿；
+# 真正的 lock 是 web/package-lock.json（bump-version.sh 也只认那一份）。
+/package-lock.json
 
 # 本地 GUI 扫描测试产物（截图 + 报告，纯本地复查用）
 .tmp-ui-test/
@@ -122,6 +125,29 @@ outputs/vscode-reader-preview-*.png
 # a writable cache without touching ~/.cache do this). 2314 object files once
 # landed in a commit because nothing here said "no".
 .gocache/
+
+# 本地审计 / 冒烟用的假 HOME 目录（含真库副本与工具二进制，近 200MB，
+# 一次性复现物，绝不入库）
+.cinder-audit-home/
+.cinder-test-home/
+.cinder-probe/
+# 本地审计用的假 MCP 配置（含机器本地绝对路径）
+audit-home.yaml
+# 本地 agent 用的 GOPATH（模块缓存）
+.gopath-agent/
+# Playwright CLI 本地浏览器下载目录（机器级缓存）
+.playwright-browsers/
+
+# TypeScript 增量编译缓存（由 tsc 生成，随源码变化，不入库）
+web/tsconfig.tsbuildinfo
+
+# VSCode 插件打包产物（由 vsce 生成，发布用，不入库）
+ide/vscode/*.vsix
+
+# 本地 GUI 巡检报告（一次性复查产物；归档截图走 outputs/screenshots/）
+outputs/cinder-ui-audit-*.html
+# 本地巡检截图（README 纪律：无正文引用、未登记进清单表格的集合不入库）
+outputs/screenshots/*-audit/
 
 # Hindsight 对标扩集（2026-11-23，同 queries.jsonl 口径：含用户笔记 id 映射，不入版本库）
 /queries.ext.jsonl

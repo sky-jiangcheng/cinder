@@ -333,6 +333,58 @@ internal fun isAskFallback(text: String): Boolean =
     text.startsWith(ASK_NO_ENDPOINT_PREFIX) || text.startsWith(ASK_ZERO_HIT_PREFIX)
 
 /**
+ * The ways an ASK turn that produced no usable answer can move forward.
+ *
+ * The panel shows these as tappable options under a failed or refused turn:
+ * the first two ROUTE the re-ask to the tool family that fits the question
+ * (source-code reading vs code statistics), the third hands control back to
+ * the reader so they add the context the model was missing and continue in
+ * the next round. They are a static set - every unanswered ASK turn offers
+ * the same three - so none of them is stored on the turn; the renderer
+ * decides which to show from the turn's state alone.
+ */
+enum class ClarifyKind { CODE, STATS, SUPPLEMENT }
+
+/**
+ * The routing nudge appended to a re-asked question, per [ClarifyKind].
+ *
+ * It names the tool family that fits the question, so the model - which sees
+ * every registered tool in the environment header - has a concrete handle to
+ * route on instead of defaulting to knowledge-base search. Empty for
+ * SUPPLEMENT: that option hands control to the reader, not a re-ask.
+ */
+internal fun clarifyInstruction(kind: ClarifyKind): String = when (kind) {
+    ClarifyKind.CODE ->
+        "Answer by inspecting the ACTUAL source code, not the knowledge base: " +
+            "use list_repo_files to find the file, grep_code to locate the symbol, " +
+            "read_source_file to read the body. Anchor repo_path to this project's repositories. " +
+            "If the source gives no reason, say so rather than guess."
+    ClarifyKind.STATS ->
+        "Answer from the code-change statistics, not the knowledge base: read the " +
+            "Live measurements block when it is present, otherwise call query_daily_stats " +
+            "(resolve the project with list_projects first). Report the real numbers."
+    ClarifyKind.SUPPLEMENT -> ""
+}
+
+/**
+ * True when an ASK turn has no usable answer: it failed (ERROR), or it
+ * settled as a labelled keyword fallback, an empty reply, or the service's
+ * "returned nothing" marker. A pending or cancelled turn is NOT here - it is
+ * still working, or was stopped on purpose - and a real answer needs no
+ * options.
+ */
+internal fun isUnanswered(turn: ChatTurn): Boolean = when {
+    turn.mode != ChatMode.ASK -> false
+    turn.state == TurnState.PENDING -> false
+    turn.state == TurnState.ERROR -> true
+    turn.cancelled -> false
+    turn.answer.isBlank() -> true
+    isAskFallback(turn.answer) -> true
+    turn.answer == EMPTY_ANSWER -> true
+    else -> false
+}
+
+/**
  * The tail of a shared thread as ask history.
  *
  * A shared conversation is a conversation on every machine that opens it: the

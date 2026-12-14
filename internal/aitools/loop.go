@@ -20,6 +20,17 @@ type Provider struct {
 	APIKey  string
 }
 
+// Caller is the slice of *Registry the loops actually use: run one tool call
+// and get its result back. *Registry satisfies it directly (its Call signature
+// is Call(ctx, name, args) (any, error)), so every existing call site keeps
+// passing a *Registry unchanged; the service additionally wraps it in a
+// recording layer that learns which tools actually succeeded - that is what the
+// grounding gate (internal/service) reads. Keeping it an interface means both
+// loops accept either with no further call-site change.
+type Caller interface {
+	Call(ctx context.Context, name, args string) (any, error)
+}
+
 // MaxRounds bounds the number of model-tool-model iterations.
 const MaxRounds = 5
 
@@ -40,7 +51,7 @@ func truncate(s string, max int) string {
 // Ask runs a single model call with tool definitions, executes any tool calls
 // the model requests, feeds the results back, and repeats up to MaxRounds
 // times. It returns the final assistant reply and the finish reason.
-func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []aiclient.ToolDefinition, reg *Registry, timeout time.Duration) (string, string, error) {
+func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []aiclient.ToolDefinition, reg Caller, timeout time.Duration) (string, string, error) {
 	candidates := aiclient.CandidateURLs(p.BaseURL, "/chat/completions")
 	url := candidates[0]
 	round := 0
@@ -207,7 +218,7 @@ func AskStream(
 	p Provider,
 	messages []aiclient.Message,
 	tools []aiclient.ToolDefinition,
-	reg *Registry,
+	reg Caller,
 	onDelta func(string),
 	onToolCall func(id, name string),
 	onToolResult func(id string, result any),

@@ -25,6 +25,10 @@ func TestLooksLikeStatsQuestion(t *testing.T) {
 		{"how many commits yesterday", true},
 		{"昨天的提交数", true},
 		{"代码提交活跃度怎么样", true},
+		// 口语说法：行数家族。这是最常被漏掉的问法，漏了就会让模型
+		// 从记忆里编一个行数出来。
+		{"昨天写了几行代码", true},
+		{"今天的代码行数", true},
 		// Questions ABOUT commits are not questions about commit NUMBERS.
 		{"提交记录怎么写比较好", false},
 		{"commit message 规范是什么", false},

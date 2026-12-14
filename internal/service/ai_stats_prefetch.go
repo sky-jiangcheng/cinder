@@ -33,9 +33,18 @@ import (
 var statsIntentMarkers = []string{
 	// 提交（量/数/记录）与代码量家族。
 	"提交量", "提交数", "提交记录", "代码提交", "提交活跃", "代码量", "代码行",
-	"改动量", "代码统计", "活跃度", "写了多少代码", "多少行",
+	"改动量", "代码统计", "活跃度", "写了多少代码", "多少行", "写了几行", "行数",
 	// 口语化说法：动词+疑问词的组合（昨天提交了多少 / 今天提交了几个）。
 	"提交了多少", "多少次提交", "多少个提交", "提交次数", "提交情况",
+	// 贡献者 / 仓库·项目名单家族。These are measurement-shaped too: a roster of
+	// who/what-touched-the-repo must come from live git, never from memory. They
+	// cost one cheap sweep when they false-positive, which the file's own
+	// philosophy accepts - and the grounding gate (b) still catches an
+	// ungrounded roster even if the sweep's commit-volume block does not answer
+	// the roster question directly.
+	"贡献者", "谁提交", "谁写", "哪些人", "哪些仓库", "哪些项目", "仓库列表", "项目列表",
+	"contributors", "who committed", "who wrote", "which repos", "which projects",
+	"repo list", "project list",
 	// English equivalents.
 	"commit count", "commit volume", "commits", "commit activity",
 	"code stats", "code changes", "lines added", "lines deleted",

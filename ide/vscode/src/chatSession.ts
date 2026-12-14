@@ -478,6 +478,12 @@ export class ChatSession {
       case "reaskTurn":
         await this.reaskTurn(msg.turnId);
         break;
+      // The routed re-ask behind an unanswered turn's two route options. The
+      // reader's "Add context" option is a local composer edit, so it sends
+      // no message (handled webview-side, like the card's "Ask about this").
+      case "clarifyTurn":
+        await this.reaskRouted(msg.turnId, msg.kind);
+        break;
       case "copy":
         // The webview has no clipboard API under its CSP; the host writes it.
         await this.transport.copy?.(msg.text);
@@ -834,6 +840,28 @@ export class ChatSession {
     const previous = this.turns.find((t) => t.id === turnId);
     if (!previous) return;
     await this.run(previous.query, previous.mode);
+  }
+
+  /**
+   * Re-ask [turnId]'s question routed to the tool family [kind] fits.
+   *
+   * Mirrors the JetBrains panel's reaskRouted: the routing instruction is
+   * appended in-band in parentheses, so the model sees a concrete handle ("use
+   * grep_code / read_source_file" or "read the Live measurements / call
+   * query_daily_stats") instead of defaulting to knowledge-base search. This is
+   * the next round: the previous unanswered attempt stays in the feed and the
+   * routed re-ask joins it as its own turn. The webview's "Add context" option
+   * does NOT reach here - it is a local composer edit, so it has no host
+   * method and sends no message.
+   */
+  async reaskRouted(turnId: string, kind: "code" | "stats"): Promise<void> {
+    const previous = this.turns.find((t) => t.id === turnId);
+    if (!previous) return;
+    const instruction =
+      kind === "code"
+        ? "Answer by inspecting the ACTUAL source code, not the knowledge base: use list_repo_files to find the file, grep_code to locate the symbol, read_source_file to read the body. Anchor repo_path to this project's repositories. If the source gives no reason, say so rather than guess."
+        : "Answer from the code-change statistics, not the knowledge base: read the Live measurements block when it is present, otherwise call query_daily_stats (resolve the project with list_projects first). Report the real numbers.";
+    await this.run(`${previous.query}\n\n(${instruction})`, previous.mode);
   }
 
   // --------------------------------------------------------------- the turns

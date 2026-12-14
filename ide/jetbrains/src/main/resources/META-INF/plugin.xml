@@ -135,10 +135,17 @@
                 description="Open the Cinder chat console">
             <add-to-group group-id="ToolsMenu" anchor="last"/>
             <!-- The panel is the product, so reaching it is one keystroke: the
-                 action reveals and focuses the tool window. -->
-            <keyboard-shortcut>
-                <keystroke>ctrl+alt+r</keystroke>
-            </keyboard-shortcut>
+                 action reveals and focuses the tool window.
+
+                 MUST be the first-keystroke ATTRIBUTE, not a <keystroke>
+                 child: since 252 the platform reads a keyboard shortcut node
+                 only through first-keystroke/second-keystroke (KeymapShortcut
+                 OperationKt.processKeyboardShortcutNode; <keystroke> survives
+                 only for <mouse-shortcut>). The child form made ActionManager
+                 throw at startup — '"first-keystroke" attribute must be
+                 specified for action with id=dev.repotory.jetbrains.
+                 OpenToolWindow' — so the keystroke never registered. -->
+            <keyboard-shortcut first-keystroke="ctrl alt R"/>
         </action>
     </actions>
 </idea-plugin>
