@@ -1010,6 +1010,7 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
                 expandedCards = expandedCards,
                 expandedThoughts = expandedThoughts,
                 providerConfigured = providerConfigured,
+                patchEditsEnabled = RepotorySettings.patchEditsEnabled(),
             )
         }
         feed.show(fragment)
@@ -1041,6 +1042,10 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
             // taken there rather than to a panel-local form that would be a
             // second place to change the same setting.
             "configure-provider" -> openProviderSettings()
+            "configure-code-edits" -> {
+                openSettings()
+                renderFeed()
+            }
             "shared" -> {
                 if (!sharedSection || parts.getOrNull(1) != "retry") return
                 val job = shared.prepareRetry(parts.getOrNull(2) ?: return) ?: return
@@ -1079,6 +1084,7 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
                     // so they run off the EDT; the turn's own settle repaints.
                     "stop" -> background { session.cancelTurn(turnId) }
                     "copy" -> copyAnswer(turnId)
+                    "apply-patch" -> applyPatchFromTurn(turnId)
                     "retry", "reask" -> background { session.reaskTurn(turnId) }
                     // The reader's choice under an unanswered turn: two routes
                     // re-ask to a tool family (off the EDT, like re-ask), the
@@ -1133,6 +1139,56 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
                 ChatLevel.ERROR,
                 "Could not copy the answer: ${e.message ?: e.javaClass.simpleName}",
             )
+        }
+    }
+
+    /**
+     * Apply a diff from an answer to the editor, with an explicit gate.
+     *
+     * The opt-in setting makes this action reachable; the dialog is the actual
+     * decision. Applying without asking would turn a chat answer into a write
+     * to the user's source, which is exactly the line ADR-0065/0073 put a human
+     * in front of. The dialog names every file and counts the edits before the
+     * reader commits; nothing is saved to disk even after Yes.
+     */
+    private fun applyPatchFromTurn(turnId: String) {
+        if (!RepotorySettings.patchEditsEnabled()) {
+            showAnnouncement(ChatLevel.WARN, "Code edits are off. Enable them in Cinder settings first.")
+            return
+        }
+        val target = project ?: run {
+            showAnnouncement(ChatLevel.ERROR, "This panel has no project to apply a patch to.")
+            return
+        }
+        val turn = session.turns().firstOrNull { it.id == turnId } ?: return
+        val blocks = extractDiffBlocks(turn.answer)
+        val parsed = parsePatch(blocks)
+        val files = when (parsed) {
+            is ParsedPatch.Invalid -> {
+                showAnnouncement(ChatLevel.ERROR, "Cannot apply patch: ${parsed.reason}")
+                return
+            }
+            is ParsedPatch.Valid -> parsed.files
+        }
+        val label = patchLabel(turn.answer) ?: return
+        val list = files.joinToString("\n") { "  ${it.path}  (+${it.added} / -${it.removed})" }
+        val confirmed = Messages.showYesNoDialog(
+            target,
+            "$label\n\n$list\n\nChanges go into unsaved editor buffers. " +
+                "Review them, then save or undo — nothing is written to disk by Cinder.",
+            "Apply patch to editor",
+            "Apply",
+            "Cancel",
+            Messages.getQuestionIcon(),
+        )
+        if (confirmed != Messages.YES) return
+        when (val outcome = applyAnswerPatch(target, turn.answer)) {
+            is PatchApplyOutcome.Applied -> showAnnouncement(
+                ChatLevel.INFO,
+                "Applied ${label.lowercase()} to ${outcome.files.size} file(s) in the editor — unsaved, review before saving.",
+            )
+            is PatchApplyOutcome.Failed ->
+                showAnnouncement(ChatLevel.ERROR, "Patch not applied: ${outcome.reason}")
         }
     }
 

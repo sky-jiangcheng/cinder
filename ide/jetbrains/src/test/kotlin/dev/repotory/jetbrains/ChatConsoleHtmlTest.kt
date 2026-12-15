@@ -184,13 +184,30 @@ class ChatConsoleHtmlTest {
 
     // -------------------------------------------------- in-flight ask control
 
-    private fun renderAsk(turn: ChatTurn): String = ChatConsoleHtml.render(
+    private fun renderAsk(turn: ChatTurn, patchEditsEnabled: Boolean = false): String = ChatConsoleHtml.render(
         listOf(turn),
         collapsedTurns = emptySet(),
         expandedSources = emptySet(),
         expandedCards = emptySet(),
         expandedThoughts = emptySet(),
+        patchEditsEnabled = patchEditsEnabled,
     )
+
+    @Test
+    fun `a diff is inert until code edits are enabled`() {
+        val answer = "Try this:\n```diff\n--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-old\n+new\n```\n"
+        val turn = ChatTurn(
+            id = "p1", mode = ChatMode.ASK, query = "q", state = TurnState.DONE, answer = answer,
+        )
+        val off = renderAsk(turn)
+        assertTrue(off.contains("//configure-code-edits"), "a detected patch must say how to enable edits")
+        assertFalse(off.contains("//turn/p1/apply-patch"), "the default must not offer a write")
+
+        val on = renderAsk(turn, patchEditsEnabled = true)
+        assertTrue(on.contains("//turn/p1/apply-patch"), "an opted-in panel offers the apply action")
+        assertTrue(on.contains("Patch · 1 file · +1 / -1"), "the action carries a reviewable summary")
+        assertFalse(on.contains("//configure-code-edits"), "an enabled panel must not nag")
+    }
 
     @Test
     fun `a streaming answer is painted as it arrives, with a stop control`() {

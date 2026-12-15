@@ -27,7 +27,7 @@ group = "dev.repotory"
 // the VS Code extension learned the same lesson (scripts/bump-version.sh, 2b).
 // One version, one CHANGELOG (ADR-0017 criterion 3). Rewritten by
 // scripts/bump-version.sh — do not edit by hand.
-version = "2.50.1"
+version = "2.51.0"
 
 repositories {
     mavenCentral()
@@ -100,9 +100,20 @@ intellijPlatform {
     }
     pluginVerification {
         ides {
-            // The owner's daily IDE: IntelliJ IDEA CE. Verification against
-            // the family is not needed — the plugin declares only platform APIs.
-            ide(IntelliJPlatformType.IntellijIdeaCommunity, "2025.2")
+            // The DECLARED floor (242 = 2024.2), not the build target (252).
+            // ADR-0080 added editor writes to a plugin that used to be
+            // read-only, so the oldest supported binary is the one that can
+            // fail. Verifying only 252 cannot catch a 242 break — and it
+            // didn't: the PluginId.Companion reference in RepotoryMcp was a
+            // pre-existing NoSuchFieldError on 242, now fixed.
+            //
+            // Declaring BOTH 252 and 242 here does NOT verify both: Gradle
+            // conflict resolution upgrades ideaIC:2024.2 to 2025.2 (visible
+            // in `gradle dependencies --configuration intellijPluginVerifierIdes`),
+            // so the verifier only ever saw 252. The floor is the strict target;
+            // 252 was verified separately during the ADR-0080 work and stays
+            // the build target below.
+            ide(IntelliJPlatformType.IntellijIdeaCommunity, "2024.2")
         }
     }
     // Publishing to the JetBrains Marketplace (2026-10-22).

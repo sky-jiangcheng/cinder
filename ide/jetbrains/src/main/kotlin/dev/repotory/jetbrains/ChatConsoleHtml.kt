@@ -94,9 +94,13 @@ internal object ChatConsoleHtml {
         expandedCards: Set<String>,
         expandedThoughts: Set<String>,
         providerConfigured: Boolean = true,
+        patchEditsEnabled: Boolean = false,
     ): String =
         BODY_OPEN +
-            content(turns, collapsedTurns, expandedSources, expandedCards, expandedThoughts, providerConfigured) +
+            content(
+                turns, collapsedTurns, expandedSources, expandedCards, expandedThoughts,
+                providerConfigured, patchEditsEnabled,
+            ) +
             BODY_CLOSE
 
     /**
@@ -113,13 +117,16 @@ internal object ChatConsoleHtml {
         expandedCards: Set<String>,
         expandedThoughts: Set<String>,
         providerConfigured: Boolean = true,
+        patchEditsEnabled: Boolean = false,
     ): String {
         val sb = StringBuilder()
         if (turns.isEmpty()) {
             sb.append(emptyStateHtml(providerConfigured))
         } else {
             for (turn in turns) {
-                sb.append(turnHtml(turn, collapsedTurns, expandedSources, expandedCards, expandedThoughts))
+                sb.append(
+                    turnHtml(turn, collapsedTurns, expandedSources, expandedCards, expandedThoughts, patchEditsEnabled),
+                )
             }
         }
         return sb.toString()
@@ -234,6 +241,7 @@ internal object ChatConsoleHtml {
         expandedSources: Set<String>,
         expandedCards: Set<String>,
         expandedThoughts: Set<String>,
+        patchEditsEnabled: Boolean,
     ): String {
         val collapsed = turn.id in collapsedTurns
         val label = turn.mode.label.uppercase()
@@ -255,7 +263,7 @@ internal object ChatConsoleHtml {
         )
         if (!collapsed) {
             sb.append("<div style=\"margin-left:5px; margin-bottom:12px;\">")
-            sb.append(turnBodyHtml(turn, expandedSources, expandedCards, expandedThoughts))
+            sb.append(turnBodyHtml(turn, expandedSources, expandedCards, expandedThoughts, patchEditsEnabled))
             sb.append("</div>")
         }
         return sb.toString()
@@ -267,6 +275,7 @@ internal object ChatConsoleHtml {
         expandedSources: Set<String>,
         expandedCards: Set<String>,
         expandedThoughts: Set<String>,
+        patchEditsEnabled: Boolean,
     ): String {
         if (turn.state == TurnState.PENDING) {
             // A streamed answer is shown as it forms: the ask tool emits the
@@ -279,10 +288,10 @@ internal object ChatConsoleHtml {
             } else {
                 "<p><i>Working…</i></p>"
             }
-            return streamed + turnActionsHtml(turn)
+            return streamed + turnActionsHtml(turn, patchEditsEnabled)
         }
         if (turn.state == TurnState.ERROR) {
-            return errorBoxHtml(turn.error.ifBlank { "The request failed." }) + turnActionsHtml(turn)
+            return errorBoxHtml(turn.error.ifBlank { "The request failed." }) + turnActionsHtml(turn, patchEditsEnabled)
         }
         if (turn.mode == ChatMode.ASK) {
             val split = splitThinking(turn.answer)
@@ -301,7 +310,7 @@ internal object ChatConsoleHtml {
                 ""
             }
             return thoughtsHtml(turn, split.thoughts, expandedThoughts) + answer +
-                sourcesHtml(turn, expandedSources) + stopped + turnActionsHtml(turn)
+                sourcesHtml(turn, expandedSources) + stopped + turnActionsHtml(turn, patchEditsEnabled)
         }
         val sb = StringBuilder()
         for (card in turn.cards) {
@@ -321,7 +330,7 @@ internal object ChatConsoleHtml {
      * question, so they sit with the turn rather than in the header — a global
      * "Stop" would have nothing to point at once the question has settled.
      */
-    private fun turnActionsHtml(turn: ChatTurn): String {
+    private fun turnActionsHtml(turn: ChatTurn, patchEditsEnabled: Boolean): String {
         if (turn.mode != ChatMode.ASK) return ""
         val sb = StringBuilder()
         sb.append("<p style=\"font-size:9pt; margin-top:6px;\">")
@@ -339,6 +348,22 @@ internal object ChatConsoleHtml {
                 }
                 actions += "<a href=\"${LINK_SCHEME}//turn/${turn.id}/reask\">Re-ask</a>"
                 sb.append(actions.joinToString(" · "))
+                // A diff is a proposal, not a change: it gets its own row so the
+                // write action cannot be mistaken for a copy or re-ask. When
+                // code edits are off (the default), the row says what to turn
+                // on instead of hiding the patch the model just wrote.
+                val label = patchLabel(turn.answer)
+                if (label != null) {
+                    sb.append(
+                        if (patchEditsEnabled) {
+                            "<br><span style=\"color:$meta;\">$label</span> · " +
+                                "<a href=\"${LINK_SCHEME}//turn/${turn.id}/apply-patch\">Apply to editor</a>"
+                        } else {
+                            "<br><span style=\"color:$meta;\">Patch detected — code edits are off.</span> " +
+                                "<a href=\"${LINK_SCHEME}//configure-code-edits\">Enable in settings</a>"
+                        },
+                    )
+                }
             }
         }
         sb.append("</p>")

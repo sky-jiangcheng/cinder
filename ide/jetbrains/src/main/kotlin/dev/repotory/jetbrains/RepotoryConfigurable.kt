@@ -15,6 +15,7 @@ package dev.repotory.jetbrains
 
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.options.Configurable
+import com.intellij.ui.components.JBCheckBox
 import com.intellij.ui.components.JBLabel
 import com.intellij.ui.components.JBTextField
 import com.intellij.util.ui.FormBuilder
@@ -29,6 +30,7 @@ class RepotoryConfigurable : Configurable {
     private var serverUrlField: JBTextField? = null
     private var binaryField: JBTextField? = null
     private var mcpBinaryField: JBTextField? = null
+    private var patchEditsBox: JBCheckBox? = null
     private var statusLabel: JBLabel? = null
 
     override fun getDisplayName(): String = "Cinder"
@@ -40,6 +42,11 @@ class RepotoryConfigurable : Configurable {
         binaryField = binary
         val mcpBinary = JBTextField(RepotorySettings.mcpBinaryPath(), 32)
         mcpBinaryField = mcpBinary
+        val patchEdits = JBCheckBox(
+            "Allow patches in answers to change files in this project",
+            RepotorySettings.patchEditsEnabled(),
+        )
+        patchEditsBox = patchEdits
         val status = JBLabel(" ")
         statusLabel = status
 
@@ -126,6 +133,12 @@ class RepotoryConfigurable : Configurable {
             .addLabeledComponent(JBLabel("Server address:"), url, 1, false)
             .addLabeledComponent(JBLabel("Server binary:"), binaryRow, 1, false)
             .addComponent(serviceActions)
+            .addVerticalGap(JBUI.scale(14))
+            .addComponent(sectionLabel("Code edits (opt-in)"))
+            .addComponent(hint("When a Cinder answer contains a diff, it can offer to apply it to the editor. " +
+                "Off by default. Every apply asks for confirmation, writes only to existing files inside this " +
+                "project, and leaves the change unsaved for you to review, save or undo."))
+            .addComponent(patchEdits)
             .addVerticalGap(JBUI.scale(6))
             .addComponent(status)
             .addComponentFillVertically(JPanel(), 0)
@@ -145,11 +158,13 @@ class RepotoryConfigurable : Configurable {
     override fun isModified(): Boolean =
         serverUrlField?.text?.trim() != RepotorySettings.serverUrl() ||
             binaryField?.text?.trim().orEmpty() != RepotorySettings.serverBinaryPath() ||
-            mcpBinaryField?.text?.trim().orEmpty() != RepotorySettings.mcpBinaryPath()
+            mcpBinaryField?.text?.trim().orEmpty() != RepotorySettings.mcpBinaryPath() ||
+            (patchEditsBox?.isSelected ?: false) != RepotorySettings.patchEditsEnabled()
 
     override fun apply() {
         RepotorySettings.setServerUrl(serverUrlField?.text?.trim().orEmpty())
         RepotorySettings.setServerBinaryPath(binaryField?.text?.trim().orEmpty())
+        RepotorySettings.setPatchEditsEnabled(patchEditsBox?.isSelected ?: false)
         val mcpPath = mcpBinaryField?.text?.trim().orEmpty()
         if (mcpPath != RepotorySettings.mcpBinaryPath()) {
             RepotorySettings.setMcpBinaryPath(mcpPath)
@@ -163,6 +178,7 @@ class RepotoryConfigurable : Configurable {
         serverUrlField?.text = RepotorySettings.serverUrl()
         binaryField?.text = RepotorySettings.serverBinaryPath()
         mcpBinaryField?.text = RepotorySettings.mcpBinaryPath()
+        patchEditsBox?.isSelected = RepotorySettings.patchEditsEnabled()
         statusLabel?.text = " "
     }
 
@@ -170,6 +186,7 @@ class RepotoryConfigurable : Configurable {
         serverUrlField = null
         binaryField = null
         mcpBinaryField = null
+        patchEditsBox = null
         statusLabel = null
     }
 
@@ -258,6 +275,25 @@ object RepotorySettings {
             .getService(RepotorySettingsState::class.java)
             .mcpBinaryPath = value.trim()
     }
+
+    /**
+     * Whether an answer's diff block may be applied to the editor (ADR-0080).
+     *
+     * Default OFF: the plugin was read-only for its whole life, and writing
+     * to the user's source is an opt-in, not an upgrade that silently changes
+     * on install. Even with this on, every apply still needs the dialog's
+     * explicit Yes — this switch only makes the action reachable.
+     */
+    fun patchEditsEnabled(): Boolean =
+        com.intellij.openapi.application.ApplicationManager.getApplication()
+            .getService(RepotorySettingsState::class.java)
+            .patchEditsEnabled
+
+    fun setPatchEditsEnabled(value: Boolean) {
+        com.intellij.openapi.application.ApplicationManager.getApplication()
+            .getService(RepotorySettingsState::class.java)
+            .patchEditsEnabled = value
+    }
 }
 
 /** The state bean behind [RepotorySettings]; IntelliJ persists it. */
@@ -272,4 +308,5 @@ class RepotorySettingsState : com.intellij.openapi.components.BaseState() {
     var serverUrl: String? by string(RepotoryClient.DEFAULT_SERVER_URL)
     var serverBinaryPath: String? by string("")
     var mcpBinaryPath: String? by string("")
+    var patchEditsEnabled: Boolean by property(false)
 }

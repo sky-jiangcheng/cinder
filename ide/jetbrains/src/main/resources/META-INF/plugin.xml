@@ -84,6 +84,12 @@
           index, and a mermaid flowchart when the content is really a
           process. The proposal opens in the editor for your review; nothing
           is saved until you save it.
+        • Optional code patches: when an answer contains a unified diff, the
+          panel can offer to apply it to your editor. Code edits are OFF by
+          default (Settings → Tools → Cinder); enabling them only makes the
+          action available — every apply still asks for confirmation, only
+          touches existing files inside the current project, and leaves the
+          change UNSAVED for you to review, save or undo (ADR-0080).
         • Works out of the box: the tool window checks the channel when it
           opens and shows the result as a dot in its header — green when
           cinder-mcp is there, red when it is not, and clicking it re-checks.

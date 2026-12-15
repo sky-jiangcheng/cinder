@@ -325,10 +325,12 @@ class RepotoryMcp {
     }
 
     private fun pluginVersion(): String = try {
-        com.intellij.ide.plugins.PluginManagerCore
-            .getPlugin(com.intellij.openapi.extensions.PluginId.getId("dev.repotory.jetbrains"))
-            ?.version
-            ?: "0.0.0"
+        // Resolve the id from this class, not via PluginId.getId: the 252
+        // build emits a getstatic on PluginId.Companion, a class that does not
+        // exist in 242 — Plugin Verifier caught a real NoSuchFieldError here.
+        // getPluginByClassName + getPlugin are static in BOTH builds.
+        val core = com.intellij.ide.plugins.PluginManagerCore
+        core.getPlugin(core.getPluginByClassName(javaClass.name))?.version ?: "0.0.0"
     } catch (_: Exception) {
         "0.0.0"
     }
