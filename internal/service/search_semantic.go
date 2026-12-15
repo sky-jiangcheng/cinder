@@ -104,8 +104,10 @@ func (s *Service) invalidateVectorStore() {
 
 // RebuildEmbeddings fully (re)embeds every note into the vector index. Used when
 // the user turns on semantic search or changes the endpoint/model. Returns the
-// number of notes embedded. If embedding_dim is unset it is learned from the
-// first embedding. The API key is read here (never returned to the UI).
+// number of notes embedded. The dimension is reconciled against the endpoint's
+// actual output with one probe: an unset embedding_dim is learned, and a stale
+// one (left behind by a model swap) is corrected and persisted. The API key is
+// read here (never returned to the UI).
 func (s *Service) RebuildEmbeddings() (int, error) {
 	emb, ok := s.noteEmbedder()
 	if !ok {
@@ -116,26 +118,12 @@ func (s *Service) RebuildEmbeddings() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if emb.Dim <= 0 {
-		if len(notes) == 0 {
-			return 0, fmt.Errorf("semantic search: no notes to infer embedding dim from; set embedding_dim")
+	if len(notes) > 0 {
+		if err := s.reconcileEmbedDim(emb, notes[0].Text); err != nil {
+			return 0, err
 		}
-		probe, perr := emb.Embed([]string{notes[0].Text})
-		if perr != nil {
-			return 0, perr
-		}
-		if len(probe) == 0 || len(probe[0]) == 0 {
-			return 0, fmt.Errorf("semantic search: endpoint returned an empty vector")
-		}
-		emb.Dim = len(probe[0])
-		// Persist what was just learned. The incremental drainer refuses to work
-		// without a known dimension (guessing one means calling Ensure with the
-		// wrong width, which DROPS AND REBUILDS the whole index), so this single
-		// write is what makes "turn semantic search on, rebuild once" leave the
-		// store self-maintaining afterwards instead of silently never updating.
-		if err := db.SetConfig(s.db, "embedding_dim", strconv.Itoa(emb.Dim)); err != nil {
-			log.Printf("semantic rebuild: could not persist learned embedding_dim: %v", err)
-		}
+	} else if emb.Dim <= 0 {
+		return 0, fmt.Errorf("semantic search: no notes to infer embedding dim from; set embedding_dim")
 	}
 	if err := store.Ensure(emb.Dim); err != nil {
 		s.invalidateVectorStore()
@@ -187,6 +175,44 @@ func (s *Service) RebuildEmbeddings() (int, error) {
 	// A bailed run must surface as an error: returning (partial, nil) let the UI
 	// report "rebuilt N" as success while the endpoint was actually down.
 	return embedded, fmt.Errorf("semantic rebuild: stopped after %d/%d notes: %w", embedded, len(notes), bailErr)
+}
+
+// reconcileEmbedDim probes the endpoint once with a sample text and reconciles
+// the embedder's configured width with the model's ACTUAL output width,
+// persisting any correction to embedding_dim. Changing the model does not clear
+// the stored width (UpdateConfig only un-mutes the dim warning), so trusting it
+// verbatim means every rebuild batch dies on the embedder's width check —
+// 2026-12-15: qwen3-embedding-8b left embedding_dim=4096 behind, and the next
+// model's rebuild failed "stopped after 0/213 notes" before a single vector
+// landed. With no width configured this is the learning path, so both flows
+// converge on one rule: the endpoint's own output is the truth. One probe per
+// rebuild is the price; the batches then embed with a width the endpoint
+// demonstrably honours.
+func (s *Service) reconcileEmbedDim(emb *hybrid.RemoteEmbedder, sample string) error {
+	probe, err := emb.EmbedUnvalidated([]string{sample})
+	if err != nil {
+		return err
+	}
+	if len(probe) == 0 || len(probe[0]) == 0 {
+		return fmt.Errorf("semantic search: endpoint returned an empty vector")
+	}
+	if emb.Dim == len(probe[0]) {
+		return nil // the configured width is what the endpoint honours
+	}
+	previous := emb.Dim
+	emb.Dim = len(probe[0])
+	// Persist the correction: the incremental drainer refuses to work without a
+	// known width, and the page rebuild reads this key too, so leaving the stale
+	// value behind would re-poison the very next rebuild.
+	if err := db.SetConfig(s.db, "embedding_dim", strconv.Itoa(emb.Dim)); err != nil {
+		log.Printf("semantic rebuild: could not persist reconciled embedding_dim: %v", err)
+	}
+	if previous > 0 {
+		log.Printf("semantic rebuild: embedding model now outputs %d dims, not the configured %d — reconciled and persisted", emb.Dim, previous)
+	} else {
+		log.Printf("semantic rebuild: learned embedding_dim=%d from the endpoint", emb.Dim)
+	}
+	return nil
 }
 
 // fuseSemantic merges vector recall into the lexical hits via RRF. Returns the

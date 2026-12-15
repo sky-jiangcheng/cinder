@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestRemoteEmbedderOrderingAndAuth(t *testing.T) {
@@ -75,6 +77,11 @@ func TestRemoteEmbedderErrors(t *testing.T) {
 		}
 	})
 	t.Run("truncated response body", func(t *testing.T) {
+		// The truncation is a transport-level error now and retried; shrink the
+		// backoff so the three attempts don't stretch the test by 3s.
+		old := embedRetryBackoff
+		embedRetryBackoff = time.Millisecond
+		defer func() { embedRetryBackoff = old }()
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "1000")
 			_, _ = w.Write([]byte(`{"data":[`))
@@ -88,4 +95,93 @@ func TestRemoteEmbedderErrors(t *testing.T) {
 
 func TestRemoteEmbedderImplementsEmbedder(t *testing.T) {
 	var _ Embedder = (*RemoteEmbedder)(nil)
+}
+
+func TestRemoteEmbedderRetriesTransientFailures(t *testing.T) {
+	old := embedRetryBackoff
+	embedRetryBackoff = time.Millisecond
+	defer func() { embedRetryBackoff = old }()
+
+	t.Run("connection death then success", func(t *testing.T) {
+		var attempts int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if atomic.AddInt32(&attempts, 1) <= 2 {
+				// Kill the connection mid-handshake — the same shape as the
+				// 2026-12-15 "read: connection reset by peer" gateway blip
+				// that killed a 213-note rebuild with zero retries.
+				panic(http.ErrAbortHandler)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"index":0,"embedding":[1,2]}]}`))
+		}))
+		defer srv.Close()
+		out, err := (&RemoteEmbedder{BaseURL: srv.URL + "/v1", Model: "x", Dim: 2}).Embed([]string{"t"})
+		if err != nil {
+			t.Fatalf("embed after retries: %v", err)
+		}
+		if len(out) != 1 || len(out[0]) != 2 {
+			t.Fatalf("out = %v", out)
+		}
+		if got := atomic.LoadInt32(&attempts); got != 3 {
+			t.Fatalf("attempts = %d, want 3", got)
+		}
+	})
+
+	t.Run("503 then success", func(t *testing.T) {
+		var attempts int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if atomic.AddInt32(&attempts, 1) == 1 {
+				http.Error(w, "overloaded", http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"index":0,"embedding":[1]}]}`))
+		}))
+		defer srv.Close()
+		out, err := (&RemoteEmbedder{BaseURL: srv.URL + "/v1", Model: "x"}).Embed([]string{"t"})
+		if err != nil {
+			t.Fatalf("embed after 503 retry: %v", err)
+		}
+		if len(out[0]) != 1 {
+			t.Fatalf("out = %v", out)
+		}
+		if got := atomic.LoadInt32(&attempts); got != 2 {
+			t.Fatalf("attempts = %d, want 2", got)
+		}
+	})
+
+	t.Run("4xx is the server's verdict and is not retried", func(t *testing.T) {
+		var attempts int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&attempts, 1)
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":{"message":"bad model"}}`))
+		}))
+		defer srv.Close()
+		if _, err := (&RemoteEmbedder{BaseURL: srv.URL + "/v1", Model: "x"}).Embed([]string{"t"}); err == nil {
+			t.Fatal("expected error on 400")
+		}
+		if got := atomic.LoadInt32(&attempts); got != 1 {
+			t.Fatalf("attempts = %d, want 1 (4xx must not retry)", got)
+		}
+	})
+
+	t.Run("EmbedUnvalidated skips the width check Embed enforces", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"index":0,"embedding":[1,2,3,4,5]}]}`))
+		}))
+		defer srv.Close()
+		e := &RemoteEmbedder{BaseURL: srv.URL + "/v1", Model: "x", Dim: 2}
+		if _, err := e.Embed([]string{"t"}); err == nil {
+			t.Fatal("Embed must reject a wrong-width vector")
+		}
+		out, err := e.EmbedUnvalidated([]string{"t"})
+		if err != nil {
+			t.Fatalf("EmbedUnvalidated: %v", err)
+		}
+		if len(out[0]) != 5 {
+			t.Fatalf("out width = %d, want 5", len(out[0]))
+		}
+	})
 }

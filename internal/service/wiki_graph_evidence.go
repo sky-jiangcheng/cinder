@@ -88,11 +88,27 @@ func (s *Service) pageVectorRecall(query string, k int) []db.WikiPage {
 	if !db.PageVectorIndexReady(s.db) {
 		return nil
 	}
+	// A model swap changes the endpoint's output width while the page index
+	// keeps the width it was built for. KNN against a mismatched index is a
+	// guaranteed sqlite-vec "Dimension mismatch" error (2026-12-15: the model
+	// moved to a 4096-dim embedding while the page index stayed at 768, so
+	// every ask degraded to FTS-only behind a cryptic log line). Check FIRST —
+	// it also saves the embed request the doomed KNN would have spent.
+	if stored, ok := db.StoredPageVectorDim(s.db); ok && emb.Dim > 0 && stored != emb.Dim {
+		s.warnPageDimMismatch(stored, emb.Dim)
+		return nil
+	}
 	vecs, err := emb.Embed([]string{query})
 	if err != nil || len(vecs) == 0 || len(vecs[0]) == 0 {
 		if err != nil {
 			log.Printf("wiki graph evidence: query embed failed; FTS seeds only: %v", err)
 		}
+		return nil
+	}
+	// emb.Dim was unset (no embedding_dim config): the endpoint's own output
+	// width is the truth, checked here before the index rejects it.
+	if stored, ok := db.StoredPageVectorDim(s.db); ok && stored != len(vecs[0]) {
+		s.warnPageDimMismatch(stored, len(vecs[0]))
 		return nil
 	}
 	if k <= 0 {
@@ -123,6 +139,17 @@ func (s *Service) pageVectorRecall(query string, k int) []db.WikiPage {
 		}
 	}
 	return out
+}
+
+// warnPageDimMismatch logs the actionable repair instead of a raw sqlite error,
+// rate-limited to once per config change — the same atomic bool the drain's dim
+// skip uses, so the two paths share one warning budget (the advice is the same:
+// rebuild the index for the model now configured).
+func (s *Service) warnPageDimMismatch(stored, got int) {
+	if s.embedDimWarned.Swap(true) {
+		return
+	}
+	log.Printf("wiki graph evidence: page index built for %d dims but the embedding model returns %d — run 重建索引 to rebuild it; FTS seeds only", stored, got)
 }
 
 // graphNeighborOrder orders the whitelist-edge neighbours of the seed set: PPR

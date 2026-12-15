@@ -315,3 +315,64 @@ func idsOfPages(pages []db.WikiPage) []int64 {
 	}
 	return out
 }
+
+// A model swap leaves the page index built for the OLD width. Recall must skip
+// KNN — and the embed request it would spend — instead of surfacing a raw
+// sqlite-vec dimension error on every ask, and recover as soon as the width
+// matches again (2026-12-15: qwen3-embedding-8b at 4096 dims against a page
+// index still built at 768).
+func TestPageVectorRecallSkipsOnDimMismatch(t *testing.T) {
+	svc, _ := setupService(t)
+	pid := seedProject(t, svc.db, "dimproj", "/tmp/dimproj")
+	seedGraphPage(t, svc, pid, "dim-page", "维度页面", "维度页面的内容")
+	srv := pageSeedStubEmbedServer(t)
+	defer srv.Close()
+	configurePageEmbeddings(t, svc, srv) // embedding_dim=4, stub returns 4-dim
+	if _, err := svc.RebuildPageEmbeddings(); err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+
+	// The configured model now reports a different width.
+	if err := db.SetConfig(svc.db, "embedding_dim", "8"); err != nil {
+		t.Fatal(err)
+	}
+	if got := svc.pageVectorRecall(vectorSeedQuery, 5); got != nil {
+		t.Fatalf("mismatched-dim recall must be nil, got %d pages", len(got))
+	}
+
+	// Restoring the width restores recall — the index itself was never touched.
+	if err := db.SetConfig(svc.db, "embedding_dim", "4"); err != nil {
+		t.Fatal(err)
+	}
+	if rec := svc.pageVectorRecall(vectorSeedQuery, 5); len(rec) != 1 {
+		t.Fatalf("recall after restoring the width = %d pages, want 1", len(rec))
+	}
+}
+
+// Same self-heal on the page side: pages and notes share one provider, so a
+// stale embedding_dim poisons the page rebuild too. The probe runs against the
+// first page's text and the corrected width must land in both the config and
+// the rebuilt index.
+func TestRebuildPageEmbeddingsHealsStaleDimConfig(t *testing.T) {
+	svc, _ := setupService(t)
+	pid := seedProject(t, svc.db, "healpages", "/tmp/healpages")
+	seedGraphPage(t, svc, pid, "heal-page", "自愈页面", "自愈页面的内容")
+	srv := pageSeedStubEmbedServer(t) // 4-dim vectors
+	defer srv.Close()
+	configurePageEmbeddings(t, svc, srv)
+	// Age the config: pretend the previous model was 8-dim.
+	if err := db.SetConfig(svc.db, "embedding_dim", "8"); err != nil {
+		t.Fatal(err)
+	}
+
+	n, err := svc.RebuildPageEmbeddings()
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("embedded %d pages, want 1", n)
+	}
+	if v, err := db.GetConfig(svc.db, "embedding_dim"); err != nil || v != "4" {
+		t.Fatalf("embedding_dim = %q, %v; want \"4\" reconciled from the endpoint", v, err)
+	}
+}

@@ -105,3 +105,41 @@ func TestRebuildEmbeddingsRequiresEndpoint(t *testing.T) {
 		t.Error("expected error when embedding endpoint unconfigured")
 	}
 }
+
+// A model swap left embedding_dim pointing at the OLD model's width. The
+// rebuild must reconcile from the endpoint's actual output (and persist the
+// correction), not die on the embedder's width check — 2026-12-15 the qwen3
+// width of 4096 made the next model's rebuild fail "stopped after 0/213 notes"
+// before a single vector landed.
+func TestRebuildEmbeddingsHealsStaleDimConfig(t *testing.T) {
+	svc, _ := setupService(t)
+	pid := seedProject(t, svc.db, "healproj", "/tmp/healproj")
+	for _, title := range []string{"alpha", "beta"} {
+		if _, err := db.CreateNoteEx(svc.db, pid, title, "", "", "other", "manual"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	srv := stubEmbedServer(t) // 2-dim vectors
+	defer srv.Close()
+	for k, v := range map[string]string{
+		"embedding_base_url": srv.URL + "/v1",
+		"embedding_model":    "stub-embed",
+		"semantic_search":    "1",
+		"embedding_dim":      "4096", // stale width from the previous model
+	} {
+		if err := db.SetConfig(svc.db, k, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	n, err := svc.RebuildEmbeddings()
+	if err != nil {
+		t.Fatalf("rebuild: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("embedded %d notes, want 2", n)
+	}
+	if v, err := db.GetConfig(svc.db, "embedding_dim"); err != nil || v != "2" {
+		t.Fatalf("embedding_dim = %q, %v; want \"2\" reconciled from the endpoint", v, err)
+	}
+}

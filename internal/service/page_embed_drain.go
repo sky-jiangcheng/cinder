@@ -31,10 +31,12 @@ import (
 // pending/rejected page never reaches the endpoint — ADR-0015's boundary.
 
 // RebuildPageEmbeddings fully (re)embeds every approved page into page_embeddings.
-// The page twin of RebuildEmbeddings. It learns the dimension from the note index
-// (or embedding_dim config) rather than re-probing, because pages and notes share
-// one provider: a rebuild that ran for notes already fixed the width, and probing
-// again would spend an extra request. Returns the number of pages embedded.
+// The page twin of RebuildEmbeddings. Pages and notes share one provider, so the
+// dimension is reconciled the same way — one probe against the first page's text
+// heals a stale embedding_dim left behind by a model swap (2026-12-15: the page
+// index silently stayed at the previous model's width, degrading every ask) —
+// and only falls back to the stored dims when there are no pages to probe.
+// Returns the number of pages embedded.
 //
 // A page-less project (or a database with no approved pages) embeds nothing and
 // still leaves a correctly-sized empty index behind, so the incremental drainer
@@ -47,9 +49,19 @@ func (s *Service) RebuildPageEmbeddings() (int, error) {
 	if !ok {
 		return 0, fmt.Errorf("semantic search: embedding endpoint not configured")
 	}
-	// Resolve the dimension the note index was built for. Falling back to the
-	// page index's own meta, then erroring, keeps this from guessing a width —
-	// guessing means calling Ensure with the wrong dim, which DROPS AND REBUILDS.
+	pages, err := db.ListPageEmbeddingInputs(s.db)
+	if err != nil {
+		return 0, err
+	}
+	if len(pages) > 0 {
+		if err := s.reconcileEmbedDim(emb, pages[0].Text); err != nil {
+			return 0, err
+		}
+	}
+	// Resolve the dimension to build for. After the probe emb.Dim is the
+	// endpoint's own truth; the stored-dim fallbacks only matter for a
+	// page-less database (nothing to probe) — guessing there means calling
+	// Ensure with the wrong dim, which DROPS AND REBUILDS the index.
 	dim := emb.Dim
 	if dim <= 0 {
 		if d, ok := s.storedEmbeddingDim(); ok {
@@ -69,10 +81,6 @@ func (s *Service) RebuildPageEmbeddings() (int, error) {
 	// whose index already holds vectors, and rows for pages that left the
 	// approved set since the copy was taken would otherwise survive.
 	if err := db.ClearPageVectorIndex(s.db); err != nil {
-		return 0, err
-	}
-	pages, err := db.ListPageEmbeddingInputs(s.db)
-	if err != nil {
 		return 0, err
 	}
 	embedded := 0

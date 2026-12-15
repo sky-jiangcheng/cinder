@@ -131,6 +131,9 @@ func TestDrainIsSilentUntilSemanticSearchIsOn(t *testing.T) {
 	if _, err := svc.RebuildEmbeddings(); err != nil {
 		t.Fatal(err)
 	}
+	// Baseline after the rebuild: the width probe plus the batch requests.
+	// Nothing may be ADDED to it while the switch is off.
+	baseline := hits.Load()
 	if _, err := db.CreateNoteEx(svc.db, pid, "beta", "", "", "other", "manual"); err != nil {
 		t.Fatal(err)
 	}
@@ -141,10 +144,8 @@ func TestDrainIsSilentUntilSemanticSearchIsOn(t *testing.T) {
 	if got, err := svc.drainDirtyNotes(10); err != nil || got != 0 {
 		t.Fatalf("drain with semantic off: got=%d err=%v, want 0/no error", got, err)
 	}
-	if hits.Load() != 1 {
-		// One request so far: the rebuild above. Nothing may have been added while
-		// the switch was off.
-		t.Fatalf("expected exactly the rebuild's request before the flip, got %d", hits.Load())
+	if hits.Load() != baseline {
+		t.Fatalf("drain with semantic off added requests: baseline %d, got %d", baseline, hits.Load())
 	}
 	assertStillQueued(t, svc)
 
