@@ -311,3 +311,79 @@ describe('ContextRail (ADR-0038 decision 6 — the global search box is gone)', 
     expect(onToggle).toHaveBeenCalledWith(false)
   })
 })
+
+describe('ContextRail evidence hint — a settled answer opens the folded rail once', () => {
+  const project: Project = {
+    id: 137, name: 'CBiMoney', root_path: '/workspace/CBiMoney',
+    level_override: 0, is_auto_grouped: false, is_starred: true,
+    created_at: '', repo_count: 1, total_added: 0, total_deleted: 0,
+    my_added: 0, my_deleted: 0, my_files: 0,
+    my_added_7d: 0, is_workday: true, below_standard: false,
+  }
+
+  // jsdom has no matchMedia; the overlay probe needs a controllable one.
+  function stubMatchMedia(matches: boolean) {
+    const mql = {
+      matches,
+      media: '(max-width: 1024px)',
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => false,
+    }
+    ;(window as unknown as { matchMedia: unknown }).matchMedia = vi.fn().mockReturnValue(mql)
+  }
+
+  afterEach(() => {
+    delete (window as unknown as { matchMedia?: unknown }).matchMedia
+  })
+
+  it('opens once when a settled answer carries citations', async () => {
+    const onToggle = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ContextRail collapsed onToggle={onToggle} />
+      </MemoryRouter>,
+    )
+    expect(onToggle).not.toHaveBeenCalled()
+
+    act(() => publishAssistantCards({ projectCards: [project], knowledgeCards: [], messageId: 'ai-1' }))
+    await waitFor(() => expect(onToggle).toHaveBeenCalledTimes(1))
+    expect(onToggle).toHaveBeenCalledWith(false)
+
+    // Each new answer gets its own one chance; a re-run for the SAME answer
+    // (the reader closed it again) must not fight them.
+    act(() => publishAssistantCards({ projectCards: [project], knowledgeCards: [], messageId: 'ai-2' }))
+    await waitFor(() => expect(onToggle).toHaveBeenCalledTimes(2))
+    expect(onToggle).toHaveBeenLastCalledWith(false)
+  })
+
+  it('does not auto-open over a narrow viewport — the handle says 新证据', async () => {
+    stubMatchMedia(true) // below 1024px the open rail would overlay the page
+    const onToggle = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ContextRail collapsed onToggle={onToggle} />
+      </MemoryRouter>,
+    )
+
+    act(() => publishAssistantCards({ projectCards: [project], knowledgeCards: [], messageId: 'ai-1' }))
+    await waitFor(() => expect(screen.getByText('新证据')).toBeTruthy())
+    expect(onToggle).not.toHaveBeenCalled()
+  })
+
+  it('overlay mode closes from the backdrop click', async () => {
+    stubMatchMedia(true)
+    const onToggle = vi.fn()
+    render(
+      <MemoryRouter initialEntries={['/']}>
+        <ContextRail collapsed={false} onToggle={onToggle} />
+      </MemoryRouter>,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: '收起上下文栏' }))
+    expect(onToggle).toHaveBeenCalledWith(true)
+  })
+})

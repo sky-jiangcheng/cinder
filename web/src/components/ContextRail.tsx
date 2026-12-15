@@ -55,6 +55,17 @@ function cardHref(item: EvidenceItem): string {
   return `/project/${pid}?tab=todos`
 }
 
+// The breakpoint where a pinned-open rail stops being layout and becomes an
+// overlay. Must match the @media rule in ContextRail.module.css.
+const OVERLAY_QUERY = '(max-width: 1024px)'
+function readOverlay(): boolean {
+  try {
+    return window.matchMedia?.(OVERLAY_QUERY).matches ?? false
+  } catch {
+    return false
+  }
+}
+
 
 interface Props {
   /** True when the rail is folded away to its handle. */
@@ -167,27 +178,73 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
     return () => { cancelled = true }
   }, [focusProjectId, cards.messageId])
 
+  // Below 1024px the rail stops taking layout width: an open rail overlays the
+  // centre page (same breakpoint as the CSS), so narrow windows never lose
+  // body columns to context. The handle's click opens the overlay; a backdrop
+  // click closes it again.
+  const [overlay, setOverlay] = useState(readOverlay)
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const mql = window.matchMedia(OVERLAY_QUERY)
+    const onChange = () => setOverlay(mql.matches)
+    mql.addEventListener?.('change', onChange)
+    return () => mql.removeEventListener?.('change', onChange)
+  }, [])
+
+  // A settled answer with citations is the rail's one content event, so while
+  // folded the rail opens ONCE for that answer — a rail that stays shut while
+  // its content happens is a handle, not a rail. Where opening would fight
+  // the reader it does not fire (narrow viewport overlays the page; a
+  // non-console route means the answer is not this page's context): the
+  // folded handle says "new evidence" instead, and the reader opens it in
+  // their own time. Re-opening for the SAME answer after the user closed it
+  // again would be the fight the guard exists for.
+  const lastEvidence = useRef('')
+  const autoOpenedFor = useRef('')
+  const [unseenEvidence, setUnseenEvidence] = useState(false)
+  useEffect(() => {
+    const hasEvidence = cards.projectCards.length > 0 || cards.knowledgeCards.length > 0
+    if (!cards.messageId || !hasEvidence) return
+    if (cards.messageId === lastEvidence.current) return
+    lastEvidence.current = cards.messageId
+    if (!collapsed) return
+    if (isConsole && !overlay && autoOpenedFor.current !== cards.messageId) {
+      autoOpenedFor.current = cards.messageId
+      onToggle(false)
+      return
+    }
+    setUnseenEvidence(true)
+  }, [cards, collapsed, overlay, isConsole, onToggle])
+  // Opening the rail is how the reader answers the hint.
+  useEffect(() => {
+    if (!collapsed) setUnseenEvidence(false)
+  }, [collapsed])
+
   if (collapsed) {
     // The folded handle is the rail's whole presence, so it carries the one
-    // number that matters: how many compiled pages are waiting for a human
-    // decision. Context reaches the user without the rail eating the page.
+    // signal that matters. New evidence outranks the pending count: it is
+    // about what just happened, not what has been waiting.
     const waiting = pending?.length ?? 0
     return (
       <button
         type="button"
         className={s.handle}
         onClick={() => onToggle(false)}
-        aria-label={t('shell.contextShow')}
-        title={t('shell.contextShow')}
+        aria-label={unseenEvidence ? t('shell.contextNewEvidence') : t('shell.contextShow')}
+        title={unseenEvidence ? t('shell.contextNewEvidence') : t('shell.contextShow')}
       >
         <Icon name="panel-right" size={16} />
-        {waiting > 0 && <span className={s.handleCount}>{waiting}</span>}
+        {unseenEvidence ? (
+          <span className={`${s.handleCount} ${s.handleNew}`}>{t('shell.contextNewEvidence')}</span>
+        ) : waiting > 0 ? (
+          <span className={s.handleCount}>{waiting}</span>
+        ) : null}
       </button>
     )
   }
 
-  return (
-    <aside className={s.rail} aria-label={t('shell.contextTitle')}>
+  const rail = (
+    <aside className={s.rail} data-overlay={overlay || undefined} aria-label={t('shell.contextTitle')}>
       <header
         className={s.head}
         onMouseDown={stripMouseDown}
@@ -348,5 +405,20 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
         )}
       </section>
     </aside>
+  )
+
+  if (!overlay) return rail
+  // Overlay mode: the backdrop is the click-away, so a wide rail never traps
+  // the reader inside context they did not ask to keep open.
+  return (
+    <>
+      <button
+        type="button"
+        className={s.backdrop}
+        aria-label={t('shell.contextHide')}
+        onClick={() => onToggle(true)}
+      />
+      {rail}
+    </>
   )
 }

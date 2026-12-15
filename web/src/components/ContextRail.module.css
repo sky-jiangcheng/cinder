@@ -53,6 +53,12 @@
   text-align: center;
 }
 
+/* The "new evidence" chip on the folded handle: a word, not a number, so it
+   gets a wider pill — but the same accent language as the count. */
+.handleNew {
+  padding: 0 7px;
+}
+
 .head {
   display: flex;
   align-items: center;
@@ -216,11 +222,28 @@
 }
 
 @media (max-width: 1024px) {
-  /* Too narrow for three columns: the centre page keeps the space. The 30px
-     handle stays — it is the only route to pending review work, and hiding it
-     made that work (and its count badge) unreachable below 1024px. */
+  /* Too narrow for three columns: an open rail OVERLAYS the centre page
+     instead of taking layout width — the reader's body text never loses
+     columns to context. The handle stays (below 1024px it is the only route
+     to pending review work) and its click opens the overlay; the backdrop
+     click closes it again. */
   .rail {
-    display: none;
+    position: fixed;
+    inset-block: 0;
+    right: 0;
+    width: var(--inspector-width);
+    z-index: 910;
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.28);
+  }
+
+  .backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 900;
+    padding: 0;
+    border: none;
+    background: rgba(0, 0, 0, 0.35);
+    cursor: default;
   }
 }
 
