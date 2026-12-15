@@ -29,9 +29,13 @@ export function apply(ctx: Context) {
 
   // Spawn the headless server if configured; the returned disposer kills it
   // when the plugin unloads (HMR / shutdown), keeping the side effect reversible.
+  // cmd/server is its own binary with NO subcommand (see its main.go: "This is
+  // its own binary, not a subcommand") — flags must come first, or Go's flag
+  // package stops at the positional word and the --port value is silently
+  // dropped, leaving the server on its default port.
   if (autoStart && binary) {
     ctx.effect(() => {
-      const child: ChildProcess = spawn(binary, ['server', '--port', String(port)], {
+      const child: ChildProcess = spawn(binary, ['--port', String(port)], {
         stdio: 'ignore',
         env: process.env,
       })

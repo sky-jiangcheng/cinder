@@ -97,6 +97,8 @@ func unregisterClient(c Client, targetDir, homeDir string) FileResult {
 		return removeMCPEntry(targetDir, filepath.Join(".vscode", "mcp.json"), "servers", c)
 	case ClientWindsurf:
 		return removeMCPEntry(homeDir, filepath.Join(".codeium", "windsurf", "mcp_config.json"), "mcpServers", c)
+	case ClientDSH:
+		return unregisterDSH(homeDir)
 	default:
 		return FileResult{Client: c, Status: StatusFailed, Note: fmt.Sprintf("unknown AI client %q", c)}
 	}
@@ -383,4 +385,111 @@ func writeWithBackup(file string, raw, out []byte) error {
 		return fmt.Errorf("cannot write %s: %v", file, err)
 	}
 	return nil
+}
+
+// unregisterDSH removes the repotory plugin block registerDSH wrote from every
+// dsh profile's cordis.patch.yml. The block is identified by the exact shape
+// registerDSH writes (comment header + "- insert:" whose next lines carry
+// "id: repotory"); a patch entry the user installed by other means — or
+// hand-pointed at a different path — keeps whatever they wrote and is reported
+// as untouched rather than guessed at.
+func unregisterDSH(homeDir string) FileResult {
+	res := FileResult{Client: ClientDSH}
+	profiles, err := dshProfileDirs(homeDir)
+	if err != nil {
+		res.Status = StatusFailed
+		res.Note = err.Error()
+		return res
+	}
+	if len(profiles) == 0 {
+		res.Status = StatusUnchanged
+		res.Note = "no dsh profiles found"
+		return res
+	}
+	var notes []string
+	var firstPath string
+	removed := 0
+	for _, patch := range profiles {
+		if firstPath == "" {
+			firstPath = patch
+		}
+		raw, err := os.ReadFile(patch)
+		if os.IsNotExist(err) {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": no patch file")
+			continue
+		}
+		if err != nil {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": read failed: "+err.Error())
+			continue
+		}
+		out, cut := cutDSHPluginBlock(string(raw))
+		if !cut {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": no registered entry")
+			continue
+		}
+		if err := writeWithBackup(patch, raw, []byte(out)); err != nil {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": "+err.Error())
+			continue
+		}
+		notes = append(notes, filepath.Base(filepath.Dir(patch))+": removed")
+		removed++
+	}
+	res.Path = firstPath
+	res.Note = strings.Join(notes, "; ")
+	switch {
+	case removed > 0:
+		res.Status = StatusRemoved
+	case len(notes) == len(profiles):
+		res.Status = StatusUnchanged
+	default:
+		res.Status = StatusFailed
+	}
+	return res
+}
+
+// cutDSHPluginBlock strips the registerDSH-written block (leading comment
+// lines plus the "- insert:" entry that registers id: repotory) from a patch
+// file. Everything before the block and from the next top-level "- " entry on
+// is kept byte-for-byte. Returns (text, true) when a block was cut.
+func cutDSHPluginBlock(text string) (string, bool) {
+	lines := strings.Split(text, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "- insert:" {
+			continue
+		}
+		// The entry id sits within the next couple of lines; deeper nesting
+		// is not ours to claim.
+		matched := false
+		for j := i + 1; j < len(lines) && j <= i+2; j++ {
+			if strings.TrimSpace(lines[j]) == "- id: repotory" {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		// Walk back over our own comment lines so the header leaves with the
+		// block it belongs to.
+		start := i
+		for start > 0 && strings.HasPrefix(strings.TrimSpace(lines[start-1]), "#") {
+			start--
+		}
+		// The block ends at the next top-level list item (a line starting
+		// with "- " at column zero) or the end of the file.
+		end := len(lines)
+		for j := i + 1; j < len(lines); j++ {
+			if strings.HasPrefix(lines[j], "- ") {
+				end = j
+				break
+			}
+		}
+		// Also drop a trailing blank line left behind at the seam.
+		for end < len(lines) && strings.TrimSpace(lines[end]) == "" && end+1 >= len(lines) {
+			end++
+		}
+		out := strings.Join(append(lines[:start:start], lines[end:]...), "\n")
+		return out, true
+	}
+	return text, false
 }

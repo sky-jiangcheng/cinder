@@ -59,23 +59,24 @@ const (
 	ClientCursor   Client = "cursor"
 	ClientVSCode   Client = "vscode"
 	ClientWindsurf Client = "windsurf"
+	ClientDSH      Client = "dsh"
 )
 
 // AllClients is the set the CLI registers by default. The desktop app lets the
 // user pick, because each of these files lands in the user's project (or, for
 // Windsurf, in their home directory) and that is not a decision to make for
 // them.
-var AllClients = []Client{ClientClaude, ClientCursor, ClientVSCode, ClientWindsurf}
+var AllClients = []Client{ClientClaude, ClientCursor, ClientVSCode, ClientWindsurf, ClientDSH}
 
 // ParseClient validates one client name. The frontend sends strings, so the
 // set is checked here rather than trusted.
 func ParseClient(name string) (Client, error) {
 	c := Client(strings.ToLower(strings.TrimSpace(name)))
 	switch c {
-	case ClientClaude, ClientCursor, ClientVSCode, ClientWindsurf:
+	case ClientClaude, ClientCursor, ClientVSCode, ClientWindsurf, ClientDSH:
 		return c, nil
 	}
-	return "", fmt.Errorf("unknown AI client %q (known: claude, cursor, vscode, windsurf)", name)
+	return "", fmt.Errorf("unknown AI client %q (known: claude, cursor, vscode, windsurf, dsh)", name)
 }
 
 // Status is what happened to one file.
@@ -144,6 +145,12 @@ type Options struct {
 	// because writing into the user's own tracked files is not a decision to
 	// make for them.
 	WithInstructions bool
+	// DSHPluginDir points at the dsh-plugin-repotory checkout whose
+	// src/index.ts the DSH registration loads through the profile's
+	// cordis.patch.yml. Empty falls back to REPOTORY_DSH_PLUGIN_DIR; if both
+	// are empty the DSH branch reports a failed-with-guidance result rather
+	// than guessing a path.
+	DSHPluginDir string
 	// InstructionsOnly narrows the registration to the instruction block alone:
 	// no client config files, no hook, and — the point — no dependency on the
 	// repotory-mcp binary being installed. It backs the collected-project
@@ -214,8 +221,17 @@ func Register(opts Options) (*Report, error) {
 		if len(clients) == 0 {
 			clients = AllClients
 		}
+		// DSH has no MCP config file: its extension point is the cordis plugin
+		// registry, and the plugin that serves it (dsh-plugin-repotory) lives
+		// in a Cinder checkout, not next to the binaries. The explicit option
+		// wins, then the env var; empty means the DSH branch reports a clear
+		// failed-with-guidance result instead of guessing.
+		dshPluginDir := opts.DSHPluginDir
+		if dshPluginDir == "" {
+			dshPluginDir = os.Getenv("REPOTORY_DSH_PLUGIN_DIR")
+		}
 		for _, c := range clients {
-			res := registerClient(c, abs, home, bin)
+			res := registerClient(c, abs, home, bin, dshPluginDir)
 			if res.Status == StatusFailed {
 				report.Warnings = append(report.Warnings, res.Note)
 			}
@@ -252,7 +268,7 @@ func Register(opts Options) (*Report, error) {
 }
 
 // registerClient writes one client's config file.
-func registerClient(c Client, targetDir, homeDir, bin string) FileResult {
+func registerClient(c Client, targetDir, homeDir, bin, dshPluginDir string) FileResult {
 	switch c {
 	case ClientClaude:
 		return writeMCPConfig(targetDir, ".mcp.json", "mcpServers", c, bin)
@@ -262,9 +278,148 @@ func registerClient(c Client, targetDir, homeDir, bin string) FileResult {
 		return writeMCPConfig(targetDir, filepath.Join(".vscode", "mcp.json"), "servers", c, bin)
 	case ClientWindsurf:
 		return writeMCPConfig(homeDir, filepath.Join(".codeium", "windsurf", "mcp_config.json"), "mcpServers", c, bin)
+	case ClientDSH:
+		return registerDSH(homeDir, dshPluginDir)
 	default:
 		return FileResult{Client: c, Status: StatusFailed, Note: fmt.Sprintf("unknown AI client %q", c)}
 	}
+}
+
+// dshPluginEntry is the cordis.patch.yml insert block the DSH registration
+// writes. The `name` targets the plugin's TypeScript entry directly: dsh
+// loads TypeScript natively and resolves the entry against its own runtime,
+// so no build step is involved (README of dsh-plugin-repotory, 方式一).
+func dshPluginEntry(pluginDir string) string {
+	return "# Cinder 知识层插件（dsh-plugin-repotory）：把 Cinder 的项目上下文 / 概览 / 全文检索\n" +
+		"# 三个工具暴露给 DSH。服务生命周期由插件托管（REPOTORY_SERVER_BIN 指向 cinder-server\n" +
+		"# 时自启；未设置时需自行启动 headless 服务）。\n" +
+		"- insert:\n" +
+		"  - id: repotory\n" +
+		"    name: '" + filepath.ToSlash(filepath.Join(pluginDir, "src", "index.ts")) + "'\n"
+}
+
+// dshPatchHeader is the file header written when a profile has no
+// cordis.patch.yml yet — the same contract line dsh itself writes for a fresh
+// profile, so the file looks native from birth.
+const dshPatchHeader = `# Your patch layer for this dsh profile, applied after every bundle layer:
+# a top-level YAML array of loader patch entries (id-targeted config
+# overrides, disables, and insert lists; !!js expressions allowed).
+`
+
+// registerDSH appends the repotory plugin entry to every dsh profile's
+// cordis.patch.yml (ADR-0083). Unlike the MCP-config clients, DSH has no
+// per-project config: profiles live under ~/.dsh/profiles/<name>/ and every
+// one of them gets the entry, because a user may run several profiles and
+// "register" is not the place to guess which one they meant.
+//
+// The merge is deliberately TEXT-level, not YAML round-trip: patch files are
+// user-edited documents that may carry comments and `!!js` expressions, and a
+// parse-rewrite would silently drop both. Idempotence keys off the literal
+// `id: repotory` marker: present means registered (whatever path it points
+// at — an entry the user hand-pointed elsewhere is theirs, not ours to move).
+func registerDSH(homeDir, pluginDir string) FileResult {
+	res := FileResult{Client: ClientDSH}
+	pluginDir = strings.TrimSpace(pluginDir)
+	// The plugin dir is only needed when a profile actually lacks the entry:
+	// a user who registered it by hand (possibly pointing elsewhere) must get
+	// "unchanged", not a failed lookup for a path they never configured.
+	var pluginErr string
+	if pluginDir == "" {
+		pluginErr = "dsh plugin directory unknown: set Options.DSHPluginDir or REPOTORY_DSH_PLUGIN_DIR " +
+			"(a dsh-plugin-repotory checkout), or install permanently with `pnpm dsh plugin add`"
+	} else if _, err := os.Stat(filepath.Join(pluginDir, "src", "index.ts")); err != nil {
+		pluginErr = fmt.Sprintf("dsh plugin dir %s has no src/index.ts: %v", pluginDir, err)
+	}
+	profiles, err := dshProfileDirs(homeDir)
+	if err != nil {
+		res.Status = StatusFailed
+		res.Note = err.Error()
+		return res
+	}
+	if len(profiles) == 0 {
+		res.Status = StatusFailed
+		res.Note = fmt.Sprintf("no dsh profiles found under %s (expected <profile>/cordis.yml)",
+			filepath.ToSlash(filepath.Join(homeDir, ".dsh", "profiles")))
+		return res
+	}
+
+	block := dshPluginEntry(pluginDir)
+	var notes []string
+	var firstPath string
+	changed, failed := 0, 0
+	for _, patch := range profiles {
+		if firstPath == "" {
+			firstPath = patch
+		}
+		raw, err := os.ReadFile(patch)
+		if err != nil && !os.IsNotExist(err) {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": read failed: "+err.Error())
+			failed++
+			continue
+		}
+		if strings.Contains(string(raw), "id: repotory") {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": already registered")
+			continue
+		}
+		if pluginErr != "" {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": not registered — "+pluginErr)
+			failed++
+			continue
+		}
+		var out string
+		if len(raw) == 0 {
+			out = dshPatchHeader + "\n" + block
+		} else {
+			text := string(raw)
+			if !strings.HasSuffix(text, "\n") {
+				text += "\n"
+			}
+			out = text + "\n" + block
+		}
+		if err := writeWithBackup(patch, raw, []byte(out)); err != nil {
+			notes = append(notes, filepath.Base(filepath.Dir(patch))+": "+err.Error())
+			failed++
+			continue
+		}
+		notes = append(notes, filepath.Base(filepath.Dir(patch))+": patched")
+		changed++
+	}
+	res.Path = firstPath
+	res.Note = strings.Join(notes, "; ")
+	switch {
+	case changed > 0:
+		res.Status = StatusUpdated
+	case failed > 0:
+		res.Status = StatusFailed
+	default:
+		res.Status = StatusUnchanged
+	}
+	return res
+}
+
+// dshProfileDirs returns the cordis.patch.yml paths of every dsh profile under
+// ~/.dsh/profiles — a directory counts as a profile when it holds cordis.yml,
+// the profile root marker.
+func dshProfileDirs(homeDir string) ([]string, error) {
+	root := filepath.Join(homeDir, ".dsh", "profiles")
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("cannot read %s: %w", root, err)
+	}
+	var out []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(root, e.Name(), "cordis.yml")); err != nil {
+			continue // not a profile root
+		}
+		out = append(out, filepath.Join(root, e.Name(), "cordis.patch.yml"))
+	}
+	return out, nil
 }
 
 // serverEntry is the MCP server stanza. Field order is fixed by the struct so

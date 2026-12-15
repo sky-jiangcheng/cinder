@@ -181,6 +181,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       case 'cursor': return t('settings.agentClientCursor')
       case 'vscode': return t('settings.agentClientVSCode')
       case 'windsurf': return t('settings.agentClientWindsurf')
+      case 'dsh': return t('settings.agentClientDSH')
       default: return name
     }
   }

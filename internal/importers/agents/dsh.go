@@ -52,9 +52,10 @@ func parseDSH(r io.Reader) (Session, error) {
 	// Chunks whose type we do not recognise but which do carry text. Kept apart
 	// from LastAssistantText so a known text chunk always wins; a session whose
 	// only content is an unknown-but-textual chunk still gets a summary line
-	// instead of an empty handoff. Local DSH sessions so far are all transport
-	// failures (no text at all), so this was written against the event schema
-	// rather than a captured success — see TODO 2.5 残留.
+	// instead of an empty handoff. Validated end to end against a real local
+	// session on 2026-12-15 (capture --agent dsh → handoff note with body): the
+	// "written against the event schema, never against a captured success"
+	// caveat no longer holds.
 	var looseText string
 	sc := bufio.NewScanner(r)
 	sc.Buffer(make([]byte, 0, 64*1024), 8<<20)
