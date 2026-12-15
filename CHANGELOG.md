@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **模型把内联工具调用标记当正文吐出（DSML 方言，2026-12-15）**：工具启用的 ask 里，DeepSeek 系网关模型把工具调用作为正文里的 DSML 标记返回（`<｜DSML｜ invoke name="…">`，全角竖线 U+FF5C），而内联解析只认 nemotron 的 ASCII `<tool_call>` 格式——解析为空，循环把正文当最终答案，原始标记直达用户界面。`InlineToolCalls` 改为方言分派：新增 `dsmlToolCalls`（同时收全角与 ASCII 竖线变体；参数带 `string="true|false"` 属性，`false` 时值转 JSON number，否则工具 handler 的类型化 unmarshal 会拒收；仅精确匹配，不做模糊解析），nemotron 解析器原样保留为第一个方言。`ContentWithoutInlineCalls` 同步剥离 DSML 块，避免混排散文把标记留在答案里。测试用真实泄漏原文作 fixture：string 参数、number 参数、ASCII 竖线变体、未闭合、纯文本各有断言。
+
 ## [2.51.0] - 2026-12-15
 
 ### 新增

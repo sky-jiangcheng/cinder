@@ -657,6 +657,77 @@ func TestInlineToolCallsParse(t *testing.T) {
 	}
 }
 
+// The DSML dialect: a DeepSeek-family gateway model (2026-12-15, live) answers
+// a tool-enabled ask with its special-token markup in CONTENT —
+// `<｜DSML｜ invoke name="tool">` blocks whose parameters carry a
+// `string="true|false"` attribute marking text vs number. Full-width pipes are
+// that family's token style. Same incident shape as the nemotron form above:
+// right tool, right arguments, executed by nobody — raw markup as the answer.
+func TestInlineToolCallsDSML(t *testing.T) {
+	raw := "<｜DSML｜ calls> <｜DSML｜ invoke name=\"grep_code\"> <｜DSML｜ parameter name=\"file_glob\" string=\"true\">*.java</｜DSML｜ parameter> <｜DSML｜ parameter name=\"pattern\" string=\"true\">CaptchaService captchaService</｜DSML｜ parameter> <｜DSML｜ parameter name=\"repo_path\" string=\"true\">/tmp/CBiPay</｜DSML｜ parameter> </｜DSML｜ invoke> <｜DSML｜ invoke name=\"read_source_file\"> <｜DSML｜ parameter name=\"end_line\" string=\"false\">160</｜DSML｜ parameter> <｜DSML｜ parameter name=\"file_path\" string=\"true\">src/main/java/demo/Forget.java</｜DSML｜ parameter> <｜DSML｜ parameter name=\"start_line\" string=\"false\">100</｜DSML｜ parameter> </｜DSML｜ invoke> </｜DSML｜ calls>"
+	calls := aitools.InlineToolCalls(raw)
+	if len(calls) != 2 {
+		t.Fatalf("parsed %d calls, want 2", len(calls))
+	}
+	if calls[0].Function.Name != "grep_code" || calls[1].Function.Name != "read_source_file" {
+		t.Errorf("names = %q, %q", calls[0].Function.Name, calls[1].Function.Name)
+	}
+	var first map[string]any
+	if err := json.Unmarshal([]byte(calls[0].Function.Arguments), &first); err != nil {
+		t.Fatalf("arguments not JSON: %v", err)
+	}
+	if first["file_glob"] != "*.java" || first["repo_path"] != "/tmp/CBiPay" {
+		t.Errorf("string args = %v", first)
+	}
+	var second map[string]any
+	if err := json.Unmarshal([]byte(calls[1].Function.Arguments), &second); err != nil {
+		t.Fatalf("arguments not JSON: %v", err)
+	}
+	// string="false" must arrive as a JSON number, or the tool handler's typed
+	// unmarshal rejects it.
+	if n, ok := second["start_line"].(float64); !ok || n != 100 {
+		t.Errorf("start_line = %v (%T), want number 100", second["start_line"], second["start_line"])
+	}
+	if n, ok := second["end_line"].(float64); !ok || n != 160 {
+		t.Errorf("end_line = %v (%T), want number 160", second["end_line"], second["end_line"])
+	}
+	if second["file_path"] != "src/main/java/demo/Forget.java" {
+		t.Errorf("file_path = %v", second["file_path"])
+	}
+	// The ASCII-pipe variant is the same dialect with normalized tokens.
+	ascii := "<|DSML| invoke name=\"grep_code\"> <|DSML| parameter name=\"pattern\" string=\"true\">sendSms</|DSML| parameter> </|DSML| invoke>"
+	asciiCalls := aitools.InlineToolCalls(ascii)
+	if len(asciiCalls) != 1 || asciiCalls[0].Function.Name != "grep_code" {
+		t.Fatalf("ASCII variant parsed as %v", asciiCalls)
+	}
+	var args map[string]any
+	if err := json.Unmarshal([]byte(asciiCalls[0].Function.Arguments), &args); err != nil {
+		t.Fatalf("arguments not JSON: %v", err)
+	}
+	if args["pattern"] != "sendSms" {
+		t.Errorf("args = %v", args)
+	}
+	if calls := aitools.InlineToolCalls("<｜DSML｜ invoke name=\"grep_code\"> <｜DSML｜ parameter name=\"pattern\" string=\"true\">open</｜DSML｜ parameter>"); len(calls) != 0 {
+		t.Errorf("unclosed DSML invoke parsed as %v", calls)
+	}
+	if calls := aitools.InlineToolCalls("plain answer, no markup"); len(calls) != 0 {
+		t.Errorf("plain text parsed as %v", calls)
+	}
+}
+
+// A mixed turn (prose around a DSML call) must not repeat the special-token
+// syntax around the answer when the turn is salvaged as text.
+func TestContentWithoutInlineCallsStripsDSML(t *testing.T) {
+	mixed := "我先查一下。<｜DSML｜ invoke name=\"grep_code\"> <｜DSML｜ parameter name=\"pattern\" string=\"true\">captcha</｜DSML｜ parameter> </｜DSML｜ invoke></｜DSML｜ calls>查完了，结论如下。"
+	got := aitools.ContentWithoutInlineCalls(mixed)
+	if strings.Contains(got, "DSML") || strings.Contains(got, "grep_code") {
+		t.Errorf("markup survived stripping: %q", got)
+	}
+	if !strings.Contains(got, "结论如下") {
+		t.Errorf("prose lost: %q", got)
+	}
+}
+
 // End to end through the non-streaming loop: the inline form must execute and
 // feed the result back, exactly like a native tool_calls turn.
 func TestAskWithToolsRunsInlineContentCalls(t *testing.T) {
