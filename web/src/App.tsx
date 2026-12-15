@@ -1,16 +1,18 @@
-import { lazy, Suspense, type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, type ReactNode, useEffect, useRef, useState } from 'react'
 import { BrowserRouter, HashRouter, Navigate, Routes, Route, useLocation, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import CommandPalette from './components/CommandPalette'
 import ToastHost, { type ToastItem } from './components/Toast'
 import { listenImportCompleted } from './api/transport'
-import { applyTheme, getStoredTheme, listenSystemTheme, storeTheme, type ThemeMode } from './utils/theme'
+import { applyDensity, applyPalette, applyTheme, getStoredDensity, getStoredPalette, getStoredTheme, listenSystemTheme, storeTheme, type ThemeMode } from './utils/theme'
 import { stripDoubleClick, stripMouseDown } from './utils/windowTitlebar'
 import ErrorBoundary from './components/ErrorBoundary'
 import { getConnectionKind, subscribeConnection, startHealthPoll, isDesktopRuntime } from './api/transport'
 import { startUpdateCheck } from './api/updateStatus'
 import UpdateDownloadUI from './components/UpdateDownloadUI'
 import SideRail from './components/SideRail'
+import TopBar from './components/TopBar'
+import StatusBar from './components/StatusBar'
 import ContextRail from './components/ContextRail'
 import FirstRunGuide from './components/FirstRunGuide'
 import { ToastContext } from './hooks/useToast'
@@ -167,6 +169,12 @@ function App() {
   useEffect(() => {
     const mode = getStoredTheme()
     applyTheme(mode)
+    // Palette and density are attributes of their own, so a stored choice has
+    // to be re-applied on launch — without this the first paint falls back to
+    // :root (graphite / comfortable) and the app visibly changes style the
+    // moment the user opens Settings.
+    applyPalette(getStoredPalette())
+    applyDensity(getStoredDensity())
     return listenSystemTheme(() => {
       if (getStoredTheme() === 'system') applyTheme('system')
     })
@@ -229,10 +237,7 @@ function App() {
       {/* Lets any descendant confirm a side effect (copy path, save AI answer)
           without App having to thread a callback down to it. */}
       <ToastContext.Provider value={pushToast}>
-        <div
-          className="app"
-          style={{ '--context-rail-offset': contextCollapsed ? 'var(--context-rail-collapsed-width)' : 'var(--context-rail-width)' } as CSSProperties}
-        >
+        <div className="app">
           {connBanner && (
             <div className="conn-banner" role="alert" aria-live="polite">{connBanner}</div>
           )}
@@ -249,12 +254,18 @@ function App() {
                 onMouseDown={stripMouseDown}
                 onDoubleClick={stripDoubleClick}
               />
+              <TopBar
+                onOpenPalette={() => setPaletteOpen(true)}
+                inspectorCollapsed={contextCollapsed}
+                onToggleInspector={() => toggleContextRail(!contextCollapsed)}
+              />
               <main id="main-content" className={s.mainContent} tabIndex={-1}>
                 <RoutedApp />
               </main>
             </div>
             <ContextRail collapsed={contextCollapsed} onToggle={toggleContextRail} />
           </div>
+          <StatusBar />
           <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
           <ToastHost toasts={toasts} onDismiss={(id) => setToasts(prev => prev.filter(x => x.id !== id))} />
           {/* The floating robot is gone (2026-11-17, product decision): the

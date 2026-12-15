@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { cssVar } from '../utils/theme'
-import { useTheme } from '../hooks/useTheme'
+import { useAppearanceKey } from '../hooks/useTheme'
 import s from './GoalRing.module.css'
 
 interface Props {
@@ -22,7 +22,11 @@ interface Props {
  * is read.
  */
 export default function GoalRing({ value, goal, size = 80, stroke = 7, label, sublabel }: Props) {
-  useTheme()
+  // The arc reads tokens by name, so the memo must be invalidated by every
+  // appearance axis — not just the light/dark flip. Palette and density change
+  // the resolved values too, and without them in the deps the ring keeps
+  // painting the palette it was first rendered in.
+  const appearance = useAppearanceKey()
 
   const { radius, circumference, offset, pct, arcColor, trackColor } = useMemo(() => {
     const v = value || 0
@@ -46,7 +50,10 @@ export default function GoalRing({ value, goal, size = 80, stroke = 7, label, su
           : cssVar('--text-tertiary'),
       trackColor: cssVar('--bg-tertiary'),
     }
-  }, [value, goal, size, stroke])
+  // `appearance` is not read inside the memo — it is the invalidation key that
+  // makes cssVar() run again after an appearance change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value, goal, size, stroke, appearance])
 
   return (
     <div className={s.ring} style={{ width: size, height: size }}>

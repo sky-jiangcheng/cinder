@@ -9,6 +9,7 @@ import type {
   QueryProjectStatsBatchResult,
   AgentSetupReport,
   AgentInstructionsStatus,
+  AgentInstructionsRefreshReport,
   AppConfig,
   BackupCopyTargetReport,
   CompileJob,
@@ -988,6 +989,17 @@ export function installAgentInstructions(projectId: number): Promise<AgentSetupR
     method: 'InstallAgentInstructions',
     args: [projectId],
   }).then(d => d ?? { code: '', blocking: false, binary: '', files: [] })
+}
+
+/**
+ * One-shot refresh of the managed block across every collected project. The
+ * explicit twin of the scan-time write — ignores agent_instructions_auto,
+ * counts each outcome, and never aborts on one read-only file.
+ */
+export function refreshAllAgentInstructions(): Promise<AgentInstructionsRefreshReport> {
+  return call<AgentInstructionsRefreshReport>({
+    method: 'RefreshAllAgentInstructions',
+  }).then(d => d ?? { total: 0, written: 0, unchanged: 0, skipped: 0, failed: 0 })
 }
 
 // --- Plugins -------------------------------------------------------------------------------

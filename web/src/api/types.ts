@@ -1093,6 +1093,18 @@ export interface AgentInstructionsStatus {
   missing: string[]
 }
 
+/**
+ * Result of a one-shot refresh across every collected project (ADR-0081).
+ * Counts are mutually exclusive: total == written + unchanged + skipped + failed.
+ */
+export interface AgentInstructionsRefreshReport {
+  total: number
+  written: number
+  unchanged: number
+  skipped: number
+  failed: number
+}
+
 // --- incremental code review (ADR-0053) -------------------------------------
 
 /** Severity of one finding. Strings, not numbers: they are stored verbatim. */

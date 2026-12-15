@@ -84,27 +84,10 @@
 /* Seven columns are wider than a narrow settings pane. Scrolling the table
  * inside its own box (rather than letting it widen the page) keeps the verdict
  * column reachable instead of clipped at the viewport edge. */
+/* Table chrome (surface, row height, hairlines) lives in the shared
+   .data-table-wrap / .data-table primitives; only the local margin stays. */
 .auditTableWrap {
-  margin-top: 12px;
-  overflow-x: auto;
-}
-
-.auditTable {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 12px;
-}
-
-.auditTable th,
-.auditTable td {
-  padding: 6px 8px;
-  text-align: left;
-  border-bottom: 1px solid var(--border-subtle);
-}
-
-.auditTable th {
-  font-weight: 500;
-  color: var(--text-secondary);
+  margin-top: var(--space-3);
 }
 
 .auditTime {

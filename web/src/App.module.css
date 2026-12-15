@@ -1,8 +1,9 @@
-/* App 外壳（三栏：左导航轨 / 中内容 / 右上下文轨）— 组件独占样式。
+/* App 外壳（五区：左导航轨 / 顶栏 / 主区 / 右检查器 / 底部状态栏）— 组件独占样式。
    边界判据：skip-link / main-content / shell 全站只被 App.tsx 引用
    （main-content 另有一个 id 同名，那是 #main-content 锚点，不属样式）。
-   导航轨本身的样式在 components/SideRail.module.css，右栏在
-   components/ContextRail.module.css。
+   导航轨本身的样式在 components/SideRail.module.css，顶栏在
+   components/TopBar.module.css，右栏在 components/ContextRail.module.css，
+   状态栏在 components/StatusBar.module.css。
 */
 .skipLink {
   position: absolute;
@@ -24,7 +25,8 @@
 }
 
 /* 左 / 中 / 右三栏。min-height:0 是必需的：.app 是 100vh 的固定框架，
-   没有它，中栏的滚动容器会被内容撑高，整页跟着长。 */
+   没有它，中栏的滚动容器会被内容撑高，整页跟着长。状态栏在 .shell 之外，
+   所以它是 .app 的第二个 flex 子项，天然贴着底边。 */
 .shell {
   flex: 1;
   display: flex;
@@ -41,7 +43,7 @@
   --window-controls-inset: 28px;
 }
 
-/* 中栏：顶部一条拖拽带 + 下面滚动的内容。 */
+/* 中栏：顶部一条拖拽带 + 顶栏 + 下面滚动的内容。 */
 .mainColumn {
   flex: 1;
   min-width: 0;

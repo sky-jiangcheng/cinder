@@ -2,7 +2,7 @@
    Exclusive to components/ContextRail.tsx. */
 
 .rail {
-  width: var(--context-rail-width);
+  width: var(--inspector-width);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -18,7 +18,7 @@
 /* Collapsed: a slim strip on the right edge that brings the rail back. */
 .handle {
   flex-shrink: 0;
-  width: var(--context-rail-collapsed-width);
+  width: var(--inspector-collapsed-width);
   align-self: stretch;
   display: flex;
   flex-direction: column;
@@ -68,26 +68,6 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
   color: var(--text-tertiary);
-}
-
-.collapseBtn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  --wails-draggable: none;
-  transition: color var(--transition-fast), background var(--transition-fast);
-}
-
-.collapseBtn:hover {
-  color: var(--text-primary);
-  background: var(--bg-tertiary);
 }
 
 .block {

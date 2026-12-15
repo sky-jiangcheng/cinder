@@ -13,26 +13,27 @@
    Buttons
    ============================================ */
 
-/* Every button is a fixed-height box driven by --control-h, not by whatever
-   line-height the element happens to inherit.
+/* Every button is a fixed-height box driven by the density token
+   --control-h, not by whatever line-height the element happens to inherit.
 
    The reason: `.btn` is applied to both <button> and <a>. A <button> uses the
    UA's `line-height: normal` while an <a> inherits the body's 1.6 — so the
    same class rendered 36px on a button and 38.8px on a link. Side by side in
    an action row they read as the same control at slightly different sizes,
    which is exactly the "off by a hair" feel. One explicit height + one
-   explicit line-height makes every button identical regardless of tag. */
+   explicit line-height makes every button identical regardless of tag, and
+   makes compact mode a single token change (no per-component overrides). */
 .btn {
-  --control-h: 34px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: var(--space-1);
   height: var(--control-h);
-  padding: 0 16px;
+  padding: 0 var(--space-3);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
-  font-size: 13px;
+  font-size: var(--text-body);
   line-height: 1;
   font-weight: 500;
   cursor: pointer;
@@ -64,16 +65,19 @@
 }
 
 
+/* A filled button uses the FILL token, not the line token: in dark mode the
+   line has to be light to read on the ground, but white text needs a deep
+   field. These are two different jobs and two different tokens. */
 .btn-primary {
-  background: var(--accent);
-  color: var(--bg-secondary);
-  border-color: var(--accent);
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
+  border-color: var(--accent-fill);
 }
 
 
 .btn-primary:hover {
-  background: var(--accent-light);
-  border-color: var(--accent-light);
+  background: var(--accent-fill-hover);
+  border-color: var(--accent-fill-hover);
 }
 
 
@@ -100,14 +104,12 @@
 }
 
 
-/* The small variant steps down to a 28px control. It is a fixed height for
-   the same reason as .btn — .btn-sm was `padding: 5px 12px` on a 12px font,
-   which lands within a pixel or two of its neighbours' heights depending on
-   the tag. */
+/* The small variant follows --control-h-sm, so compact mode takes it from
+   24px to 20px along with every other small control. */
 .btn-sm {
-  --control-h: 28px;
-  padding: 0 12px;
-  font-size: 12px;
+  height: var(--control-h-sm);
+  padding: 0 var(--space-2);
+  font-size: var(--text-small);
   border-radius: var(--radius-sm);
 }
 
@@ -150,11 +152,11 @@
   border: none;
   background: none;
   cursor: pointer;
-  /* Square hit area, fixed size — these sit in dense rows (level −/+, note
-     actions) where a 24px-tall icon button next to a 28px chip looked
-     accidental. 28px matches .btn-sm, which is its usual neighbour. */
-  width: 28px;
-  height: 28px;
+  /* Square hit area sized off the density scale — these sit in dense rows
+     (level −/+, note actions) next to small chips, so they must shrink with
+     the same switch instead of staying 28px in compact mode. */
+  width: var(--control-h);
+  height: var(--control-h);
   padding: 0;
   font-size: 12px;
   color: var(--text-muted);
@@ -204,15 +206,35 @@
 .date-input,
 .sort-select,
 .cmdk-input {
-  padding: 9px 14px;
+  box-sizing: border-box;
+  padding: 0 var(--space-3);
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
-  font-size: 13px;
+  font-size: var(--text-body);
   outline: none;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
   font-family: inherit;
   background: var(--bg-secondary);
   color: var(--text-primary);
+}
+
+/* Single-line controls take their height from the density scale. A textarea
+   is deliberately excluded: pinning it to --control-h would clip typed text
+   to one line. */
+.form-input,
+.form-select,
+.search-input,
+.note-title-input,
+.note-tags-input,
+.date-input,
+.sort-select,
+.cmdk-input {
+  height: var(--control-h);
+}
+
+.note-textarea {
+  padding: var(--space-2) var(--space-3);
+  resize: vertical;
 }
 
 .form-input:hover,
@@ -324,20 +346,20 @@ input[type="number"].form-input {
    Cards, panels, badges
    ============================================ */
 
+/* Resting surfaces are separated by a hairline, not by a shadow — shadows
+   are reserved for layers that actually float (menus, dialogs, toasts). */
 .card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-md);
 }
 
 
 .panel-section {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  padding: 20px;
+  border-radius: var(--radius-md);
+  padding: var(--space-5);
 }
 
 
@@ -363,11 +385,10 @@ input[type="number"].form-input {
 
 .empty-state {
   text-align: center;
-  padding: 48px 28px;
+  padding: var(--space-7) var(--space-5);
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-md);
 }
 
 
@@ -437,10 +458,10 @@ input[type="number"].form-input {
 
 
 .tab-btn {
-  padding: 10px 20px;
+  padding: var(--space-2) var(--space-4);
   border: none;
   background: none;
-  font-size: 14px;
+  font-size: var(--text-body);
   cursor: pointer;
   color: var(--text-tertiary);
   border-bottom: 2px solid transparent;
@@ -484,18 +505,24 @@ input[type="number"].form-input {
 }
 
 @media (max-width: 640px) {
-  .tab-btn { padding: 10px 14px;
-    font-size: 13px; }
+  .tab-btn {
+    padding: var(--space-2) var(--space-3);
+    font-size: var(--text-small);
+  }
 }
 
 
 
+/* Segmented control primitive. One group field with one raised segment; the
+   member height tracks --control-h so compact mode does not leave a tall
+   island in an otherwise dense toolbar. */
 .filter-toggle {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   background: var(--bg-tertiary);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
-  padding: 3px;
+  padding: 2px;
   gap: 2px;
   flex-shrink: 0;
 }
@@ -503,11 +530,12 @@ input[type="number"].form-input {
 
 
 .filter-btn {
-  padding: 5px 14px;
+  height: calc(var(--control-h) - 6px);
+  padding: 0 var(--space-3);
   border: none;
   background: transparent;
   color: var(--text-secondary);
-  font-size: 13px;
+  font-size: var(--text-small);
   font-weight: 500;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -530,6 +558,53 @@ input[type="number"].form-input {
   background: var(--bg-secondary);
   color: var(--text-primary);
   box-shadow: var(--shadow-sm);
+}
+
+/* ==== 表格基元 ==== */
+/* Tables are the densest surface in a workbench. Row height comes from
+   --row-h so compact mode compresses every data grid with one switch; cell
+   dividers use the decorative hairline token, not the 3:1 control border. */
+.data-table-wrap {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: auto;
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-small);
+}
+
+.data-table th,
+.data-table td {
+  height: var(--row-h);
+  padding: 0 var(--space-3);
+  text-align: left;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.data-table th {
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+  font-size: var(--text-small);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.data-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.data-table tbody tr:hover td {
+  background: var(--bg-hover);
+}
+
+.data-table .num,
+.data-table .right {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ==== 来自 components/messages.css ==== */

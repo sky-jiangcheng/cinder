@@ -5,6 +5,14 @@
     "dashboard": "Dashboard",
     "settings": "Settings",
     "searchLabel": "Open search (⌘K)",
+    "searchPlaceholder": "Search or ask…",
+    "railCollapse": "Collapse rail",
+    "railExpand": "Expand rail",
+    "groups": {
+      "workspace": "Workspace",
+      "review": "Review",
+      "system": "System"
+    },
     "main": "Main navigation",
     "language": "Switch language",
     "review": "Review",
@@ -23,6 +31,7 @@
   },
   "shell": {
     "contextTitle": "Context",
+    "breadcrumb": "Breadcrumb",
     "contextHide": "Collapse the context rail",
     "contextShow": "Expand the context rail",
     "answerProjects": "Projects in this answer",
@@ -225,7 +234,10 @@
     "reposShort": "Repos",
     "tablistLabel": "Dashboard views",
     "tabProjects": "Projects",
-    "tabSessions": "Sessions"
+    "tabSessions": "Sessions",
+    "refreshInstructions": "Update agent files",
+    "refreshingInstructions": "Updating agent files…",
+    "instructionsRefreshed": "Agent files updated: {{written}} written, {{unchanged}} current, {{skipped}} skipped, {{failed}} failed."
   },
   "knowledge": {
     "title": "Knowledge Base",
@@ -365,7 +377,25 @@
     "saveAuthor": "Save author",
     "authorSaved": "Author configuration saved",
     "enterAuthor": "Please enter a Git author name",
-    "appearanceDesc": "Choose your preferred interface theme.",
+    "appearanceDesc": "Pick a colour family, a light or dark mode, and how tightly rows are packed.",
+    "paletteTitle": "Colour family",
+    "paletteDesc": "Sets colours, heading typeface and corner radius. Layout and density stay the same.",
+    "palettes": {
+      "graphite": "Graphite",
+      "graphiteDesc": "Neutral slate blue on grey — the default workbench look",
+      "warm": "Warm paper",
+      "warmDesc": "Ink on paper with an ember accent and serif headings"
+    },
+    "modeTitle": "Mode",
+    "modeDesc": "Shown in the colour family selected above.",
+    "densityTitle": "Density",
+    "densityDesc": "Row and control heights. Applies to every colour family.",
+    "densities": {
+      "comfortable": "Comfortable",
+      "comfortableDesc": "32px rows — more air between items",
+      "compact": "Compact",
+      "compactDesc": "26px rows — more items on screen"
+    },
     "themes": {
       "light": "Bright side of the moon",
       "lightDesc": "Always use light theme",
@@ -549,7 +579,7 @@
       "scan": "Cinder discovers local Git repositories under these directories",
       "standards": "Set the daily line goal and scan depth used by the dashboard",
       "authors": "Identifies you in commit records so personal output is counted",
-      "appearance": "Choose light, dark, or follow the system",
+      "appearance": "Choose a colour family, light or dark mode, and row density",
       "plugins": "Manage knowledge sources, global-memory targets and session capture",
       "ai": "Configure the chat endpoint, semantic search (embedding & vector store), session capture, and the wiki compile and model-check gates",
       "actions": "Trigger a full rescan or import past memories on demand",

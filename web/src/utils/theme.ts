@@ -1,5 +1,19 @@
 export type ThemeMode = 'light' | 'dark' | 'system'
 
+/**
+ * Appearance is three independent axes, each written to its own attribute on
+ * <html>:
+ *   data-palette  which colour family (graphite = neutral workbench default,
+ *                 warm = ADR-0050 ink/paper/ember)
+ *   data-theme    light or dark — the name is kept because 17 selectors, the
+ *                 useTheme() hook and two CSS gate tests already read it
+ *   data-density  row/control heights — never colours
+ * Palette may only override colour, display font and radius tokens; layout and
+ * density stay owned by the shell so every palette is equally usable.
+ */
+export type Palette = 'graphite' | 'warm'
+export type Density = 'comfortable' | 'compact'
+
 const STORAGE_KEY = 'repotory-theme'
 // Spelling is intentional: this names the key written by builds before the
 // GitBoard -> Repotory rename, and migrateLegacyTheme() moves its value over.
@@ -22,6 +36,34 @@ function getSystemTheme(): 'light' | 'dark' {
   return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+const THEME_MODES: readonly ThemeMode[] = ['light', 'dark', 'system']
+const PALETTES: readonly Palette[] = ['graphite', 'warm']
+const DENSITIES: readonly Density[] = ['comfortable', 'compact']
+
+const PALETTE_KEY = 'repotory-palette'
+const DENSITY_KEY = 'repotory-density'
+
+// A stored value we do not recognise (hand-edited, or written by a build that
+// knew more palettes) must fall back rather than emit an attribute no
+// stylesheet matches — an unmatched attribute silently reverts to :root.
+function readStored<T extends string>(key: string, allowed: readonly T[], fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw !== null && (allowed as readonly string[]).includes(raw)) return raw as T
+  } catch {
+    // ignore
+  }
+  return fallback
+}
+
+function writeStored(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // ignore
+  }
+}
+
 export function getEffectiveTheme(mode: ThemeMode): 'light' | 'dark' {
   if (mode === 'system') return getSystemTheme()
   return mode
@@ -29,26 +71,40 @@ export function getEffectiveTheme(mode: ThemeMode): 'light' | 'dark' {
 
 export function getStoredTheme(): ThemeMode {
   migrateLegacyTheme()
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw === 'light' || raw === 'dark' || raw === 'system') return raw
-  } catch {
-    // ignore
-  }
-  return 'system'
+  return readStored(STORAGE_KEY, THEME_MODES, 'system')
 }
 
 export function storeTheme(mode: ThemeMode) {
-  try {
-    localStorage.setItem(STORAGE_KEY, mode)
-  } catch {
-    // ignore
-  }
+  writeStored(STORAGE_KEY, mode)
 }
 
 export function applyTheme(mode: ThemeMode) {
   const effective = getEffectiveTheme(mode)
   document.documentElement.setAttribute('data-theme', effective)
+}
+
+export function getStoredPalette(): Palette {
+  return readStored(PALETTE_KEY, PALETTES, 'graphite')
+}
+
+export function storePalette(palette: Palette) {
+  writeStored(PALETTE_KEY, palette)
+}
+
+export function applyPalette(palette: Palette) {
+  document.documentElement.setAttribute('data-palette', palette)
+}
+
+export function getStoredDensity(): Density {
+  return readStored(DENSITY_KEY, DENSITIES, 'comfortable')
+}
+
+export function storeDensity(density: Density) {
+  writeStored(DENSITY_KEY, density)
+}
+
+export function applyDensity(density: Density) {
+  document.documentElement.setAttribute('data-density', density)
 }
 
 /**

@@ -1,25 +1,38 @@
-// components/navEntries.ts — the app's six top-level entries.
+// components/navEntries.ts — the app's top-level entries, grouped.
 //
 // The list lives here, not inside SideRail, so the active predicates stay
 // pure data that can be asserted without a browser.
 
 import type { IconName } from './Icon'
 
+/**
+ * Which block of the rail an entry belongs to. The rail is a text nav, so the
+ * groups are what keep seven labels scannable; they carry no behaviour.
+ */
+export type NavGroup = 'workspace' | 'review' | 'system'
+
 export interface NavEntry {
   to: string
   labelKey: string
   icon: IconName
+  group: NavGroup
   active: (pathname: string) => boolean
 }
 
+export const NAV_GROUPS: { key: NavGroup; labelKey: string }[] = [
+  { key: 'workspace', labelKey: 'nav.groups.workspace' },
+  { key: 'review', labelKey: 'nav.groups.review' },
+  { key: 'system', labelKey: 'nav.groups.system' },
+]
+
 export const NAV_ENTRIES: NavEntry[] = [
-  { to: '/', labelKey: 'nav.home', icon: 'home', active: p => p === '/' },
-  { to: '/inbox', labelKey: 'nav.inbox', icon: 'layers', active: p => p.startsWith('/inbox') },
-  { to: '/dashboard', labelKey: 'nav.dashboard', icon: 'grid', active: p => p.startsWith('/dashboard') || p.startsWith('/project') },
-  { to: '/knowledge', labelKey: 'nav.knowledge', icon: 'book', active: p => p.startsWith('/knowledge') || p.startsWith('/wiki') },
-  { to: '/review', labelKey: 'nav.review', icon: 'check', active: p => p.startsWith('/review') },
-  { to: '/code-review', labelKey: 'nav.codeReview', icon: 'shield', active: p => p.startsWith('/code-review') },
-  { to: '/settings', labelKey: 'nav.settings', icon: 'settings', active: p => p.startsWith('/settings') },
+  { to: '/', labelKey: 'nav.home', icon: 'home', group: 'workspace', active: p => p === '/' },
+  { to: '/inbox', labelKey: 'nav.inbox', icon: 'layers', group: 'workspace', active: p => p.startsWith('/inbox') },
+  { to: '/dashboard', labelKey: 'nav.dashboard', icon: 'grid', group: 'workspace', active: p => p.startsWith('/dashboard') || p.startsWith('/project') },
+  { to: '/knowledge', labelKey: 'nav.knowledge', icon: 'book', group: 'workspace', active: p => p.startsWith('/knowledge') || p.startsWith('/wiki') },
+  { to: '/review', labelKey: 'nav.review', icon: 'check', group: 'review', active: p => p.startsWith('/review') },
+  { to: '/code-review', labelKey: 'nav.codeReview', icon: 'shield', group: 'review', active: p => p.startsWith('/code-review') },
+  { to: '/settings', labelKey: 'nav.settings', icon: 'settings', group: 'system', active: p => p.startsWith('/settings') },
 ]
 
 /**

@@ -13,7 +13,7 @@ import {
   Title,
 } from 'chart.js'
 import { cssVar } from '../utils/theme'
-import { useTheme } from '../hooks/useTheme'
+import { useAppearanceKey } from '../hooks/useTheme'
 
 // 预留钩子类：`chart-simple` —— 目前全站没有对应样式定义（P35 复核确认），
 // 保留在 markup 里作为将来挂样式的锚点，删留都不影响行为。
@@ -36,9 +36,11 @@ interface Props {
 
 function TrendChart({ labels, datasets, height = 220 }: Props) {
   const { t } = useTranslation()
-  // Canvas paints with resolved values, not CSS — so a theme flip needs a
-  // re-render to repaint the axes, grid and tooltip in the new palette.
-  useTheme()
+  // Canvas paints with resolved values, not CSS — so any appearance change
+  // needs a re-render to repaint the axes, grid and tooltip. The key covers
+  // palette and density as well as the light/dark flip, and belongs in the
+  // memo deps below or the chart keeps the colours it first resolved.
+  const appearance = useAppearanceKey()
 
   const { data, options } = useMemo(() => {
     const border = cssVar('--border-subtle')
@@ -150,7 +152,10 @@ function TrendChart({ labels, datasets, height = 220 }: Props) {
         },
       },
     }
-  }, [labels, datasets, t])
+  // `appearance` is not read inside the memo — it is the invalidation key that
+  // makes cssVar() run again after an appearance change.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labels, datasets, t, appearance])
 
   return (
     <div className={s.container} style={{ height }}>

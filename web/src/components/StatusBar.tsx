@@ -33,15 +33,18 @@ export default function StatusBar() {
     return subscribeConnection(setConnKind)
   }, [])
 
-  // Update current time every second locally
+  // Update current time locally, once a minute.
   const [now, setNow] = useState(new Date())
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000)
+    const timer = setInterval(() => setNow(new Date()), 30000)
     return () => clearInterval(timer)
   }, [])
 
   // The clock follows the interface language. The language instance comes
   // from the translation hook, so the clock follows a language switch too.
+  // Minute precision, refreshed once a minute: a status bar is not a
+  // stopwatch, and a per-second tick re-rendered the whole bar for a digit
+  // nobody reads.
   const locale = i18n?.resolvedLanguage || i18n?.language || 'zh-CN'
   const currentTime = now.toLocaleString(locale, {
     year: 'numeric',
@@ -49,7 +52,6 @@ export default function StatusBar() {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    second: '2-digit',
   })
 
   const statusText = connKind === 'offline'

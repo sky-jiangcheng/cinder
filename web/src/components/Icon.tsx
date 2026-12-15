@@ -18,6 +18,7 @@ export type IconName =
   | 'layers'
   | 'lightbulb'
   | 'minus'
+  | 'panel-left'
   | 'panel-right'
   | 'pin'
   | 'plus'
@@ -69,6 +70,8 @@ const paths: Record<IconName, string> = {
   // A frame split off to the right — the context rail, and the handle that
   // brings it back when collapsed.
   'panel-right': '<rect x="3" y="4" width="18" height="16" rx="2" /><line x1="15" y1="4" x2="15" y2="20" />',
+  // The left rail's collapse toggle — the mirror of 'panel-right'.
+  'panel-left': '<rect x="3" y="4" width="18" height="16" rx="2" /><line x1="9" y1="4" x2="9" y2="20" />',
   lightbulb: '<path d="M9 18h6" /><path d="M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.7c.6.5 1 1.3 1 2.1V18h6v-1.2c0-.8.4-1.6 1-2.1A7 7 0 0 0 12 2z" />',
   minus: '<path d="M5 12h14" />',
   pin: '<path d="M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z" />',

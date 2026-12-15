@@ -1,5 +1,18 @@
+import { useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
-import { applyTheme, storeTheme, type ThemeMode } from '../../utils/theme'
+import {
+  applyDensity,
+  applyPalette,
+  applyTheme,
+  getStoredDensity,
+  getStoredPalette,
+  storeDensity,
+  storePalette,
+  storeTheme,
+  type Density,
+  type Palette,
+  type ThemeMode,
+} from '../../utils/theme'
 import s from './AppearanceTab.module.css'
 
 interface Props {
@@ -8,19 +21,64 @@ interface Props {
   showMessage: (msg: string) => void
 }
 
-const THEME_OPTIONS: { value: ThemeMode; labelKey: string; descKey: string }[] = [
+const MODE_OPTIONS: { value: ThemeMode; labelKey: string; descKey: string }[] = [
   { value: 'light', labelKey: 'settings.themes.light', descKey: 'settings.themes.lightDesc' },
   { value: 'dark', labelKey: 'settings.themes.dark', descKey: 'settings.themes.darkDesc' },
   { value: 'system', labelKey: 'settings.themes.system', descKey: 'settings.themes.systemDesc' },
 ]
 
+const PALETTE_OPTIONS: { value: Palette; labelKey: string; descKey: string }[] = [
+  { value: 'graphite', labelKey: 'settings.palettes.graphite', descKey: 'settings.palettes.graphiteDesc' },
+  { value: 'warm', labelKey: 'settings.palettes.warm', descKey: 'settings.palettes.warmDesc' },
+]
+
+const DENSITY_OPTIONS: { value: Density; labelKey: string; descKey: string }[] = [
+  { value: 'comfortable', labelKey: 'settings.densities.comfortable', descKey: 'settings.densities.comfortableDesc' },
+  { value: 'compact', labelKey: 'settings.densities.compact', descKey: 'settings.densities.compactDesc' },
+]
+
+/**
+ * A miniature of the app drawn in one palette × mode combination.
+ *
+ * The colours come from the `--preview-*` catalog rather than the live
+ * tokens: a swatch has to be able to show a combination that is not the
+ * active one, or picking "dark" would repaint its own preview and the
+ * comparison between the options collapses.
+ */
+function Swatch({ palette, mode }: { palette: Palette; mode: 'light' | 'dark' }) {
+  const style = {
+    '--pv-page': `var(--preview-${palette}-${mode}-page)`,
+    '--pv-card': `var(--preview-${palette}-${mode}-card)`,
+    '--pv-edge': `var(--preview-${palette}-${mode}-edge)`,
+    '--pv-line': `var(--preview-${palette}-${mode}-line)`,
+    '--pv-accent': `var(--preview-${palette}-${mode}-accent)`,
+  } as CSSProperties
+  return <div className={s.swatch} style={style} aria-hidden="true" />
+}
+
 export default function AppearanceTab({ themeMode, onThemeChange, showMessage }: Props) {
   const { t } = useTranslation()
+  const [palette, setPalette] = useState<Palette>(getStoredPalette)
+  const [density, setDensity] = useState<Density>(getStoredDensity)
 
-  const handleThemeChange = (mode: ThemeMode) => {
+  const handleModeChange = (mode: ThemeMode) => {
     onThemeChange(mode)
     storeTheme(mode)
     applyTheme(mode)
+    showMessage(t('settings.themeApplied'))
+  }
+
+  const handlePaletteChange = (next: Palette) => {
+    setPalette(next)
+    storePalette(next)
+    applyPalette(next)
+    showMessage(t('settings.themeApplied'))
+  }
+
+  const handleDensityChange = (next: Density) => {
+    setDensity(next)
+    storeDensity(next)
+    applyDensity(next)
     showMessage(t('settings.themeApplied'))
   }
 
@@ -28,17 +86,81 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
     <div className="settings-section">
       <h2>{t('settings.tabs.appearance')}</h2>
       <p className="section-desc">{t('settings.appearanceDesc')}</p>
-      <div className={s.themeOptions}>
-        {THEME_OPTIONS.map((opt) => (
+
+      <h3 className={s.groupTitle}>{t('settings.paletteTitle')}</h3>
+      <p className={s.groupDesc}>{t('settings.paletteDesc')}</p>
+      <div className={s.options} role="group" aria-label={t('settings.paletteTitle')}>
+        {PALETTE_OPTIONS.map((opt) => (
           <button
             key={opt.value}
-            className={themeMode === opt.value ? `${s.themeOption} ${s.themeOptionActive}` : s.themeOption}
-            onClick={() => handleThemeChange(opt.value)}
+            className={palette === opt.value ? `${s.option} ${s.optionActive}` : s.option}
+            aria-pressed={palette === opt.value}
+            onClick={() => handlePaletteChange(opt.value)}
           >
-            <div className={s.themePreview} data-preview={opt.value} />
-            <div className={s.themeInfo}>
-              <span className={s.themeLabel}>{t(opt.labelKey)}</span>
-              <span className={s.themeDesc}>{t(opt.descKey)}</span>
+            {/* Both modes side by side: a palette is a colour family, not a
+                single screenshot, and the two differ in more than brightness. */}
+            <div className={s.swatchPair}>
+              <Swatch palette={opt.value} mode="light" />
+              <Swatch palette={opt.value} mode="dark" />
+            </div>            <div className={s.info}>
+              <span className={s.label}>{t(opt.labelKey)}</span>
+              <span className={s.desc}>{t(opt.descKey)}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <h3 className={s.groupTitle}>{t('settings.modeTitle')}</h3>
+      <p className={s.groupDesc}>{t('settings.modeDesc')}</p>
+      {/* Mode swatches are drawn in the selected palette — the question this
+          group answers is what *this* palette looks like light or dark. */}
+      <div className={s.options} role="group" aria-label={t('settings.modeTitle')}>
+        {MODE_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            className={themeMode === opt.value ? `${s.option} ${s.optionActive}` : s.option}
+            aria-pressed={themeMode === opt.value}
+            onClick={() => handleModeChange(opt.value)}
+          >
+            {opt.value === 'system' ? (
+              <div className={s.swatchPair}>
+                <Swatch palette={palette} mode="light" />
+                <Swatch palette={palette} mode="dark" />
+              </div>
+            ) : (
+              <div className={s.swatchSlot}>
+                <Swatch palette={palette} mode={opt.value} />
+              </div>
+            )}
+            <div className={s.info}>
+              <span className={s.label}>{t(opt.labelKey)}</span>
+              <span className={s.desc}>{t(opt.descKey)}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <h3 className={s.groupTitle}>{t('settings.densityTitle')}</h3>
+      <p className={s.groupDesc}>{t('settings.densityDesc')}</p>
+      <div className={s.options} role="group" aria-label={t('settings.densityTitle')}>
+        {DENSITY_OPTIONS.map((opt) => (
+          <button
+            key={opt.value}
+            className={density === opt.value ? `${s.option} ${s.optionActive}` : s.option}
+            aria-pressed={density === opt.value}
+            onClick={() => handleDensityChange(opt.value)}
+          >
+            {/* Fixed row heights per option, for the same reason the colour
+                swatches are fixed: a preview that followed the active density
+                would show both options identically. */}
+            <div className={s.densityPreview} data-density={opt.value} aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+            <div className={s.info}>
+              <span className={s.label}>{t(opt.labelKey)}</span>
+              <span className={s.desc}>{t(opt.descKey)}</span>
             </div>
           </button>
         ))}

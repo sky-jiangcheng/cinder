@@ -1,0 +1,108 @@
+/* TopBar — the bar above the centre column.
+   Exclusive to components/TopBar.tsx. */
+
+.bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: var(--topbar-height);
+  padding: 0 12px;
+  background: var(--bg-secondary);
+  border-bottom: 1px solid var(--border-subtle);
+  /* The title bar is hidden on macOS, so this row doubles as the window's
+     drag handle. Every control below opts back out. */
+  --wails-draggable: drag;
+}
+
+.crumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: var(--text-small);
+}
+
+.crumbGroup {
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.crumbSep {
+  color: var(--border-default);
+  user-select: none;
+}
+
+.crumb {
+  color: var(--text-primary);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The palette's entry point: a field-shaped button, because that is what it
+   opens. It grows into the free space between the breadcrumb and the
+   inspector switch, capped so it never becomes the bar's subject. */
+.search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  max-width: 420px;
+  height: var(--control-h-sm);
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  color: var(--text-tertiary);
+  font-family: inherit;
+  font-size: var(--text-small);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+  --wails-draggable: none;
+}
+
+.search:hover {
+  border-color: var(--border-default);
+  color: var(--text-secondary);
+}
+
+.searchText {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kbd {
+  font-family: var(--font-mono);
+  font-size: var(--text-micro);
+  color: var(--text-muted);
+}
+
+.iconBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+  --wails-draggable: none;
+}
+
+.iconBtn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.iconBtn[aria-pressed='true'] {
+  color: var(--text-primary);
+}

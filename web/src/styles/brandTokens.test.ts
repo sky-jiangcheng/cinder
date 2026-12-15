@@ -1,5 +1,5 @@
-// brandTokens.test.ts — the app's palette is not a copy of the brand's
-// palette; it IS the brand's palette.
+// brandTokens.test.ts — the palette is not a copy of the brand's palette;
+// the WARM palette IS the brand's palette.
 //
 // The regression this prevents: this brand shipped four half-landed
 // rebrands, and every one of them was a hand-kept copy (CONTRIBUTING.md,
@@ -11,14 +11,20 @@
 // look like this product" (ADR-0037).
 //
 // So this file never hardcodes a brand colour. It reads build/icon.svg —
-// the brand SSOT — and compares. Re-colour the master and this test follows
-// it: it fails only where the UI has actually drifted, never because a
-// number was written down twice.
+// the brand SSOT — and compares.
 //
-// The contrast half of the file asserts a PROPERTY (WCAG AA 4.5:1 for text
-// and the accent, 3:1 for control borders) rather than a magic value, so
-// re-tuning the palette does not require editing the test — and re-tuning
-// it into a failure does not go unnoticed.
+// ADR-0082 changed WHAT is compared, not HOW. The app now has two palettes
+// (graphite, the default; warm, the ADR-0050 family kept whole) and two
+// modes, so there are four token blocks instead of two. The brand binding
+// that used to hold for "the light theme" now holds for the WARM palette,
+// and the tests say so explicitly: a reader who expects the graphite
+// default to wear brand ink should find the reason here rather than
+// discovering it as a failing assertion.
+//
+// The contrast half asserts a PROPERTY (WCAG AA 4.5:1 for text and the
+// accent, 3:1 for control borders) rather than a magic value, so re-tuning
+// a palette does not require editing this file — and re-tuning it into a
+// failure does not go unnoticed.
 
 import { describe, it, expect } from 'vitest'
 
@@ -72,9 +78,18 @@ function contrast(a: string, b: string): number {
 
 // --- CSS parsing -----------------------------------------------------------
 
-/** The body of the first `{ ... }` block that follows `selector`. */
+/**
+ * The body of the `{ ... }` block introduced by `selector`.
+ *
+ * The selector must start a line. `[data-theme="dark"] {` is a SUFFIX of
+ * `[data-palette="warm"][data-theme="dark"] {`, so a plain indexOf would
+ * resolve the first block to whichever of the two happens to come first in
+ * the file — a silent, order-dependent test that passes for the wrong
+ * reason. Anchoring at line start makes the two selectors distinct.
+ */
 function cssBlock(css: string, selector: string): string {
-  const at = css.indexOf(selector)
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const at = css.search(new RegExp(`^${escaped}\\s*\\{`, 'm'))
   expect(at, `${selector} not found in tokens.css`).toBeGreaterThan(-1)
   const open = css.indexOf('{', at)
   let depth = 0
@@ -91,7 +106,7 @@ function cssBlock(css: string, selector: string): string {
 /** Every `--name: value` declaration in a block, lower-cased hex values. */
 function cssVars(block: string): Record<string, string> {
   const vars: Record<string, string> = {}
-  for (const m of block.matchAll(/(--[a-z-]+)\s*:\s*([^;]+);/gi)) {
+  for (const m of block.matchAll(/(--[a-z0-9-]+)\s*:\s*([^;]+);/gi)) {
     vars[m[1]] = m[2].trim().toLowerCase()
   }
   return vars
@@ -125,11 +140,24 @@ interface Theme {
   vars: Record<string, string>
 }
 
-async function readThemes(): Promise<{ light: Theme; dark: Theme }> {
+/**
+ * The four palette × mode blocks. `graphite` is the default (`:root` plus
+ * the dark override); `warm` is the ADR-0050 family.
+ */
+interface Palettes {
+  graphiteLight: Theme
+  graphiteDark: Theme
+  warmLight: Theme
+  warmDark: Theme
+}
+
+async function readPalettes(): Promise<Palettes> {
   const css = await readRepoFile('src', 'styles', 'design-system', 'tokens.css')
   return {
-    light: { name: 'light', vars: cssVars(cssBlock(css, ':root {')) },
-    dark: { name: 'dark', vars: cssVars(cssBlock(css, '[data-theme="dark"] {')) },
+    graphiteLight: { name: 'graphite-light', vars: cssVars(cssBlock(css, ':root')) },
+    graphiteDark: { name: 'graphite-dark', vars: cssVars(cssBlock(css, '[data-theme="dark"]')) },
+    warmLight: { name: 'warm-light', vars: cssVars(cssBlock(css, '[data-palette="warm"]')) },
+    warmDark: { name: 'warm-dark', vars: cssVars(cssBlock(css, '[data-palette="warm"][data-theme="dark"]')) },
   }
 }
 
@@ -137,39 +165,54 @@ async function readThemes(): Promise<{ light: Theme; dark: Theme }> {
 const TEXT_SURFACES = ['--bg-primary', '--bg-secondary', '--bg-tertiary']
 
 describe('brand palette', () => {
-  it('declares the master colours as the brand tokens', async () => {
+  it('declares the master colours once, and no palette re-declares them', async () => {
     const master = await readMaster()
-    const { light, dark } = await readThemes()
-    expect(light.vars['--brand-paper'], '--brand-paper').toBe(master.paper.toLowerCase())
-    expect(light.vars['--brand-ink'], '--brand-ink').toBe(master.ink.toLowerCase())
-    // The dark theme must NOT redefine them. The brand's two colours are the
-    // same in both themes — the themes swap which one is ink and which is
-    // paper — so there must be exactly ONE place in the stylesheet where
-    // they are written down.
-    expect(dark.vars['--brand-paper'], 'the dark theme re-declares --brand-paper').toBeUndefined()
-    expect(dark.vars['--brand-ink'], 'the dark theme re-declares --brand-ink').toBeUndefined()
+    const p = await readPalettes()
+    expect(p.graphiteLight.vars['--brand-paper'], '--brand-paper').toBe(master.paper.toLowerCase())
+    expect(p.graphiteLight.vars['--brand-ink'], '--brand-ink').toBe(master.ink.toLowerCase())
+    // The mark does not change with the theme, so there is nothing to
+    // override. A second declaration is how a palette starts to drift away
+    // from the icon in the dock.
+    for (const theme of [p.graphiteDark, p.warmLight, p.warmDark]) {
+      expect(theme.vars['--brand-paper'], `${theme.name} re-declares --brand-paper`).toBeUndefined()
+      expect(theme.vars['--brand-ink'], `${theme.name} re-declares --brand-ink`).toBeUndefined()
+    }
   })
 
-  it('wears the brand ink as its text, and the brand paper as its dark-theme text', async () => {
-    // The two themes are the same two brand colours, swapped: ink on paper,
-    // paper on ink. If either drifts to a third colour the product stops
-    // reading as one object with its own mark.
+  it('the warm palette wears the brand ink as its text, and the brand paper in the dark mode', async () => {
+    // The warm family is the one ADR-0050 pinned, so the binding it
+    // asserted still holds — for this palette. Ink on paper, paper on ink:
+    // if either drifts to a third colour the warm theme stops reading as
+    // the same object as the mark.
     const master = await readMaster()
-    const { light, dark } = await readThemes()
-    expect(light.vars['--text-primary']).toBe(master.ink.toLowerCase())
-    expect(dark.vars['--text-primary']).toBe(master.paper.toLowerCase())
+    const p = await readPalettes()
+    expect(p.warmLight.vars['--text-primary']).toBe(master.ink.toLowerCase())
+    expect(p.warmDark.vars['--text-primary']).toBe(master.paper.toLowerCase())
   })
 
-  it('no longer wears the cold blue it used to wear', async () => {
+  it('the graphite default deliberately does NOT wear the brand colours as text', async () => {
+    // ADR-0082's whole point: the neutral workbench palette is not the
+    // brand palette, and the mark carries the brand instead. If a future
+    // change "fixes" graphite by painting its text brand ink, this test
+    // says that was a decision and not a drift.
+    const master = await readMaster()
+    const p = await readPalettes()
+    expect(p.graphiteLight.vars['--text-primary']).not.toBe(master.ink.toLowerCase())
+    expect(p.graphiteDark.vars['--text-primary']).not.toBe(master.paper.toLowerCase())
+  })
+
+  it('no palette wears the cold blue the brand used to wear', async () => {
     // The old accent was Tailwind blue-600 with a pale blue twin, chosen
     // because it was the default — not because it belonged to this brand.
     // Leaving them in is what made the app read as "a neutral-blue tool
     // with a cream sticker in the corner".
-    const { light, dark } = await readThemes()
-    expect(light.vars['--accent']).not.toBe('#2563eb')
-    expect(light.vars['--accent-soft']).not.toBe('#eff6ff')
-    expect(dark.vars['--accent']).not.toBe('#60a5fa')
-    expect(dark.vars['--accent-soft']).not.toBe('#1e3a5f')
+    const p = await readPalettes()
+    for (const theme of [p.graphiteLight, p.graphiteDark, p.warmLight, p.warmDark]) {
+      expect(theme.vars['--accent'], theme.name).not.toBe('#2563eb')
+      expect(theme.vars['--accent-soft'], theme.name).not.toBe('#eff6ff')
+      expect(theme.vars['--accent'], theme.name).not.toBe('#60a5fa')
+      expect(theme.vars['--accent-soft'], theme.name).not.toBe('#1e3a5f')
+    }
   })
 
   it('draws the mark from the same colours as the master', async () => {
@@ -186,11 +229,11 @@ describe('brand palette', () => {
 describe('palette contrast', () => {
   it('keeps the accent readable on every surface it lands on', async () => {
     // ADR-0037's hard gate: the accent carries text, chips, borders and the
-    // primary button, and it must clear AA against all of them — in BOTH
-    // themes. Asserted as a property, so re-tuning the palette does not
-    // mean editing this file.
-    const { light, dark } = await readThemes()
-    for (const theme of [light, dark]) {
+    // primary button, and it must clear AA against all of them — in every
+    // palette and both modes. Asserted as a property, so re-tuning a
+    // palette does not mean editing this file.
+    const p = await readPalettes()
+    for (const theme of [p.graphiteLight, p.graphiteDark, p.warmLight, p.warmDark]) {
       const accent = theme.vars['--accent']
       const surfaces = [...TEXT_SURFACES, '--bg-hover', '--bg-active', '--accent-soft']
       for (const surface of surfaces) {
@@ -213,9 +256,28 @@ describe('palette contrast', () => {
     }
   })
 
+  it('keeps the filled button readable', async () => {
+    // ADR-0082 split the accent into a LINE colour and a FILL colour: in
+    // dark mode a line has to be lighter than the ground while a button has
+    // to stay dark enough to carry white text. That split is only safe if
+    // the fill's own contrast is pinned — otherwise a dark-mode retune can
+    // make every primary button unreadable while every other accent check
+    // stays green.
+    const p = await readPalettes()
+    for (const theme of [p.graphiteLight, p.graphiteDark, p.warmLight, p.warmDark]) {
+      for (const fill of ['--accent-fill', '--accent-fill-hover']) {
+        expect(theme.vars[fill], `${theme.name}: ${fill} is not defined`).toBeTruthy()
+        expect(
+          contrast(theme.vars['--text-on-accent'], theme.vars[fill]),
+          `${theme.name}: --text-on-accent on ${fill} is below WCAG AA 4.5:1`,
+        ).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+  })
+
   it('keeps the text ramp readable on every surface it lands on', async () => {
-    const { light, dark } = await readThemes()
-    for (const theme of [light, dark]) {
+    const p = await readPalettes()
+    for (const theme of [p.graphiteLight, p.graphiteDark, p.warmLight, p.warmDark]) {
       for (const ink of ['--text-primary', '--text-secondary', '--text-tertiary']) {
         for (const surface of TEXT_SURFACES) {
           expect(
@@ -231,8 +293,8 @@ describe('palette contrast', () => {
     // --border-default draws button and input boundaries, so WCAG 1.4.11's
     // 3:1 non-text contrast applies to it. The cool grey it replaced
     // managed only 1.52:1 — visible as a hairline, not as a boundary.
-    const { light, dark } = await readThemes()
-    for (const theme of [light, dark]) {
+    const p = await readPalettes()
+    for (const theme of [p.graphiteLight, p.graphiteDark, p.warmLight, p.warmDark]) {
       for (const surface of TEXT_SURFACES) {
         expect(
           contrast(theme.vars['--border-default'], theme.vars[surface]),
@@ -243,8 +305,8 @@ describe('palette contrast', () => {
   })
 
   it('keeps the semantic colours readable on their own soft fields', async () => {
-    const { light, dark } = await readThemes()
-    for (const theme of [light, dark]) {
+    const p = await readPalettes()
+    for (const theme of [p.graphiteLight, p.graphiteDark, p.warmLight, p.warmDark]) {
       for (const sem of ['danger', 'warning', 'info', 'success']) {
         expect(
           contrast(theme.vars[`--${sem}`], theme.vars[`--${sem}-soft`]),
@@ -256,47 +318,111 @@ describe('palette contrast', () => {
 })
 
 describe('preview palette', () => {
-  // The appearance tab draws each option as a miniature of the app so the
-  // three themes can be told apart by eye. It cannot read the LIVE theme for
-  // that: a swatch has to be able to show a theme that is not the active one.
-  // So the preview palette is a catalogue of both, and the catalogue is only
-  // honest as long as every value in it equals the live token it depicts.
-  const PAIRS: Array<[preview: string, live: string, theme: 'light' | 'dark']> = [
-    ['--preview-light-page', '--bg-primary', 'light'],
-    ['--preview-light-card', '--bg-secondary', 'light'],
-    ['--preview-light-edge', '--border-subtle', 'light'],
-    ['--preview-light-line', '--text-tertiary', 'light'],
-    ['--preview-light-accent', '--accent', 'light'],
-    ['--preview-dark-page', '--bg-primary', 'dark'],
-    ['--preview-dark-card', '--bg-secondary', 'dark'],
-    ['--preview-dark-edge', '--border-subtle', 'dark'],
-    ['--preview-dark-line', '--text-tertiary', 'dark'],
-    ['--preview-dark-accent', '--accent', 'dark'],
+  // The appearance picker draws each option as a miniature of the app so
+  // the options can be told apart by eye. It cannot read the LIVE palette
+  // for that: a swatch has to be able to show a palette that is not the
+  // active one. So the preview palette is a catalogue of all four
+  // palette × mode combinations, and the catalogue is only honest as long
+  // as every value in it equals the live token it depicts.
+  const PAIRS: Array<[preview: string, live: string, theme: keyof Palettes]> = [
+    ['--preview-graphite-light-page', '--bg-primary', 'graphiteLight'],
+    ['--preview-graphite-light-card', '--bg-secondary', 'graphiteLight'],
+    ['--preview-graphite-light-edge', '--border-subtle', 'graphiteLight'],
+    ['--preview-graphite-light-line', '--text-tertiary', 'graphiteLight'],
+    ['--preview-graphite-light-accent', '--accent', 'graphiteLight'],
+    ['--preview-graphite-dark-page', '--bg-primary', 'graphiteDark'],
+    ['--preview-graphite-dark-card', '--bg-secondary', 'graphiteDark'],
+    ['--preview-graphite-dark-edge', '--border-subtle', 'graphiteDark'],
+    ['--preview-graphite-dark-line', '--text-tertiary', 'graphiteDark'],
+    ['--preview-graphite-dark-accent', '--accent', 'graphiteDark'],
+    ['--preview-warm-light-page', '--bg-primary', 'warmLight'],
+    ['--preview-warm-light-card', '--bg-secondary', 'warmLight'],
+    ['--preview-warm-light-edge', '--border-subtle', 'warmLight'],
+    ['--preview-warm-light-line', '--text-tertiary', 'warmLight'],
+    ['--preview-warm-light-accent', '--accent', 'warmLight'],
+    ['--preview-warm-dark-page', '--bg-primary', 'warmDark'],
+    ['--preview-warm-dark-card', '--bg-secondary', 'warmDark'],
+    ['--preview-warm-dark-edge', '--border-subtle', 'warmDark'],
+    ['--preview-warm-dark-line', '--text-tertiary', 'warmDark'],
+    ['--preview-warm-dark-accent', '--accent', 'warmDark'],
   ]
 
-  it('depicts the live palette, not a copy of it', async () => {
-    const { light, dark } = await readThemes()
+  it('depicts the live palettes, not a copy of them', async () => {
+    const p = await readPalettes()
+    const catalogue = p.graphiteLight.vars
     for (const [preview, live, themeName] of PAIRS) {
-      // The catalogue is declared once, in :root; the palette it depicts for
-      // the dark theme lives in the dark block. Compare the catalogue entry
-      // with the theme it claims to show.
-      const catalogue = light.vars
-      const depicted = themeName === 'light' ? light : dark
       expect(catalogue[preview], `${preview} is not defined`).toBeTruthy()
       expect(
         catalogue[preview],
-        `${preview} (${themeName}) no longer matches ${live} — the swatch would lie about the app`,
-      ).toBe(depicted.vars[live])
+        `${preview} no longer matches ${live} in ${themeName} — the swatch would lie about the app`,
+      ).toBe(p[themeName].vars[live])
     }
   })
 
   it('declares the catalogue once, in :root', async () => {
-    // The catalogue holds both themes' values, so it must not be re-declared
-    // per theme — one list, one place to change.
-    const { dark } = await readThemes()
-    for (const [preview] of PAIRS) {
-      expect(dark.vars[preview], `the dark theme re-declares ${preview}`).toBeUndefined()
+    // The catalogue holds every palette's values, so it must not be
+    // re-declared per palette — one list, one place to change.
+    const p = await readPalettes()
+    for (const theme of [p.graphiteDark, p.warmLight, p.warmDark]) {
+      for (const [preview] of PAIRS) {
+        expect(theme.vars[preview], `${theme.name} re-declares ${preview}`).toBeUndefined()
+      }
     }
+  })
+})
+
+describe('theme layering', () => {
+  it('a palette block overrides colour, display face and radii — never layout', async () => {
+    // ADR-0082: the palette owns colour, the display face and the radii.
+    // It does NOT own layout or density, so switching palette must not move
+    // a single control. A palette block that sets a shell or density
+    // token would make "warm" a different app rather than a different
+    // skin — which is the thing the split exists to prevent.
+    const p = await readPalettes()
+    const LAYOUT_TOKENS = [
+      '--rail-width', '--rail-collapsed-width', '--topbar-height',
+      '--statusbar-height', '--inspector-width', '--inspector-collapsed-width',
+      '--row-h', '--control-h', '--control-h-sm',
+      '--space-1', '--space-2', '--space-3', '--space-4',
+      '--space-5', '--space-6', '--space-7',
+      '--text-prose', '--leading-prose',
+    ]
+    for (const theme of [p.graphiteDark, p.warmLight, p.warmDark]) {
+      for (const token of LAYOUT_TOKENS) {
+        expect(theme.vars[token], `${theme.name} re-declares the layout token ${token}`).toBeUndefined()
+      }
+    }
+  })
+
+  it('every palette × mode block defines the same token set', async () => {
+    // The blocks are overrides, so a token missing from one of them
+    // silently falls through to :root — a graphite value showing up in the
+    // warm theme. Comparing the SETS (not the values) catches that without
+    // pinning a single colour.
+    const p = await readPalettes()
+    const base = Object.keys(p.graphiteLight.vars).sort()
+    for (const theme of [p.graphiteDark, p.warmLight, p.warmDark]) {
+      const extra = Object.keys(theme.vars).filter(k => !base.includes(k))
+      expect(extra, `${theme.name} declares tokens :root does not`).toEqual([])
+    }
+    // The mode blocks must cover every colour token :root defines, or a
+    // dark-mode surface would inherit a light-mode colour.
+    const COLOUR_TOKENS = base.filter(k =>
+      /^--(bg|border|text|accent|danger|warning|info|success|shadow|overlay)/.test(k)
+      && !k.startsWith('--text-display') && !k.startsWith('--text-title')
+      && !k.startsWith('--text-heading') && !k.startsWith('--text-subhead')
+      && !k.startsWith('--text-body') && !k.startsWith('--text-small')
+      && !k.startsWith('--text-micro') && !k.startsWith('--text-prose')
+      && k !== '--text-on-accent' && k !== '--text-danger',
+    )
+    const missing = COLOUR_TOKENS.filter(k => p.graphiteDark.vars[k] === undefined)
+    expect(missing, 'the dark mode does not override these colour tokens').toEqual([])
+  })
+
+  it('compact density changes row and control heights, and nothing else', async () => {
+    const css = await readRepoFile('src', 'styles', 'design-system', 'tokens.css')
+    const compact = cssVars(cssBlock(css, '[data-density="compact"]'))
+    expect(Object.keys(compact).sort()).toEqual(['--control-h', '--control-h-sm', '--row-h'])
   })
 })
 
@@ -308,6 +434,10 @@ describe('legacy palette', () => {
   // were showing the user a colour language the product no longer speaks.
   // A grep is the only honest guard against a copy creeping back in: the
   // tokens are the palette, and everything else must refer to them.
+  //
+  // The graphite palette is neutral grey too, so this list is not "every
+  // grey" — it is the specific literals the old palette used. A new
+  // neutral has to be a NEW value, not a resurrection of the old one.
   const LEGACY_HEXES = [
     '#2563eb', '#3b82f6', '#60a5fa', '#eff6ff', '#1e3a5f', '#4c8dff',
     'rgba(88, 165, 255',

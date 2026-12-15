@@ -5,6 +5,14 @@
     "dashboard": "仪表盘",
     "settings": "设置",
     "searchLabel": "打开搜索 (⌘K)",
+    "searchPlaceholder": "搜索或提问…",
+    "railCollapse": "收起导航栏",
+    "railExpand": "展开导航栏",
+    "groups": {
+      "workspace": "工作区",
+      "review": "审查",
+      "system": "系统"
+    },
     "main": "主导航",
     "language": "切换语言",
     "review": "审核",
@@ -23,6 +31,8 @@
   },
   "shell": {
     "contextTitle": "上下文",
+    "breadcrumb": "面包屑",
+    "breadcrumb": "面包屑",
     "contextHide": "收起上下文栏",
     "contextShow": "展开上下文栏",
     "answerProjects": "本轮涉及项目",
@@ -225,7 +235,10 @@
     "reposShort": "仓库数",
     "tablistLabel": "仪表盘视图",
     "tabProjects": "项目",
-    "tabSessions": "会话"
+    "tabSessions": "会话",
+    "refreshInstructions": "更新 Agent 指令块",
+    "refreshingInstructions": "更新中…",
+    "instructionsRefreshed": "指令块更新完成：写入 {{written}}，已是最新 {{unchanged}}，跳过 {{skipped}}，失败 {{failed}}。"
   },
   "knowledge": {
     "title": "知识库",
@@ -364,7 +377,25 @@
     "saveAuthor": "保存作者",
     "authorSaved": "作者配置已保存",
     "enterAuthor": "请输入 Git 作者名称",
-    "appearanceDesc": "选择你喜欢的界面主题风格。",
+    "appearanceDesc": "分别选择配色风格、明暗模式与行高密度。",
+    "paletteTitle": "配色风格",
+    "paletteDesc": "决定颜色、标题字体与圆角；布局与密度保持不变。",
+    "palettes": {
+      "graphite": "石墨蓝",
+      "graphiteDesc": "中性灰阶上的石墨蓝，默认工作台风格",
+      "warm": "暖纸",
+      "warmDesc": "墨色与纸色，配 Ember 强调色与衬线标题"
+    },
+    "modeTitle": "明暗模式",
+    "modeDesc": "以当前选中的配色风格呈现。",
+    "densityTitle": "界面密度",
+    "densityDesc": "行高与控件高度，对所有配色风格生效。",
+    "densities": {
+      "comfortable": "标准",
+      "comfortableDesc": "32px 行高，间距更宽松",
+      "compact": "紧凑",
+      "compactDesc": "26px 行高，一屏容纳更多条目"
+    },
     "themes": {
       "light": "月之亮面",
       "lightDesc": "始终使用浅色主题",
@@ -548,7 +579,7 @@
       "scan": "Cinder 从这里列出的目录发现本地 Git 仓库",
       "standards": "设定每日代码量目标与扫描深度，作为仪表盘的达标口径",
       "authors": "用于在提交记录中识别你的身份，统计个人代码量",
-      "appearance": "选择浅色、深色或跟随系统",
+      "appearance": "选择配色风格、明暗模式与界面密度",
       "plugins": "管理知识导入源、全局记忆归属项目与会话捕捉",
       "ai": "配置对话端点、语义检索（embedding 与向量存储）、会话捕捉，以及 wiki 编译与模型检查的开关",
       "actions": "手动触发全量扫描或导入历史记忆",

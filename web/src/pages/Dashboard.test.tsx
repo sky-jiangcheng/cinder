@@ -22,6 +22,7 @@ vi.mock('../api/client', async (importOriginal) => {
     searchAll: vi.fn(),
     triggerScan: vi.fn(),
     listRecentHandoffs: vi.fn(),
+    refreshAllAgentInstructions: vi.fn(),
   }
 })
 
@@ -43,6 +44,7 @@ import {
   searchProjects,
   searchAll,
   listRecentHandoffs,
+  refreshAllAgentInstructions,
   type HandoffEntry,
   type Project,
   type Summary,
@@ -62,6 +64,7 @@ const mockGetScanStatus = vi.mocked(getScanStatus)
 const mockSearchProjects = vi.mocked(searchProjects)
 const mockSearchAll = vi.mocked(searchAll)
 const mockListRecentHandoffs = vi.mocked(listRecentHandoffs)
+const mockRefreshAllAgentInstructions = vi.mocked(refreshAllAgentInstructions)
 
 // First Dashboard component test (D25): the page previously only had App.smoke
 // shell coverage, while the ADR-0017 promotion gate requires functional tests
@@ -167,6 +170,7 @@ beforeEach(() => {
   mockSearchAll.mockResolvedValue([])
   // 记忆环：默认没有交接记录。
   mockListRecentHandoffs.mockResolvedValue([])
+  mockRefreshAllAgentInstructions.mockResolvedValue({ total: 1, written: 1, unchanged: 0, skipped: 0, failed: 0 })
 })
 
 describe('Dashboard (first-screen project status half)', () => {
@@ -425,5 +429,12 @@ describe('Dashboard (memory ring, ADR-0038 decision 5)', () => {
     // HandoffComposer 打开后就是一个 dialog——「写一条交接记录」这条零配置
     // 路径因此是可达的，不需要 MCP 客户端、模型或任何配置。
     expect(await screen.findByRole('dialog')).toBeTruthy()
+  })
+
+  it('offers a one-click refresh of the managed instructions across collected projects', async () => {
+    await renderDashboard()
+    const btn = screen.getByRole('button', { name: /Update agent files/ })
+    fireEvent.click(btn)
+    await waitFor(() => expect(mockRefreshAllAgentInstructions).toHaveBeenCalledTimes(1))
   })
 })

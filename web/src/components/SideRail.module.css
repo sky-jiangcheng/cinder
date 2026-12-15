@@ -1,18 +1,20 @@
-/* SideRail — the narrow left rail of the desktop shell.
-   Exclusive to components/SideRail.tsx. */
+/* SideRail — the left rail of the desktop shell.
+   Exclusive to components/SideRail.tsx.
+
+   Two widths, one markup: 216px shows the labels, 52px folds to icons and
+   moves every name into a tooltip. The fold is an attribute, not a second
+   component, so the active state and the dots cannot drift between the two. */
 
 /* macOS draws the traffic lights over the webview's top-left corner when the
    title bar is hidden, so the rail starts below them. The rail owns no drag
    handle: the strip at the top of the centre column is the window's drag
    surface, which keeps the native buttons' corner clear. */
 .rail {
-  width: 72px;
+  width: var(--rail-width);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  padding: calc(12px + var(--window-controls-inset, 0px)) 0 12px;
-  gap: 4px;
+  padding: calc(10px + var(--window-controls-inset, 0px)) 8px 8px;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border-subtle);
   /* The tooltip and the two menus live outside the rail's box, so the rail
@@ -22,54 +24,99 @@
   z-index: 30;
 }
 
+.rail[data-collapsed] {
+  width: var(--rail-collapsed-width);
+  padding-left: 0;
+  padding-right: 0;
+  align-items: center;
+}
+
 .brand {
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 100%;
-  padding: 4px 0 10px;
+  padding: 2px 8px 10px;
   /* The brand mark is a link, so it must not act as a drag handle. */
   --wails-draggable: none;
+}
+
+.rail[data-collapsed] .brand {
+  padding-left: 0;
+  padding-right: 0;
+  justify-content: center;
 }
 
 .brandMark {
   display: block;
 }
 
-.navGroup {
+.groups {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
+  gap: 10px;
   width: 100%;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+}
+
+.groupLabel {
+  padding: 0 8px 4px;
+  font-size: var(--text-micro);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+/* Folded, the group has no label to carry it, so a hairline keeps the blocks
+   apart instead of seven icons in one undifferentiated stack. */
+.rail[data-collapsed] .groupLabel {
+  display: none;
+}
+
+.rail[data-collapsed] .group + .group {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .item {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 40px;
+  gap: 8px;
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 8px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-secondary);
+  font-size: var(--text-body);
+  font-family: inherit;
+  text-align: left;
+  text-decoration: none;
   cursor: pointer;
   transition: color var(--transition-fast), background var(--transition-fast);
-  font-family: inherit;
   --wails-draggable: none;
 }
 
 .item:hover {
   color: var(--text-primary);
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
 }
 
 .itemActive,
 .itemActive:hover {
   color: var(--text-primary);
-  background: var(--bg-tertiary);
+  background: var(--bg-selected);
+  font-weight: 500;
 }
 
 /* The active item carries a left edge marker, the way a vertical tab strip
@@ -78,19 +125,34 @@
 .itemActive::before {
   content: '';
   position: absolute;
-  /* 4px inside the rail's edge: the item is centred in a 72px rail, so its
-     own left edge sits 14px in. */
-  left: -10px;
-  top: 10px;
-  bottom: 10px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
+  /* The rail pads its items by 8px, so the rail's own edge is 8px left of the
+     item's. */
+  left: -8px;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 0 2px 2px 0;
   background: var(--accent);
 }
 
-/* Hover label. The rail is icon-only, so the name of an item has to live
-   somewhere — a native title tooltip appears too late to feel designed. */
-.item::after {
+.itemLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rail[data-collapsed] .item {
+  justify-content: center;
+  padding: 0;
+}
+
+.rail[data-collapsed] .itemLabel {
+  display: none;
+}
+
+/* Hover label, folded only. Unfolded the name is already on screen, and a
+   tooltip repeating it is noise. */
+.rail[data-collapsed] .item::after {
   content: attr(data-tip);
   position: absolute;
   left: calc(100% + 10px);
@@ -109,32 +171,42 @@
   z-index: 60;
 }
 
-.item:hover::after,
-.item:focus-visible::after {
+.rail[data-collapsed] .item:hover::after,
+.rail[data-collapsed] .item:focus-visible::after {
   opacity: 1;
   transform: translateY(-50%) translateX(0);
 }
 
 .updateDot {
   position: absolute;
-  top: 8px;
+  top: 50%;
   right: 10px;
   width: 6px;
   height: 6px;
+  margin-top: -3px;
   border-radius: 50%;
   background: var(--accent);
+}
+
+/* Folded, the row is a 52px icon box, so the dot sits on the icon's corner. */
+.rail[data-collapsed] .updateDot {
+  top: 7px;
+  right: 10px;
+  margin-top: 0;
 }
 
 .railFoot {
   margin-top: auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
+  gap: 1px;
+  width: 100%;
+  padding-top: 8px;
 }
 
 .switcher {
   position: relative;
+  width: 100%;
 }
 
 /* The menus open to the right of the rail, so they are not clipped by it. */

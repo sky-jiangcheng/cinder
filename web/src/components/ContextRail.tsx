@@ -193,16 +193,9 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
         onMouseDown={stripMouseDown}
         onDoubleClick={stripDoubleClick}
       >
+        {/* The fold lives in the top bar (one control for one state); the
+            folded handle on the right edge is the other way back. */}
         <h2 className={s.headTitle}>{t('shell.contextTitle')}</h2>
-        <button
-          type="button"
-          className={s.collapseBtn}
-          onClick={() => onToggle(true)}
-          aria-label={t('shell.contextHide')}
-          title={t('shell.contextHide')}
-        >
-          <Icon name="panel-right" size={15} />
-        </button>
       </header>
 
       {/* The newest answer's evidence, lifted out of the chat stream so the

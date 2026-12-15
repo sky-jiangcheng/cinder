@@ -1,22 +1,34 @@
-/* --- Theme options ---
-   The three choices differ only in surface colour, so a 40x28 two-tone
-   diagonal was far too small a sample to tell them apart — light/dark/system
-   read as "three small grey rectangles". Each swatch is now a miniature of
-   the app itself (page, card, text line, accent), drawn in that theme's real
-   palette, so the difference is legible at a glance instead of by reading
-   the label. */
-.themeOptions {
+/* --- Appearance options ---
+   Three independent groups (palette / mode / density). Every swatch is a
+   miniature of the app itself — page, card, text lines, accent — drawn in the
+   combination it advertises, so the difference is legible at a glance instead
+   of by reading the label. */
+
+.groupTitle {
+  margin: 28px 0 2px;
+  font-size: var(--text-heading);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.groupDesc {
+  margin: 0 0 10px;
+  font-size: var(--text-small);
+  color: var(--text-tertiary);
+}
+
+.options {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   max-width: 560px;
 }
 
-.themeOption {
+.option {
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 12px 16px;
+  padding: 10px 14px;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-md);
   background: var(--bg-secondary);
@@ -27,108 +39,138 @@
   color: inherit;
 }
 
-.themeOption:hover {
+.option:hover {
   border-color: var(--text-muted);
   background: var(--bg-hover);
 }
 
-.themeOption:focus-visible {
+.option:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
 
-.themeOptionActive,
-.themeOptionActive:hover {
+.optionActive,
+.optionActive:hover {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-/* Swatch: a 64x44 schematic of the app's own layout. Fixed light-mode
-   colours per option — these previews must NOT follow the active theme, or
-   choosing "dark" would repaint its own preview and the comparison collapses. */
-.themePreview {
-  position: relative;
-  width: 64px;
-  height: 44px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-default);
-  flex-shrink: 0;
-  overflow: hidden;
-}
-
-/* Page ground. The "system" swatch is split down the middle because that is
-   literally what the mode does — half the OS is light, half is dark.
-   The values come from the preview tokens in tokens.css, which carry both
-   themes' palettes: a swatch must be able to show a theme that is not the
-   active one, so it cannot read the live theme. */
-.themePreview[data-preview="light"] { background: var(--preview-light-page); }
-.themePreview[data-preview="dark"] { background: var(--preview-dark-page); }
-.themePreview[data-preview="system"] { background: linear-gradient(90deg, var(--preview-light-page) 0 50%, var(--preview-dark-page) 50% 100%); }
-
-/* Card block — the lightest surface in each theme. Kept low-contrast so the
-   accent strokes below stay the thing the eye lands on. */
-.themePreview::before {
-  content: '';
-  position: absolute;
-  left: 5px;
-  top: 7px;
-  right: 5px;
-  bottom: 7px;
-  border-radius: 3px;
-  opacity: 0.9;
-}
-
-.themePreview[data-preview="light"]::before { background: var(--preview-light-card); border: 1px solid var(--preview-light-edge); }
-.themePreview[data-preview="dark"]::before { background: var(--preview-dark-card); border: 1px solid var(--preview-dark-edge); }
-.themePreview[data-preview="system"]::before {
-  background: linear-gradient(90deg, var(--preview-light-card) 0 50%, var(--preview-dark-card) 50% 100%);
-  border: 1px solid transparent;
-}
-
-/* Text lines — three strokes of decreasing length so the swatch reads as a
-   content block rather than a coloured rectangle. */
-.themePreview::after {
-  content: '';
-  position: absolute;
-  left: 11px;
-  top: 15px;
-  width: 30px;
-  height: 2px;
-  border-radius: 1px;
-  /* Accent-coloured: the one hue that actually differs between themes. */
-  background: var(--preview-light-accent);
-  box-shadow:
-    0 6px 0 0 currentColor,
-    0 12px 0 0 rgba(0, 0, 0, 0.22);
-}
-
-.themePreview[data-preview="light"]::after { color: var(--preview-light-line); }
-.themePreview[data-preview="dark"]::after { color: var(--preview-dark-line); background: var(--preview-dark-accent); }
-.themePreview[data-preview="system"]::after {
-  /* Each stroke takes the hue of the half it sits in: left side light, right
-     side dark. Drawn as two masked gradients so the split stays crisp at the
-     same 50% line as the swatch ground. */
-  color: transparent;
-  background:
-    linear-gradient(90deg, var(--preview-light-line) 0 50%, var(--preview-dark-line) 50% 100%) no-repeat 0 6px / 100% 2px,
-    linear-gradient(90deg, var(--preview-light-accent) 0 50%, var(--preview-dark-accent) 50% 100%) no-repeat 0 0 / 100% 2px;
-  box-shadow: 0 12px 0 0 rgba(0, 0, 0, 0.28);
-}
-
-.themeInfo {
+.info {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.themeLabel {
-  font-size: 14px;
+.label {
+  font-size: var(--text-body);
   font-weight: 600;
   color: var(--text-primary);
 }
 
-.themeDesc {
-  font-size: 12px;
+.desc {
+  font-size: var(--text-small);
   color: var(--text-tertiary);
+}
+
+/* --- Colour swatches ---
+   The five --pv-* values are set inline from the --preview-* catalog, so one
+   rule covers all four palette × mode combinations. They must NOT read the
+   live tokens: choosing an option would repaint its own preview and the
+   comparison between options would collapse. */
+
+.swatchSlot,
+.swatchPair {
+  width: 64px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  overflow: hidden;
+}
+
+.swatchPair {
+  display: flex;
+}
+
+.swatch {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: var(--pv-page);
+}
+
+/* Card block — the raised surface in each combination. */
+.swatch::before {
+  content: '';
+  position: absolute;
+  inset: 16% 9%;
+  border-radius: 3px;
+  background: var(--pv-card);
+  border: 1px solid var(--pv-edge);
+}
+
+/* Three text strokes of decreasing length; the first one carries the accent,
+   which is the hue that actually differs between palettes. */
+.swatch::after {
+  content: '';
+  position: absolute;
+  left: 18%;
+  top: 34%;
+  width: 46%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--pv-accent);
+  box-shadow:
+    0 6px 0 0 var(--pv-line),
+    0 12px 0 0 var(--pv-line);
+}
+
+/* --- Density swatches ---
+   Rows at their real relative heights. Fixed per option, for the same reason
+   the colour swatches are fixed. */
+
+.densityPreview {
+  width: 64px;
+  height: 44px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-default);
+  background: var(--bg-secondary);
+  box-sizing: border-box;
+}
+
+.densityPreview span {
+  display: block;
+  border-radius: 2px;
+  background: var(--text-muted);
+}
+
+.densityPreview span:nth-child(2) {
+  width: 72%;
+}
+
+.densityPreview span:nth-child(3) {
+  width: 48%;
+}
+
+.densityPreview[data-density='comfortable'] {
+  gap: 6px;
+}
+
+.densityPreview[data-density='comfortable'] span {
+  height: 7px;
+}
+
+.densityPreview[data-density='compact'] {
+  gap: 4px;
+}
+
+.densityPreview[data-density='compact'] span {
+  height: 5px;
 }

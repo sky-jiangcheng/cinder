@@ -1,4 +1,5 @@
-/* StatusBar styles (P35: component-owned CSS).
+/* StatusBar — the app-level bar along the bottom edge.
+   Exclusive to components/StatusBar.tsx.
 
    Boundary: the status-* classes were only ever used by this component, so the
    former features/status-bar.css moved in, together with `.status-dot-error`
@@ -7,39 +8,40 @@
    `.status-item.muted` selector working. */
 
 .statusBar {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 12px 20px;
+  gap: 12px;
+  height: var(--statusbar-height);
+  padding: 0 12px;
   background: var(--bg-secondary);
-  border: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  border-radius: var(--radius-lg);
-  font-size: 12px;
-  margin-top: 24px;
-  box-shadow: var(--shadow-sm);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-tertiary);
+  font-size: var(--text-micro);
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .statusLeft,
 .statusRight {
   display: flex;
   align-items: center;
-  gap: 14px;
-  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
 }
 
 .statusItem {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .statusItem strong {
-  color: var(--text-primary);
-  font-weight: 600;
+  color: var(--text-secondary);
+  font-weight: 500;
 }
 
 .statusItem:global(.muted) {
@@ -47,9 +49,10 @@
 }
 
 .statusDot {
-  width: 7px;
-  height: 7px;
-  background: var(--text-primary);
+  width: 6px;
+  height: 6px;
+  flex: none;
+  background: var(--text-secondary);
   border-radius: 50%;
   display: inline-block;
   animation: pulse 2.5s infinite;
@@ -67,13 +70,6 @@
 }
 
 .statusSeparator {
-  color: var(--border-default);
+  color: var(--border-subtle);
   user-select: none;
-}
-
-@media (max-width: 768px) {
-  .statusBar {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }

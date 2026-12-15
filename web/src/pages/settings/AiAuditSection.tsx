@@ -289,8 +289,8 @@ export default function AiAuditSection({ config, showMessage }: Props) {
          * wrapper the last one (the verdict) is simply clipped by the viewport,
          * with nothing to scroll. The wrapper scrolls the table alone so the
          * page itself never grows a horizontal scrollbar. */
-        <div className={css.auditTableWrap}>
-          <table className={css.auditTable} data-testid="ai-audit-table">
+        <div className={`${css.auditTableWrap} data-table-wrap`}>
+          <table className="data-table" data-testid="ai-audit-table">
           <thead>
             <tr>
               <th>{t('settings.audit.colTime', { defaultValue: '时间' })}</th>

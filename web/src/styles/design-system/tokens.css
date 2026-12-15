@@ -1,67 +1,300 @@
 /* ============================================
-   Design Tokens
-   Neutral-minimal warm-ink family (ADR-0050). The palette collapses to two
-   brand colours — the warm ink of the inverse-seal mark and the off-white
-   paper knocked out of it — so the app reads as the same object as the icon
-   in the dock. Every value below is a derivative of the master SSOT
-   (build/icon.svg); brandTokens.test.ts reads the master and pins the two
-   anchors so a hand-kept copy cannot drift.
+   Design Tokens — palette × mode × density (ADR-0082)
+   ============================================
+
+   Three independent axes, three independent attributes:
+
+     data-palette = "graphite" | "warm"     风格：颜色 / 标题字体 / 圆角
+     data-theme   = "light" | "dark"        模式：同一套风格的两面
+     data-density = "comfortable" | "compact"  密度：行高 / 控件高
+
+   Why three attributes and not one `data-theme` with four values: the
+   prototype used `light|dark|warm|warm-dark` for speed, but that enum
+   doubles with every new palette. Splitting the axes means a third palette
+   costs one block, not two.
+
+   `data-theme` keeps its name and its meaning (the MODE) on purpose: 17
+   selectors across the app, the `useTheme()` hook and two CSS gate tests
+   already read it. Renaming it to `data-mode` would be churn with no
+   behaviour change, so the mode axis stays where it is.
+
+   Token NAMES are frozen. 12.3k lines of CSS consume them, and a rename
+   would turn a palette change into a whole-app rewrite — the exact failure
+   mode this file exists to prevent. Values move; names do not.
+
+   The default palette is GRAPHITE (neutral, high-density). The warm
+   ink/paper/ember/serif family of ADR-0050 is not discarded: it is the
+   `warm` palette, byte-for-byte the values ADR-0050 pinned. A user who
+   liked the old look loses nothing.
+
+   The brand mark is NOT themed. It is the inverse seal from build/icon.svg
+   in both palettes — the two brand colours below are read from that master
+   by brandTokens.test.ts and must not be re-declared per palette.
    ============================================ */
 
 :root {
   /* --- Brand SSOT ---------------------------------------------------
-     These two values are the brand's entire palette: the warm ink field
-     and the off-white paper glyph of the mark in build/icon.svg. Every
-     colour below is a derivative of them.
+     The brand's entire palette: the warm ink field and the off-white paper
+     glyph of the mark in build/icon.svg. Kept as literals (not colour-mix
+     recipes) because brandTokens.test.ts reads the master and compares —
+     a hand-kept copy is exactly the failure CONTRIBUTING.md warns about.
 
-     They are kept here as literal values (not as colour-mix() recipes)
-     because a test reads build/icon.svg and compares the two files — a
-     hand-kept copy is exactly the failure mode CONTRIBUTING.md warns about
-     ("four half-landed rebrands, every one of them a hand-kept copy"). */
+     Declared ONCE, here. No palette and no mode re-declares them: the mark
+     does not change with the theme, so there is nothing to override. */
   --brand-ink: #34322D;
   --brand-paper: #F7F4EE;
 
-  /* Backgrounds — the warm-off-white family. The page is a shade deeper than
-     the card so a card still reads as a card on top of it; the card surface
-     is off-white rather than screen white, because pure #ffffff next to a
-     warm ground looks dirty. */
+  /* --- Surfaces ------------------------------------------------------
+     Three layers, separated by hairlines rather than by stacked whites:
+     the app ground, the surface a panel sits on, and the subtle fill for
+     rows and wells. Shadows are reserved for floating layers (menus,
+     dialogs, toasts) — a resting panel has a border, not a shadow. */
+  --bg-primary: #FBFBFB;
+  --bg-secondary: #FFFFFF;
+  --bg-tertiary: #F6F7F8;
+  --bg-hover: #F0F1F3;
+  --bg-active: #E8EAED;
+  --bg-selected: #EDF1F5;
+
+  /* Borders. --border-default draws CONTROL boundaries (buttons, inputs),
+     so it clears WCAG 1.4.11's 3:1 non-text contrast on every surface a
+     control sits on. --border-subtle is a decorative divider and stays
+     quiet — that split is what lets the app be hairline-led without
+     losing control legibility. */
+  --border-subtle: #E3E5E8;
+  --border-default: #7A828E;
+
+  /* Text. A four-step ramp. --text-tertiary carries 12-13px secondary
+     copy, so it clears AA (4.5:1) on every surface it lands on;
+     --text-muted is reserved for non-essential decoration (placeholders,
+     disabled affordances) and stays below AA by design. */
+  --text-primary: #16181D;
+  --text-secondary: #555B66;
+  --text-tertiary: #6B7280;
+  --text-muted: #8A909B;
+  --text-danger: #B3261E;
+
+  /* Accent. Graphite blue — neutral and desaturated, so the app reads as a
+     tool rather than a poster.
+
+     The line colour and the fill colour are SEPARATE tokens on purpose:
+     in dark mode a line has to be lighter than the ground to be read at
+     all, while a filled button has to stay dark enough to carry white
+     text. One token cannot satisfy both, and forcing it to is how dark
+     themes end up with either invisible outlines or unreadable buttons. */
+  --accent: #4C5F73;
+  --accent-light: #556A80;
+  --accent-dark: #3D4E61;
+  --accent-soft: #EAEEF3;
+  --accent-fill: #4C5F73;
+  --accent-fill-hover: #415266;
+  --text-on-accent: #FFFFFF;
+
+  /* Semantic. Each clears AA against its own soft field. */
+  --danger: #B3261E;
+  --danger-soft: #FBEAE8;
+
+  --warning: #8A5A00;
+  --warning-soft: #FBF1DF;
+
+  --info: #2B6CB0;
+  --info-soft: #E7F0F9;
+
+  --success: #17703C;
+  --success-soft: #E7F4EC;
+
+  /* Shadows — neutral, and only for floating layers. */
+  --shadow-sm: 0 1px 2px rgba(16, 18, 23, 0.04);
+  --shadow-md: 0 4px 12px rgba(16, 18, 23, 0.08);
+  --shadow-lg: 0 12px 32px rgba(16, 18, 23, 0.14);
+
+  /* Radii — a workbench scale: controls 4, panels 6, dialogs 8. The 18/24
+     card radii of the editorial family live in the warm palette instead. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+
+  /* Spacing — a modular scale, so layout subtraction has one ruler. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  /* Shell geometry (ADR-0082: five zones). Published here because more
+     than one component measures against them — the inspector's width is
+     what the floating action button anchors to, and the rail's width is
+     what the top bar's breadcrumb starts after. */
+  --rail-width: 216px;
+  --rail-collapsed-width: 52px;
+  --topbar-height: 40px;
+  --statusbar-height: 24px;
+  --inspector-width: 300px;
+  --inspector-collapsed-width: 30px;
+
+  /* Density — every row height and control height derives from these two,
+     so "compact" is one switch and not a per-component edit. */
+  --row-h: 32px;
+  --control-h: 28px;
+  --control-h-sm: 24px;
+
+  /* Typography. The display face is the sans stack in this palette: a
+     workbench has no editorial voice, so headings and body are one family
+     and hierarchy comes from size and weight. The warm palette swaps this
+     token for the serif — which is why it is a token and not a rule. */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --font-mono: 'SF Mono', 'JetBrains Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+  --font-display: var(--font-sans);
+
+  /* The UI ramp is compact: 13px body, 12px meta, 11px labels. The
+     tokens keep their names so no component has to change; the values
+     are the density the workbench needs. */
+  --text-display: 20px;
+  --text-title: 16px;
+  --text-heading: 14px;
+  --text-subhead: 13px;
+  --text-body: 13px;
+  --text-small: 12px;
+  --text-micro: 11px;
+
+  /* Prose (the reading surface, ADR-0050 §⑤ 加注 2026-11-16). Rendered
+     documents set a LARGER, LOOSER face than UI chrome: the app's job is
+     reading knowledge back, and a 13px answer reads like a form. This band
+     does NOT shrink with density — compact mode compresses chrome, not
+     the thing the user is reading. */
+  --text-prose: 16px;
+  --leading-prose: 1.7;
+
+  /* Motion */
+  --transition-fast: 0.12s ease;
+  --transition-base: 0.2s ease;
+  --transition-slow: 0.3s ease;
+
+  /* Overlay */
+  --overlay: rgba(16, 18, 23, 0.4);
+
+  /* --- Preview palette (the appearance picker) -------------------------
+     The picker draws each option as a miniature of the app — page, card,
+     text line, accent — so the options can be told apart by eye instead of
+     by reading the label. A swatch has to be able to show a palette that is
+     NOT the active one, so these cannot read the live theme: they are a
+     catalogue of all four palette×mode combinations. brandTokens.test.ts
+     asserts each value equals the live token it depicts, so the catalogue
+     cannot drift away from the palette it claims to show.
+
+     Declared once, here. No palette or mode block re-declares it. */
+  --preview-graphite-light-page: #FBFBFB;
+  --preview-graphite-light-card: #FFFFFF;
+  --preview-graphite-light-edge: #E3E5E8;
+  --preview-graphite-light-line: #6B7280;
+  --preview-graphite-light-accent: #4C5F73;
+  --preview-graphite-dark-page: #0E0F12;
+  --preview-graphite-dark-card: #14161A;
+  --preview-graphite-dark-edge: #262A31;
+  --preview-graphite-dark-line: #8A93A0;
+  --preview-graphite-dark-accent: #93A8C0;
+  --preview-warm-light-page: #F4F2EE;
+  --preview-warm-light-card: #FBFAF8;
+  --preview-warm-light-edge: #E0DCD3;
+  --preview-warm-light-line: #6E6759;
+  --preview-warm-light-accent: #A2441A;
+  --preview-warm-dark-page: #1A1712;
+  --preview-warm-dark-card: #221E18;
+  --preview-warm-dark-edge: #3A352E;
+  --preview-warm-dark-line: #9B9484;
+  --preview-warm-dark-accent: #E09155;
+}
+
+/* ============================================
+   Graphite — dark
+   ============================================ */
+[data-theme="dark"] {
+  --bg-primary: #0E0F12;
+  --bg-secondary: #14161A;
+  --bg-tertiary: #1A1D22;
+  --bg-hover: #21242B;
+  --bg-active: #2A2E36;
+  --bg-selected: #1B222B;
+
+  --border-subtle: #262A31;
+  --border-default: #7A828E;
+
+  --text-primary: #E8EAED;
+  --text-secondary: #A0A6B1;
+  --text-tertiary: #8A93A0;
+  --text-muted: #6E7480;
+  --text-danger: #F06A60;
+
+  /* The line goes LIGHTER than the ground; the fill stays dark enough to
+     carry white text. That is the split --accent / --accent-fill exists
+     for, and dark mode is where it earns its keep. */
+  --accent: #93A8C0;
+  --accent-light: #A6B9CE;
+  --accent-dark: #7C93AB;
+  --accent-soft: #1E2630;
+  --accent-fill: #55697F;
+  --accent-fill-hover: #62778F;
+  --text-on-accent: #FFFFFF;
+
+  --danger: #F06A60;
+  --danger-soft: #2C1B1A;
+
+  --warning: #E0A93B;
+  --warning-soft: #2A2216;
+
+  --info: #5B9BD5;
+  --info-soft: #17212C;
+
+  --success: #3FBF73;
+  --success-soft: #16261D;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+
+  --overlay: rgba(0, 0, 0, 0.6);
+}
+
+/* ============================================
+   Warm — the ADR-0050 family, kept whole
+   ============================================
+
+   This block is ADR-0050's palette, unchanged in value. ADR-0082 did not
+   replace that decision; it demoted it from "the palette" to "a palette",
+   so a user who preferred the editorial look still has it — one switch
+   away, with its serif headings and its larger radii.
+
+   The palette owns colour, the display face and the radii. It does NOT
+   own layout or density: the five-zone shell and the density scale are
+   palette-independent, so switching to warm does not move a single
+   control. */
+[data-palette="warm"] {
   --bg-primary: #F4F2EE;
   --bg-secondary: #FBFAF8;
   --bg-tertiary: #ECEAE4;
   --bg-hover: #E7E4DD;
   --bg-active: #E1DED6;
+  --bg-selected: #F0E2D6;
 
-  /* Borders. --border-default draws control boundaries (buttons, inputs,
-     chips), so it clears WCAG 1.4.11's 3:1 non-text contrast on every
-     surface a control sits on. --border-subtle is a decorative divider and
-     stays quiet. */
   --border-subtle: #E0DCD3;
   --border-default: #857E6C;
 
-  /* Text. --text-primary is the brand ink, unchanged in value from the mark.
-     --text-tertiary carries 12-13px secondary copy throughout the app, so it
-     is dark enough to clear WCAG AA (4.5:1) against every surface it lands on
-     -- card off-white, page paper and the --bg-tertiary row fill -- rather
-     than the lighter grey it replaced. It still reads a step quieter than
-     --text-secondary, so the ramp survives. --text-muted is reserved for
-     genuinely non-essential decoration (placeholders, disabled affordances)
-     and stays below AA by design. */
   --text-primary: #34322D;
   --text-secondary: #57524A;
   --text-tertiary: #6E6759;
   --text-muted: #8C8577;
   --text-danger: #8B4A4A;
 
-  /* Accents / semantic.
-     The accent is a restrained terracotta line — the only saturated colour in
-     the family, used sparingly so brand recognition comes from the whole
-     surface reading as one product rather than from a bright fill. Every
-     value below clears 4.5:1 against every surface it lands on, in both
-     themes. */
   --accent: #A2441A;
   --accent-light: #B8541F;
   --accent-dark: #8A3A14;
   --accent-soft: #F0E2D6;
+  --accent-fill: #A2441A;
+  --accent-fill-hover: #8A3A14;
+  --text-on-accent: #FBFAF8;
 
   --danger: #8B4A4A;
   --danger-soft: #F5E7E7;
@@ -75,116 +308,50 @@
   --success: #2D6A2D;
   --success-soft: #E7EFE7;
 
-  /* --- Preview palette (the theme picker) ---------------------------------
-     The appearance tab draws each option as a miniature of the app — page,
-     card, text line, accent — so the three swatches can be told apart by eye
-     instead of by reading the label. A swatch has to be able to show a theme
-     that is NOT the active one, so these cannot simply read the live theme:
-     they are a catalogue of both palettes. brandTokens.test.ts asserts each
-     value equals the live token it depicts, so the catalogue cannot drift
-     away from the palette it claims to show. */
-  --preview-light-page: #F4F2EE;
-  --preview-light-card: #FBFAF8;
-  --preview-light-edge: #E0DCD3;
-  --preview-light-line: #6E6759;
-  --preview-light-accent: #A2441A;
-  --preview-dark-page: #1A1712;
-  --preview-dark-card: #221E18;
-  --preview-dark-edge: #3A352E;
-  --preview-dark-line: #9B9484;
-  --preview-dark-accent: #E09155;
-
-  /* Shadows — the warm ink at low alpha, so shadows stay warm on paper. */
   --shadow-sm: 0 1px 3px rgba(52, 50, 45, 0.06);
   --shadow-md: 0 2px 10px rgba(52, 50, 45, 0.08);
   --shadow-lg: 0 4px 16px rgba(52, 50, 45, 0.10);
 
-  /* Radii — the family scale (ADR-0050 §⑧). */
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 18px;
   --radius-xl: 24px;
 
-  /* Spacing — a modular scale so layout subtraction (ADR-0050 §⑧) has a
-     single ruler to snap to instead of ad-hoc pixel values. */
-  --space-1: 4px;
-  --space-2: 8px;
-  --space-3: 12px;
-  --space-4: 16px;
-  --space-5: 24px;
-  --space-6: 32px;
-  --space-7: 48px;
-
-  /* Shell columns. The right rail's width is published here because the
-     floating action button anchors itself to the edge of the CENTRE column:
-     with the rail open, a button pinned to the window edge would sit on top
-     of the rail's last item. */
-  --context-rail-width: 288px;
-  --context-rail-collapsed-width: 30px;
-
-  /* Typography. The display face is a self-hosted IBM Plex Serif (ADR-0050
-     §⑤): headings and pull-numerals set the serif, body copy stays sans.
-     The type ramp is modular (a ~1.2 step) so sizes relate to each other
-     instead of being picked per component. */
-  --font-sans: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
-  --font-mono: 'SF Mono', 'Menlo', 'Monaco', 'Consolas', monospace;
+  /* The editorial voice: headings and pull-numerals set the serif, body
+     copy stays sans. This is the one place the display face differs
+     between palettes, and it is why --font-display is a token. */
   --font-display: 'IBM Plex Serif', Georgia, 'Times New Roman', serif;
 
-  --text-display: 28px;
-  --text-title: 22px;
-  --text-heading: 18px;
-  --text-subhead: 16px;
-  --text-body: 14px;
-  --text-small: 13px;
-  --text-micro: 12px;
-
-  /* Prose (the Claude-desktop reading surface, ADR-0050 §⑤ 加注 2026-11-16).
-     Rendered documents — markdown bodies, chat answers, note previews — set
-     a LARGER, LOOSER, SERIF face than UI chrome: the app's job is reading
-     knowledge back, and a 13px sans answer reads like a form, not like a
-     document. UI chrome (nav, buttons, chips, meta) keeps the compact sans
-     ramp above. --text-prose sits at the top of the 16–18px band; the
-     line-height 1.7 is the middle of 1.6–1.8. */
-  --text-prose: 16px;
-  --leading-prose: 1.7;
-
-  /* Motion */
-  --transition-fast: 0.15s ease;
-  --transition-base: 0.25s ease;
-  --transition-slow: 0.35s ease;
-
-  /* Overlay / component colors */
   --overlay: rgba(52, 50, 45, 0.35);
 }
 
-[data-theme="dark"] {
-  /* Backgrounds — the same warm family, inverted: the paper becomes the ink
-     and the ground goes to a warm near-black rather than a cold one. */
+/* Two attributes, not one: this block has to outrank [data-theme="dark"]
+   above, and a single-attribute selector would lose the tie on source
+   order alone. */
+[data-palette="warm"][data-theme="dark"] {
   --bg-primary: #1A1712;
   --bg-secondary: #221E18;
   --bg-tertiary: #2A251E;
   --bg-hover: #302A22;
   --bg-active: #373027;
+  --bg-selected: #3A2E1D;
 
-  /* Borders */
   --border-subtle: #3A352E;
   --border-default: #7A7260;
 
-  /* Text. The dark theme's primary ink is the brand paper: the two themes
-     use the same two brand colours, swapped. */
   --text-primary: #F7F4EE;
   --text-secondary: #B8B1A2;
   --text-tertiary: #9B9484;
   --text-muted: #7E7768;
   --text-danger: #DE7676;
 
-  /* Accents / semantic. The accent turns light here, as it must against a
-     dark ground — a warm amber rather than the pale blue it replaced. Its
-     hue sits far enough from --warning to stay a separate signal. */
   --accent: #E09155;
   --accent-light: #F2B278;
   --accent-dark: #C07B3D;
   --accent-soft: #3A2E1D;
+  --accent-fill: #A2441A;
+  --accent-fill-hover: #B8541F;
+  --text-on-accent: #FFFFFF;
 
   --danger: #DE7676;
   --danger-soft: #3A2A2A;
@@ -198,11 +365,22 @@
   --success: #4EB352;
   --success-soft: #2A3A2A;
 
-  /* Shadows */
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.2);
   --shadow-md: 0 2px 8px rgba(0, 0, 0, 0.25);
   --shadow-lg: 0 4px 16px rgba(0, 0, 0, 0.3);
 
-  /* Overlay / component colors */
   --overlay: rgba(0, 0, 0, 0.6);
+}
+
+/* ============================================
+   Density
+   ============================================
+
+   Compact compresses CHROME — rows, controls, toolbars. It does not
+   touch --text-prose: a user who wants more rows on screen did not ask
+   for smaller body text in the document they are reading. */
+[data-density="compact"] {
+  --row-h: 26px;
+  --control-h: 24px;
+  --control-h-sm: 20px;
 }

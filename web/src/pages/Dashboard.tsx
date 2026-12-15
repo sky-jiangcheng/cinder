@@ -4,7 +4,6 @@ import { useTranslation } from 'react-i18next'
 import SummaryBar from '../components/SummaryBar'
 import GoalRing from '../components/GoalRing'
 import Heatmap from '../components/Heatmap'
-import StatusBar from '../components/StatusBar'
 import DatePicker from '../components/DatePicker'
 import ProjectCard from '../components/ProjectCard'
 import ProjectSearchDropdown from './dashboard/ProjectSearchDropdown'
@@ -13,7 +12,7 @@ import Icon from '../components/Icon'
 import HandoffComposer from '../components/HandoffComposer'
 import PageShell from '../components/PageShell'
 import TabStrip from '../components/TabStrip'
-import { listRecentHandoffs, type HandoffEntry } from '../api/client'
+import { listRecentHandoffs, refreshAllAgentInstructions, type HandoffEntry } from '../api/client'
 import { useToast } from '../hooks/useToast'
 import { useDashboardData, type SortKey } from '../hooks/useDashboardData'
 import s from './Dashboard.module.css'
@@ -49,6 +48,7 @@ function Dashboard() {
   // 仪表盘同样是首屏可达。
   const [entries, setEntries] = useState<HandoffEntry[] | null>(null)
   const [composerOpen, setComposerOpen] = useState(false)
+  const [instrRefreshing, setInstrRefreshing] = useState(false)
 
   const loadHandoffs = useCallback(() => {
     listRecentHandoffs(10)
@@ -59,6 +59,29 @@ function Dashboard() {
   useEffect(() => {
     loadHandoffs()
   }, [loadHandoffs])
+
+  // The explicit catch-all for the managed instruction block (ADR-0081): one
+  // click refreshes every collected project, including stores the desktop
+  // never opened and blocks frozen by an older release. Counts come back
+  // structured so the toast states what happened, not a generic "done".
+  const refreshInstructions = async () => {
+    if (instrRefreshing) return
+    setInstrRefreshing(true)
+    try {
+      const rep = await refreshAllAgentInstructions()
+      pushToast({
+        kind: rep.failed ? 'error' : 'success',
+        title: t('dashboard.instructionsRefreshed', {
+          written: rep.written, unchanged: rep.unchanged, skipped: rep.skipped, failed: rep.failed,
+          defaultValue: 'Agent files updated: {{written}} written, {{unchanged}} current, {{skipped}} skipped, {{failed}} failed.',
+        }),
+      })
+    } catch {
+      pushToast({ kind: 'error', title: t('common.failed') })
+    } finally {
+      setInstrRefreshing(false)
+    }
+  }
 
   // ADR-0039 决策 4：滚动区收成「项目 / 会话」两个 tab。
   //
@@ -168,6 +191,11 @@ function Dashboard() {
                   {sortOptions.map(opt => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
                 </select>
               </div>
+              <button className="btn btn-secondary" onClick={refreshInstructions} disabled={instrRefreshing}>
+                {instrRefreshing
+                  ? t('dashboard.refreshingInstructions', { defaultValue: 'Updating agent files…' })
+                  : t('dashboard.refreshInstructions', { defaultValue: 'Update agent files' })}
+              </button>
               {confirmScan ? (
                 <div className={`${s.confirmGroup}`}>
                   <span className={`${s.confirmText}`}>{t('dashboard.confirmRescan')}</span>
@@ -221,8 +249,6 @@ function Dashboard() {
               pushToast({ kind: 'success', title: t('handoff.saved', { defaultValue: '交接记录已写入' }) })
             }}
           />
-
-          <StatusBar />
         </>
       }
     >
