@@ -13,7 +13,13 @@ vi.mock('../../api/client', async (importOriginal) => {
   }
 })
 
-const mockT = (_key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? _key
+// The mock mirrors the two keys this page actually renders (the real values
+// live in locales/*/common.json; `home.askInterrupted` interpolates the error).
+const mockT = (key: string, opts?: { defaultValue?: string; error?: string }) => {
+  if (key === 'home.askInterrupted') return `回答中断：${opts?.error ?? ''}`
+  if (key === 'home.retryAsk') return '重试'
+  return opts?.defaultValue ?? key
+}
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }))
 
 import { getConfig, listAllTags, askAIWithEvidenceStream } from '../../api/client'

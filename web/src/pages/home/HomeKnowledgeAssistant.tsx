@@ -1358,16 +1358,14 @@ export default function HomeKnowledgeAssistant({
 
                         {msg.errorMessage && !msg.isStreaming && (
                           <div className={s.truncatedNotice} role="alert">
-                            <span>
-                              {t('home.askInterrupted', { defaultValue: '回答中断' })}：{msg.errorMessage}
-                            </span>
+                            <span>{t('home.askInterrupted', { error: msg.errorMessage })}</span>
                             {msg.question && (
                               <button
                                 type="button"
                                 onClick={() => void handleAsk(msg.question)}
                                 disabled={asking}
                               >
-                                {t('home.retryAsk', { defaultValue: '重试' })}
+                                {t('home.retryAsk')}
                               </button>
                             )}
                           </div>

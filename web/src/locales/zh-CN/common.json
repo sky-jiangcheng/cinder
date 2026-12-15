@@ -177,7 +177,9 @@
     "searchGroupHint": "按项目分组",
     "statusAi": "AI 已连接",
     "statusLocal": "本地检索",
-    "fallbackHint": "未配置 AI 端点，当前使用本地索引检索。"
+    "fallbackHint": "未配置 AI 端点，当前使用本地索引检索。",
+    "askInterrupted": "回答中断：{{error}}",
+    "retryAsk": "重试"
   },
   "dashboard": {
     "title": "仪表盘",

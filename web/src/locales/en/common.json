@@ -177,7 +177,9 @@
     "searchGroupHint": "Grouped by project",
     "statusAi": "AI connected",
     "statusLocal": "Local only",
-    "fallbackHint": "No AI endpoint configured — using the local index."
+    "fallbackHint": "No AI endpoint configured — using the local index.",
+    "askInterrupted": "Answer interrupted: {{error}}",
+    "retryAsk": "Retry"
   },
   "dashboard": {
     "title": "Dashboard",
