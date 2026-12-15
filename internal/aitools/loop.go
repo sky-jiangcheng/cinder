@@ -236,6 +236,11 @@ func AskStream(
 	// request that carries tool_choice, and an endpoint that refuses the field
 	// must not cost the reader the whole ask.
 	var legacyForced bool
+	// One transport-level retry for a round that died before producing a
+	// single byte (gateway resets on connect — observed repeatedly against a
+	// flaky provider, 2026-12-15). Bounded to 1: a connection that keeps
+	// dying needs the reader's retry, not a spin.
+	var transportRetries int
 	for {
 		round++
 		sendTools, sendChoice := tools, toolChoice
@@ -256,12 +261,16 @@ func AskStream(
 
 		var acc strings.Builder
 		var calls []toolCallAcc
+		// Deltas go out through the filter: inline tool-call markup is held
+		// back instead of streaming to the UI, where raw call syntax used to
+		// flash mid-round and stay forever when the reader stopped or the
+		// stream errored mid-round. Parsing still reads acc, which keeps the
+		// full raw text.
+		df := newInlineStreamFilter(onDelta)
 
 		status, finishReason, err := aiclient.PostJSONToolStream(callCtx, url, p.APIKey, body, func(content string) {
 			acc.WriteString(content)
-			if onDelta != nil {
-				onDelta(content)
-			}
+			df.Push(content)
 		}, func(tc aiclient.ToolCallDelta) {
 			for len(calls) <= tc.Index {
 				calls = append(calls, toolCallAcc{})
@@ -293,6 +302,19 @@ func AskStream(
 				round--
 				continue
 			}
+			// status==0 means the transport never delivered a response — the
+			// connection died on connect. Nothing of this round reached the
+			// UI (no deltas) and no tool ran inside it, so one silent retry
+			// is safe; the message list already holds every earlier round's
+			// results. A mid-stream reset (status 200, partial acc) is NOT
+			// retried — the visible text would double; that failure goes to
+			// the reader as an error with the partial text kept. A cancelled
+			// or spent context is never retried.
+			if status == 0 && acc.Len() == 0 && ctx.Err() == nil && transportRetries < 1 {
+				transportRetries++
+				round--
+				continue
+			}
 			return "", "", err
 		}
 		// Inline tool calls fold into the same accumulator shape the native
@@ -305,6 +327,9 @@ func AskStream(
 			}
 		}
 		if len(calls) == 0 {
+			// This round is prose: whatever the filter still holds is a tail
+			// that merely looked like the start of a marker — let it through.
+			df.Flush()
 			return acc.String(), finishReason, nil
 		}
 		if tools == nil || forceText {
@@ -313,6 +338,7 @@ func AskStream(
 			// streamed; return it (inline markup stripped) instead of failing a
 			// turn the user has already seen. Only a turn that is empty once the
 			// markup is gone is a provider that ignores the tools.
+			df.Flush()
 			text := ContentWithoutInlineCalls(acc.String())
 			if strings.TrimSpace(text) == "" {
 				return "", "", fmt.Errorf("the model kept requesting tools after the final round")

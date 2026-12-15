@@ -897,3 +897,145 @@ func TestAskWithToolsDoesNotWalkCandidatesOnAuthFailure(t *testing.T) {
 		t.Fatalf("provider saw %d requests, want exactly 1 (no candidate walking on 401)", requests)
 	}
 }
+
+// The streaming loop must not let inline markup reach the deltas: the panel
+// appends every delta to the visible message and only replaces the text on a
+// clean done event — a reader who stops mid-round, or an error mid-round,
+// would otherwise keep raw call syntax on screen (observed 2026-12-15 as the
+// answer itself). Parsing is covered by TestInlineToolCallsDSML; this pins the
+// display contract end to end.
+func TestStreamAskSuppressesInlineMarkupInDeltas(t *testing.T) {
+	requests := 0
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if requests == 1 {
+			// The DSML shape from 2026-12-15, in two content chunks.
+			for _, part := range []string{
+				"<｜DSML｜ calls> <｜DSML｜ invoke name=\"list_projects\">",
+				" </｜DSML｜ invoke> </｜DSML｜ calls>",
+			} {
+				_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+					"choices": []map[string]any{{"delta": map[string]any{"content": part}}},
+				}) + "\n\n"))
+			}
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "tool_calls"}},
+			}) + "\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{"content": "two projects"}}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "stop"}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	var deltas strings.Builder
+	toolsFired := 0
+	reply, _, err := aitools.AskStream(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "how many projects?"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry,
+		func(d string) { deltas.WriteString(d) }, func(id, name string) { toolsFired++ }, func(id string, r any) {},
+		5*time.Second)
+	if err != nil {
+		t.Fatalf("AskStream: %v", err)
+	}
+	if reply != "two projects" {
+		t.Fatalf("reply = %q", reply)
+	}
+	if toolsFired != 1 {
+		t.Fatalf("tool calls fired = %d, want 1 (the inline call must run)", toolsFired)
+	}
+	if strings.Contains(deltas.String(), "DSML") || strings.Contains(deltas.String(), "invoke") {
+		t.Fatalf("inline markup reached the deltas: %q", deltas.String())
+	}
+	if !strings.Contains(deltas.String(), "two projects") {
+		t.Fatalf("final prose missing from deltas: %q", deltas.String())
+	}
+}
+
+// Gateways sometimes normalize the special tokens inconsistently within one
+// block: a full-width open closed by an ASCII close (or the reverse) must
+// still parse, and one malformed invoke must not bury the well-formed invoke
+// behind it — before this, a single missing close silently ended the scan and
+// the whole round leaked as raw markup (2026-12-15, desktop ask).
+func TestInlineToolCallsDSMLMixedDialectAndMalformed(t *testing.T) {
+	mixed := "<｜DSML｜ invoke name=\"grep_code\"> <｜DSML｜ parameter name=\"pattern\" string=\"true\">sendSms</｜DSML｜ parameter> </|DSML| invoke>"
+	calls := aitools.InlineToolCalls(mixed)
+	if len(calls) != 1 || calls[0].Function.Name != "grep_code" {
+		t.Fatalf("mixed-dialect block parsed as %v", calls)
+	}
+
+	reversed := "<|DSML| invoke name=\"list_projects\"> <｜DSML｜ parameter name=\"pattern\" string=\"true\">x</｜DSML｜ parameter> </｜DSML｜ invoke>"
+	if calls := aitools.InlineToolCalls(reversed); len(calls) != 1 || calls[0].Function.Name != "list_projects" {
+		t.Fatalf("reversed-dialect block parsed as %v", calls)
+	}
+
+	buried := "<｜DSML｜ invoke name=\"broken\"> <｜DSML｜ parameter name=\"p\" string=\"true\">v</｜DSML｜ parameter> <｜DSML｜ invoke name=\"list_projects\"> <｜DSML｜ parameter name=\"pattern\" string=\"true\">y</｜DSML｜ parameter> </｜DSML｜ invoke>"
+	if calls := aitools.InlineToolCalls(buried); len(calls) != 1 || calls[0].Function.Name != "list_projects" {
+		t.Fatalf("malformed invoke buried the good one: %v", calls)
+	}
+}
+
+// A gateway connection that dies on connect must not cost the reader the ask:
+// one silent retry for a round that produced zero bytes, then prose. Observed
+// 2026-12-15 — openrouter resets killed the ask after round one and the panel
+// kept the streamed preamble as if it were the answer.
+func TestStreamAskRetriesTransportDeathBeforeFirstByte(t *testing.T) {
+	requests := 0
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if requests == 1 {
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{"content": "<｜DSML｜ invoke name=\"list_projects\"> </｜DSML｜ invoke>"}}},
+			}) + "\n\n"))
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "tool_calls"}},
+			}) + "\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			return
+		}
+		if requests == 2 {
+			// Kill the connection before a single response byte: the transport
+			// failure the retry guards. http.ErrAbortHandler keeps the server
+			// quiet about it.
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{"content": "answered after retry"}}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "stop"}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	var deltas strings.Builder
+	toolsFired := 0
+	reply, _, err := aitools.AskStream(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "q"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry,
+		func(d string) { deltas.WriteString(d) }, func(id, name string) { toolsFired++ }, func(id string, r any) {},
+		5*time.Second)
+	if err != nil {
+		t.Fatalf("AskStream must survive one transport death: %v", err)
+	}
+	if requests != 3 {
+		t.Fatalf("requests = %d, want 3 (call, dead retry, prose)", requests)
+	}
+	if reply != "answered after retry" || toolsFired != 1 {
+		t.Fatalf("reply = %q, tools = %d", reply, toolsFired)
+	}
+	if strings.Contains(deltas.String(), "DSML") {
+		t.Fatalf("markup reached deltas: %q", deltas.String())
+	}
+}

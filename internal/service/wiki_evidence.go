@@ -879,8 +879,8 @@ func (s *Service) toolHeader() string {
 		for _, t := range tools {
 			fmt.Fprintf(&b, "- %s — %s\n", t.Function.Name, t.Function.Description)
 		}
-		b.WriteString("\nEmit a call the standard way your provider does it (the tools field / ")
-		b.WriteString("a <tool_call> block). Both reach the executor.\n")
+		b.WriteString("\nEmit a call the standard way your provider does it (the tools field, a ")
+		b.WriteString("＜tool_call＞ block, or a DSML invoke block). All of them reach the executor.\n")
 		b.WriteString("If a question asks for commit volume without naming a repo, do NOT ask the ")
 		b.WriteString("user to pick one: call list_projects first, then query_daily_stats with the ")
 		b.WriteString("project's root_path. If a Live measurements block is already present, its ")
@@ -1041,6 +1041,12 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 				send(map[string]any{"cancelled": true})
 				return
 			}
+			// The UI keeps the streamed partial as the message body, so a
+			// failure that only rode a toast was invisible afterwards and,
+			// without a log line, undiagnosable (2026-12-15: a gateway
+			// connection reset killed the ask after round one and the reader
+			// saw only the preamble). The desktop log is the record.
+			log.Printf("ask-stream %s failed: %v", streamID, err)
 			send(map[string]any{"error": err.Error()})
 		}
 		if err := streamCtx.Err(); err != nil {

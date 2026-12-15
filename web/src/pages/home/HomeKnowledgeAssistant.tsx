@@ -72,6 +72,8 @@ export interface DialogueMessage {
   localFallback?: boolean
   /** Server hit finish_reason=length: the text is a half-answer. */
   truncated?: boolean
+  /** The ask failed mid-way: the visible text is a partial, not a full answer. */
+  errorMessage?: string
   /** The question this answer belongs to; a continued answer inherits it. */
   question?: string
   /** Local mirror of the recorded vote, kept with the dialogue snapshot. */
@@ -755,6 +757,12 @@ export default function HomeKnowledgeAssistant({
                     ...m,
                     isStreaming: false,
                     content: m.content || `${t('ai.sendFailed', { defaultValue: '请求失败' })}: ${errText}`,
+                    // A toast disappears and the streamed partial stays —
+                    // which read as a complete short answer (2026-12-15: a
+                    // gateway reset killed the ask after round one). The
+                    // failure rides ON the message (strip + retry below);
+                    // an empty body already says 请求失败, so no strip there.
+                    errorMessage: m.content ? errText : undefined,
                   }
                 : m,
             ),
@@ -1345,6 +1353,23 @@ export default function HomeKnowledgeAssistant({
                             <button type="button" onClick={() => handleContinue(msg)} disabled={asking}>
                               {t('home.continueAnswer', { defaultValue: '继续生成' })}
                             </button>
+                          </div>
+                        )}
+
+                        {msg.errorMessage && !msg.isStreaming && (
+                          <div className={s.truncatedNotice} role="alert">
+                            <span>
+                              {t('home.askInterrupted', { defaultValue: '回答中断' })}：{msg.errorMessage}
+                            </span>
+                            {msg.question && (
+                              <button
+                                type="button"
+                                onClick={() => void handleAsk(msg.question)}
+                                disabled={asking}
+                              >
+                                {t('home.retryAsk', { defaultValue: '重试' })}
+                              </button>
+                            )}
                           </div>
                         )}
 

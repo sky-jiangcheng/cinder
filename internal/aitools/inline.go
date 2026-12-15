@@ -100,6 +100,20 @@ func dsmlToolCalls(content string) []aiclient.ToolCall {
 		{"<｜DSML｜ parameter name=\"", "</｜DSML｜ parameter>"},
 		{"<|DSML| parameter name=\"", "</|DSML| parameter>"},
 	}
+	// earliestAnyOpen returns the earliest index of ANY invoke-open in s.
+	// Inside a block being scanned, a further open means the block never
+	// closed: DSML invoke blocks do not nest, so the later open starts a new
+	// block and the unterminated one is markup, not a call. (The open that
+	// started this block is already consumed, so it cannot reappear in s.)
+	earliestAnyOpen := func(s string) int {
+		best := -1
+		for _, v := range invokes {
+			if i := strings.Index(s, v.open); i >= 0 && (best < 0 || i < best) {
+				best = i
+			}
+		}
+		return best
+	}
 	for {
 		best, use := -1, 0
 		for i, v := range invokes {
@@ -117,12 +131,37 @@ func dsmlToolCalls(content string) []aiclient.ToolCall {
 			break
 		}
 		name := strings.TrimSpace(rest[:q])
-		end := strings.Index(rest[q:], inv.close)
+		// The body runs to the first close of ANY dialect: gateways normalize
+		// special tokens inconsistently within one block (observed: full-width
+		// open, ASCII close, and the reverse). Two more guards keep one bad
+		// block from corrupting the round:
+		//   - another invoke OPENING before the close means this one never
+		//     closed (DSML blocks do not nest): skip this occurrence, so the
+		//     well-formed invoke behind it still runs instead of being
+		//     swallowed as its body (2026-12-15 live: a missing close turned
+		//     the whole round into raw markup as the answer);
+		//   - no close of any dialect: skip forward, keep scanning.
+		bodyAt, end, closeTok := q, strings.Index(rest[q:], inv.close), inv.close
 		if end < 0 {
-			break
+			for _, alt := range invokes {
+				if alt.close != inv.close {
+					if e2 := strings.Index(rest[q:], alt.close); e2 >= 0 {
+						end, closeTok = e2, alt.close
+						break
+					}
+				}
+			}
 		}
-		body := rest[q : q+end]
-		content = rest[q+end+len(inv.close):]
+		if nested := earliestAnyOpen(rest[q:]); nested >= 0 && (end < 0 || nested < end) {
+			content = rest[q:]
+			continue
+		}
+		if end < 0 {
+			content = rest[q:]
+			continue
+		}
+		body := rest[bodyAt : bodyAt+end]
+		content = rest[bodyAt+end+len(closeTok):]
 		if name == "" {
 			continue
 		}
@@ -257,4 +296,162 @@ func ContentWithoutInlineCalls(content string) string {
 		out = strings.ReplaceAll(out, w, "")
 	}
 	return strings.TrimSpace(out)
+}
+
+// ---------------------------------------------------------------------------
+// Streaming display suppression
+//
+// Parsing salvages inline calls at the END of a round, but the content deltas
+// have already streamed by then: the UI shows raw call syntax while the round
+// runs, and keeps it forever when the reader cancels or the stream errors
+// mid-round (the panel only replaces the text on a clean done event). The
+// filter below forwards prose as it arrives and holds back anything that is,
+// or could still complete into, one of the markers InlineToolCalls parses.
+// The token sets mirror the parsers EXACTLY — the filter can never eat prose
+// the parser would have kept, and can never leave markup the parser would
+// have salvaged.
+// ---------------------------------------------------------------------------
+
+// inlineBlockOpens begin a suppressed span (one invoke/tool_call block).
+var inlineBlockOpens = []string{
+	`<｜DSML｜ invoke name="`,
+	`<|DSML| invoke name="`,
+	inlineOpen, // ＜tool_call＞ (nemotron dialect)
+}
+
+// inlineSoloDrops are self-contained tokens that vanish without opening a
+// span: the DSML calls wrapper around a whole round of invokes.
+var inlineSoloDrops = []string{
+	`<｜DSML｜ calls>`,
+	`</｜DSML｜ calls>`,
+	`<|DSML| calls>`,
+	`</|DSML| calls>`,
+}
+
+// inlineBlockCloses end a suppressed span.
+var inlineBlockCloses = []string{
+	`</｜DSML｜ invoke>`,
+	`</|DSML| invoke>`,
+	inlineClose, // ＜/tool_call＞
+}
+
+// inlineHoldTokens is every token the filter may hold back a tail for.
+var inlineHoldTokens = append(append([]string{}, inlineBlockOpens...), inlineSoloDrops...)
+
+// earliestOf returns the byte index of the earliest occurrence of any needle
+// and which one matched, or (-1, "") when none appears.
+func earliestOf(s string, needles []string) (int, string) {
+	best, match := -1, ""
+	for _, n := range needles {
+		if i := strings.Index(s, n); i >= 0 && (best < 0 || i < best) {
+			best, match = i, n
+		}
+	}
+	return best, match
+}
+
+// longestMarkerPrefixTail returns the length of the longest suffix of s that is
+// a proper prefix of one of the needles — the held tail a later chunk may
+// complete into a marker. 0 when nothing is pending.
+func longestMarkerPrefixTail(s string, needles []string) int {
+	best := 0
+	for _, n := range needles {
+		// The candidate length is capped by BOTH the needle (a proper prefix
+		// only — a full needle would already have matched as a complete token)
+		// and s (the suffix cannot be longer than the text). Missing the cap
+		// made the loop skip short texts entirely and let a marker-in-progress
+		// stream straight through.
+		max := len(n) - 1
+		if max > len(s) {
+			max = len(s)
+		}
+		for k := max; k > best; k-- {
+			if strings.HasPrefix(n, s[len(s)-k:]) {
+				best = k
+				break
+			}
+		}
+	}
+	return best
+}
+
+// inlineStreamFilter forwards content deltas to onDelta with inline tool-call
+// markup suppressed. Push every raw chunk; call Flush when a round ends as
+// prose so the held tail reaches the reader. A round that produced calls
+// drops whatever is still held — it is markup, not words.
+type inlineStreamFilter struct {
+	onDelta func(string)
+	pending string // received but not yet forwarded
+	inBlock bool   // inside a suppressed block, waiting for its close
+}
+
+func newInlineStreamFilter(onDelta func(string)) *inlineStreamFilter {
+	return &inlineStreamFilter{onDelta: onDelta}
+}
+
+func (f *inlineStreamFilter) emit(s string) {
+	if s != "" {
+		f.onDelta(s)
+	}
+}
+
+// Push consumes one raw content chunk, forwarding the prose it can prove is
+// prose. A complete block marker enters (or sits in) suppression; an
+// incomplete one is held back until a later chunk resolves it.
+func (f *inlineStreamFilter) Push(chunk string) {
+	if f.onDelta == nil {
+		return
+	}
+	f.pending += chunk
+	for {
+		if f.inBlock {
+			idx, tok := earliestOf(f.pending, inlineBlockCloses)
+			if idx < 0 {
+				// Still inside the block: drop everything except a tail that
+				// could be completing into the close marker.
+				if keep := longestMarkerPrefixTail(f.pending, inlineBlockCloses); keep < len(f.pending) {
+					f.pending = f.pending[len(f.pending)-keep:]
+				}
+				return
+			}
+			f.pending = f.pending[idx+len(tok):]
+			f.inBlock = false
+			continue
+		}
+		idx, tok := earliestOf(f.pending, inlineBlockOpens)
+		soloIdx, solo := earliestOf(f.pending, inlineSoloDrops)
+		if soloIdx >= 0 && (idx < 0 || soloIdx < idx) {
+			f.emit(f.pending[:soloIdx])
+			f.pending = f.pending[soloIdx+len(solo):]
+			continue
+		}
+		if idx < 0 {
+			keep := longestMarkerPrefixTail(f.pending, inlineHoldTokens)
+			if keep < len(f.pending) {
+				out := f.pending[:len(f.pending)-keep]
+				f.pending = f.pending[len(f.pending)-keep:]
+				f.emit(out)
+			}
+			return
+		}
+		f.emit(f.pending[:idx])
+		f.pending = f.pending[idx+len(tok):]
+		f.inBlock = true
+	}
+}
+
+// Flush ends a round: prose still held goes out; an unclosed block is dropped,
+// because half a marker on screen is the leak this filter exists to prevent.
+func (f *inlineStreamFilter) Flush() {
+	if f.onDelta == nil {
+		return
+	}
+	if f.inBlock {
+		f.pending = ""
+		return
+	}
+	if f.pending != "" {
+		f.emit(f.pending)
+		f.pending = ""
+	}
 }

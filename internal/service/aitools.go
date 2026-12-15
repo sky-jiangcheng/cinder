@@ -664,7 +664,7 @@ var codeToolIgnoredDirs = map[string]bool{
 func (s *Service) registerCodeTools(reg *aitools.Registry) {
 	reg.Register(
 		"grep_code",
-		"Search source-code TEXT across a repository or a directory of repositories. "+
+		"Search source-code TEXT across a repository, a directory of repositories, or a plain project directory (git or not). "+
 			"CALL THIS when a question is about how CODE behaves, what a function does, "+
 			"or where an identifier is defined/used - NOT about commit counts or knowledge notes. "+
 			"Pattern is a plain substring (case-insensitive). Returns up to 50 matches as 'path:line: text'. "+
@@ -672,7 +672,7 @@ func (s *Service) registerCodeTools(reg *aitools.Registry) {
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"repo_path": map[string]any{"type": "string", "description": "Absolute path to a git repository, or a directory: repositories beneath it are searched"},
+				"repo_path": map[string]any{"type": "string", "description": "Absolute path to a git repository, a directory containing repositories, or any project directory: it is searched directly"},
 				"pattern":   map[string]any{"type": "string", "description": "Substring to find in source files"},
 				"file_glob": map[string]any{"type": "string", "description": "Optional glob limiting which files, e.g. '*.java' or '*.go'"},
 			},
@@ -689,7 +689,7 @@ func (s *Service) registerCodeTools(reg *aitools.Registry) {
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"repo_path":  map[string]any{"type": "string", "description": "Absolute path to the git repository containing the file"},
+				"repo_path":  map[string]any{"type": "string", "description": "Absolute path to the repository or project directory containing the file"},
 				"file_path":  map[string]any{"type": "string", "description": "Path to the file, relative to the repo root or absolute within it"},
 				"start_line": map[string]any{"type": "number", "description": "Optional 1-based first line to return"},
 				"end_line":   map[string]any{"type": "number", "description": "Optional 1-based last line to return (inclusive)"},
@@ -706,7 +706,7 @@ func (s *Service) registerCodeTools(reg *aitools.Registry) {
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"repo_path": map[string]any{"type": "string", "description": "Absolute path to the git repository"},
+				"repo_path": map[string]any{"type": "string", "description": "Absolute path to the repository or project directory"},
 				"dir":       map[string]any{"type": "string", "description": "Subdirectory relative to the repo root (empty = repo root)"},
 			},
 			"required": []string{"repo_path"},
@@ -719,14 +719,33 @@ func (s *Service) registerCodeTools(reg *aitools.Registry) {
 // to operate on, reusing the dashboard stats resolution so both tool families
 // agree on what "a repository or a directory of repositories" means. When the
 // path already is a single repo it stays single-root; otherwise every git
-// repository beneath it is discovered. An error is returned rather than an
-// empty list: the model must be told there is nothing to read, not handed a
-// silent no-op that reads as "no matches".
+// repository beneath it is discovered.
+//
+// The stats resolution is git-bound because stats need commit history, but a
+// Cinder-maintained project is not necessarily a git repository: imported
+// sessions, plain notes folders, and a parent directory holding unrelated
+// material are all tracked projects whose RootPath contains no .git at or
+// under it. The code tools read files, not history, so when git resolution
+// comes up empty but the path is an existing directory, the directory itself
+// becomes the read root — "no git repository found" must not make every code
+// tool fail on a real project (2026-12-15: the desktop ask on such a project
+// could not read it at all and burned rounds re-deriving the tree).
 func (s *Service) repoRoots(ctx context.Context, repoPath string) ([]string, error) {
 	if repoPath == "" {
 		return nil, fmt.Errorf("repo_path is required")
 	}
-	return resolveStatsRepoPaths(ctx, repoPath)
+	roots, err := resolveStatsRepoPaths(ctx, repoPath)
+	if err == nil {
+		return roots, nil
+	}
+	abs, absErr := filepath.Abs(repoPath)
+	if absErr != nil {
+		return nil, err
+	}
+	if info, statErr := os.Stat(abs); statErr == nil && info.IsDir() {
+		return []string{abs}, nil
+	}
+	return nil, err
 }
 
 // resolveRootToRepo collapses a possibly-multi-root resolution back to the

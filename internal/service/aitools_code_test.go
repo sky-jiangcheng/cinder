@@ -396,9 +396,21 @@ func TestRepoRootsResolvesSingleAndParent(t *testing.T) {
 		t.Error("multi-root resolution must be refused for a per-file tool")
 	}
 
-	// Nothing to read is an error, never an empty success.
-	if _, err := svc.repoRoots(context.Background(), t.TempDir()); err == nil {
-		t.Error("a directory without repositories must be an error")
+	// A directory with no .git at or under it resolves to ITSELF since the
+	// plain-directory fallback: a Cinder-maintained project need not be a git
+	// repository and the code tools read files, not history. A MISSING path
+	// keeps the original error — "nothing to read" must not become a silent
+	// no-op that reads as "no matches".
+	plain := t.TempDir()
+	roots, err = svc.repoRoots(context.Background(), plain)
+	if err != nil {
+		t.Fatalf("a plain directory must resolve to itself: %v", err)
+	}
+	if len(roots) != 1 || roots[0] != plain {
+		t.Errorf("plain directory should be its own root, got %v", roots)
+	}
+	if _, err := svc.repoRoots(context.Background(), filepath.Join(plain, "missing")); err == nil {
+		t.Error("a missing path must still be an error")
 	}
 }
 
@@ -426,5 +438,68 @@ func TestReadSourceFileElidesLongCJKLine(t *testing.T) {
 	}
 	if m["elided_lines"] != 1 {
 		t.Errorf("elided_lines = %v, want 1", m["elided_lines"])
+	}
+}
+
+// A Cinder-maintained project is not necessarily a git repository: imported
+// sessions, plain notes folders, and parent directories holding unrelated
+// material all have a RootPath with no .git at or under it. The code tools
+// read files, not history, so they must still read such a directory — before
+// the fallback every call answered "no git repository found" and the desktop
+// ask burned its rounds without ever seeing the project (2026-12-15).
+func TestCodeToolsReadPlainDirectories(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "plain")
+	if err := os.MkdirAll(filepath.Join(root, "docs"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "notes.md"),
+		[]byte("# 计划\ncontact: ops@example.com\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs", "run.md"),
+		[]byte("run the sync job nightly\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := &Service{}
+
+	gotAny, err := svc.toolGrepCode(context.Background(), map[string]any{
+		"repo_path": root, "pattern": "ops@example.com",
+	})
+	if err != nil {
+		t.Fatalf("grep_code on a plain directory: %v", err)
+	}
+	got := gotAny.(map[string]any)
+	matches, _ := got["matches"].([]string)
+	if len(matches) != 1 || !strings.Contains(matches[0], "notes.md") {
+		t.Fatalf("matches = %v, want the notes.md hit", got["matches"])
+	}
+
+	resAny, err := svc.toolReadSourceFile(context.Background(), map[string]any{
+		"repo_path": root, "file_path": "docs/run.md",
+	})
+	if err != nil {
+		t.Fatalf("read_source_file on a plain directory: %v", err)
+	}
+	res := resAny.(map[string]any)
+	if c, _ := res["content"].(string); !strings.Contains(c, "sync job nightly") {
+		t.Fatalf("content = %q, want the file body", res["content"])
+	}
+
+	filesAny, err := svc.toolListRepoFiles(context.Background(), map[string]any{"repo_path": root})
+	if err != nil {
+		t.Fatalf("list_repo_files on a plain directory: %v", err)
+	}
+	listed, _ := filesAny.(map[string]any)["files"].([]string)
+	if len(listed) == 0 {
+		t.Fatalf("list_repo_files returned nothing for %s", root)
+	}
+
+	// A path that does not exist at all keeps the original, more specific
+	// error — the fallback must not turn "nowhere to read" into a silent
+	// success.
+	if _, err := svc.toolGrepCode(context.Background(), map[string]any{
+		"repo_path": filepath.Join(root, "missing"), "pattern": "x",
+	}); err == nil {
+		t.Fatal("a missing path must still be an error")
 	}
 }
