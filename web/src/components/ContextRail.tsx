@@ -215,10 +215,16 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
     }
     setUnseenEvidence(true)
   }, [cards, collapsed, overlay, isConsole, onToggle])
-  // Opening the rail is how the reader answers the hint.
-  useEffect(() => {
+  // Opening the rail is how the reader answers the hint. The acknowledgement
+  // lives in RENDER, not an effect: any path that opens the rail (handle,
+  // top bar, the auto-open above) flips `collapsed`, and adjusting state for
+  // a prop change during render is React's sanctioned pattern — an effect
+  // here would fire after paint and lint as a cascading render.
+  const [wasCollapsed, setWasCollapsed] = useState(collapsed)
+  if (wasCollapsed !== collapsed) {
+    setWasCollapsed(collapsed)
     if (!collapsed) setUnseenEvidence(false)
-  }, [collapsed])
+  }
 
   if (collapsed) {
     // The folded handle is the rail's whole presence, so it carries the one

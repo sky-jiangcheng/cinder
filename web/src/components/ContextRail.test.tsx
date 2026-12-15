@@ -370,7 +370,7 @@ describe('ContextRail evidence hint — a settled answer opens the folded rail o
     )
 
     act(() => publishAssistantCards({ projectCards: [project], knowledgeCards: [], messageId: 'ai-1' }))
-    await waitFor(() => expect(screen.getByText('新证据')).toBeTruthy())
+    expect(await screen.findByText('新证据')).toBeTruthy()
     expect(onToggle).not.toHaveBeenCalled()
   })
 
