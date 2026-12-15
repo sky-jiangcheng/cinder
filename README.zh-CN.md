@@ -86,6 +86,15 @@ node scripts/repotory-init/index.mjs --with-instructions --with-hook
 claude mcp add repotory -- "$(which cinder-mcp)"
 ```
 
+Cinder 会在每个已收纳项目的 `AGENTS.md` / `CLAUDE.md` 里写入一段受管指令块，让每个 Agent 会话开局都拿到同一套交接协议。扫描时会自动刷新；要**一次性刷新全部**已收纳项目（包括桌面端从未打开过的库、旧版本冻结的块）：
+
+```bash
+cinder-capture refresh-agents
+# refresh-agents: 12 collected project(s): 3 updated, 8 current, 1 skipped, 0 failed
+```
+
+该命令不受 `agent_instructions_auto` 开关影响（主动运行本身就是意图），只改动标记区内的内容，绝不重写标记外的自有文本。桌面端仪表盘提供同样的一键入口（**更新 Agent 指令块**）。
+
 ### 方式 B — 安装桌面端（可视化工作台）
 
 喜欢图形化工作台、Markdown 块编辑器和人机审核队列？
@@ -148,6 +157,7 @@ flowchart TB
 - **内置安全备份（Core）** —— 每日 `VACUUM INTO` 自动快照（默认开启，保留 14 份，0600 权限）；恢复仅需拷回单个文件。
 - **仓库自动挖掘（Core）** —— README 摘要、技术栈识别（20+ 清单格式）、语言分布、依赖关系、贡献者、活跃度趋势。
 - **仪表盘与统计（Support）** —— 目标环、活跃趋势、Git 热力图、项目星标收藏、智能分组与明暗主题切换。
+- **Agent 指令块（Core）** —— 每个已收纳项目的 `AGENTS.md` / `CLAUDE.md` 中写入受管的 `repotory_*` 指令块，让每个 Agent 读到同一套交接协议。扫描时自动刷新，另有仪表盘 **更新 Agent 指令块** 按钮 / `cinder-capture refresh-agents` 一键补齐桌面端从未打开过的库（ADR-0081）。
 
 ---
 
@@ -167,7 +177,7 @@ flowchart TB
 
 ### JetBrains 插件
 
-适用于 IntelliJ 全家桶（IDEA, PyCharm, GoLand, WebStorm 等）。提供专用的工具窗口进行笔记与待办检索。
+适用于 IntelliJ 全家桶（IDEA, PyCharm, GoLand, WebStorm 等）。**Cinder** 工具窗口是一个对话台，可检索笔记、待办与已审 Wiki 页；另支持**代码补丁**：当回答含 `diff` 代码块时，**Apply to editor** 会在确认后把补丁写入未保存的编辑器缓冲区（默认关闭，ADR-0080）。
 
 - 在 IDE 的 **Settings | Plugins | Marketplace** 搜索 **Cinder**，或从 [Releases](https://github.com/sky-jiangcheng/cinder/releases) 下载 zip 包离线安装。
 - 源码构建：

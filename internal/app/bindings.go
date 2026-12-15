@@ -661,6 +661,16 @@ func (a *App) InstallAgentInstructions(projectID int64) (service.AgentSetupRepor
 	return a.svc.InstallAgentInstructions(projectID)
 }
 
+// RefreshAllAgentInstructions tops up the managed block in every collected
+// project at once — the desktop twin of `cinder-capture refresh-agents`. It is
+// the explicit catch-all for a store the desktop never opened or a block
+// frozen by an older release, and ignores agent_instructions_auto (running it
+// IS the intent). The report counts each outcome so the UI can show exactly
+// what happened; one read-only file is counted as failed, not made fatal.
+func (a *App) RefreshAllAgentInstructions() service.AgentInstructionsRefreshReport {
+	return a.svc.RefreshAllAgentInstructions()
+}
+
 // --- Plugins / knowledge sources ----------------------------------------------
 
 // GetKnowledgeSources returns registered knowledge importers with their state.

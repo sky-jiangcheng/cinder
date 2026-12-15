@@ -41,6 +41,8 @@
 // that wiring. Neither touches the database or the capture config gate.
 // `repotory-capture project-pages` (ADR-0069) rebuilds the approved-only
 // Markdown mirror read-only — the explicit twin of the automatic refresh.
+// `repotory-capture refresh-agents` (ADR-0081) tops up the managed instruction
+// block in every collected project — the explicit twin of the scan-time write.
 package main
 
 import (
@@ -79,6 +81,8 @@ func run(args []string) int {
 			return runUninstall(args[1:])
 		case "project-pages":
 			return runProjectPages(args[1:])
+		case "refresh-agents":
+			return runRefreshAgents(args[1:])
 		}
 	}
 

@@ -87,6 +87,15 @@ node scripts/repotory-init/index.mjs --with-instructions --with-hook
 claude mcp add repotory -- "$(which cinder-mcp)"
 ```
 
+Cinder writes a managed block into each collected project's `AGENTS.md` / `CLAUDE.md` so every AI session starts with the handoff protocol. A scan refreshes it automatically; to refresh **all** collected projects at once — including stores the desktop never opened, or blocks frozen by an older release:
+
+```bash
+cinder-capture refresh-agents
+# refresh-agents: 12 collected project(s): 3 updated, 8 current, 1 skipped, 0 failed
+```
+
+The command ignores `agent_instructions_auto` (running it *is* the intent), touches only the marked region, and never rewrites your own text outside the markers. Same one-click action in the desktop dashboard (**Update agent files**).
+
 ### Option B — Install the Desktop App (GUI Workbench)
 
 Prefer a visual dashboard, markdown note editor, and human review queue?
@@ -145,6 +154,7 @@ The dashed line is the key: handoffs live in your local SQLite database, not in 
 - **Built-in Backups (Core)** — Daily `VACUUM INTO` snapshots (on by default, 14 kept, 0600 permissions); restore is as simple as copying one file back.
 - **Repository Mining (Core)** — README summary, tech stack (20+ manifest formats), language shares, dependencies, contributors, and activity cached per repository.
 - **Dashboard & Metrics (Support)** — Goal ring, activity trends, git heatmap, repository starring, smart grouping, and theme switcher.
+- **Agent Instruction Blocks (Core)** — a managed `repotory_*` block in every collected project's `AGENTS.md` / `CLAUDE.md`, so every agent reads the same handoff protocol. Refreshed on scan, plus a one-shot **Update agent files** button on the dashboard / `cinder-capture refresh-agents` for a store the desktop never opened (ADR-0081).
 
 ---
 
@@ -164,7 +174,7 @@ One VSIX covers VS Code, Cursor, and Windsurf as a lightweight client: commands 
 
 ### JetBrains Plugin
 
-Installs into the IntelliJ family (IDEA, PyCharm, GoLand, WebStorm) using platform APIs. Provides a tool window to search notes and todos directly within your IDE.
+Installs into the IntelliJ family (IDEA, PyCharm, GoLand, WebStorm) using platform APIs. A **Cinder** tool window that is a conversation console for notes, todos, and approved wiki pages — plus optional **code patches**: when an answer contains a fenced `diff`, an **Apply to editor** action writes it into unsaved editor buffers after confirmation (off by default, ADR-0080).
 
 - Search for **Cinder** under **Settings | Plugins | Marketplace**, or download the plugin zip from [Releases](https://github.com/sky-jiangcheng/cinder/releases).
 - Build from source:

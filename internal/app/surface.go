@@ -217,6 +217,7 @@ var bindingSurfaces = map[string]BindingSurface{
 	"AgentInstructionsStatusFor":    {SurfaceDesktopOnly, "", "the project page checklist banner's data; agents see agent_instructions_missing on repotory_scan instead"},
 	"MissingAgentInstructionsCount": {SurfaceDesktopOnly, "", "dashboard badge count; same duplication argument as AgentInstructionsStatusFor"},
 	"InstallAgentInstructions":      {SurfaceDesktopOnly, "", "writes the managed repotory block into the user's AGENTS.md/CLAUDE.md — the same setup act SetupAgentClients guards, scoped to the instruction block only; an agent performing it would edit instruction files it will later read, without being asked"},
+	"RefreshAllAgentInstructions":   {SurfaceDesktopOnly, "", "writes the managed repotory block into EVERY collected project's AGENTS.md/CLAUDE.md — a much wider setup act than InstallAgentInstructions, and one an agent must never perform on itself; the CLI's refresh-agents is the terminal twin"},
 
 	// ---- knowledge sources / memory -----------------------------------------
 	"GetKnowledgeSources":        {SurfaceDesktopOnly, "", "plugins settings tab"},
@@ -343,7 +344,7 @@ var bindingWrites = map[string]bool{
 	// backups
 	"RunBackupNow": true,
 	// agent wiring (writes into the user's project directories)
-	"SetupAgentClients": true, "InstallAgentInstructions": true,
+	"SetupAgentClients": true, "InstallAgentInstructions": true, "RefreshAllAgentInstructions": true,
 	// knowledge imports / handoff
 	"TriggerKnowledgeImport": true, "TriggerAllKnowledgeImports": true,
 	"ImportClaudeMemory": true, "CaptureClaudeHandoff": true, "CreateHandoff": true,

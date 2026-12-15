@@ -32,6 +32,7 @@ package service
 // failure mode of its absence is a memory layer nobody writes to.
 
 import (
+	"context"
 	"log"
 	"os"
 	"path/filepath"
@@ -74,6 +75,48 @@ func instructionsNeedUpdate(dir string) bool {
 	return !found
 }
 
+// installInstructionsForProject tops up ONE collected project's instruction
+// files and classifies the outcome. Shared by the automatic scan-time path and
+// the explicit refresh command so "current" means the same thing in both: the
+// full rendered block is present, not just a begin marker from an old release.
+//
+// Outcomes: "written", "unchanged", "skipped" (no writable directory), "failed".
+func (s *Service) installInstructionsForProject(id int64) (outcome, note string) {
+	project, err := db.GetProjectByID(s.db, id)
+	if err != nil {
+		return "failed", err.Error()
+	}
+	if refusalForProject(project) != AgentSetupOK {
+		return "skipped", ""
+	}
+	dir := strings.TrimSpace(project.RootPath)
+	if dir == "" {
+		return "skipped", ""
+	}
+	// An unmounted volume is not a failure: the next scan with it back mounts
+	// and tops it up. Same classification for a container or synthetic row.
+	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+		return "skipped", ""
+	}
+	if !instructionsNeedUpdate(dir) {
+		return "unchanged", ""
+	}
+	report, err := agentinit.Register(agentinit.Options{
+		TargetDir:        dir,
+		InstructionsOnly: true,
+		WithInstructions: true,
+	})
+	if err != nil {
+		return "failed", err.Error()
+	}
+	for _, f := range report.Instructions {
+		if f.Status == agentinit.StatusFailed {
+			return "failed", f.Path + ": " + f.Note
+		}
+	}
+	return "written", ""
+}
+
 // autoInstallAgentInstructions tops up every collected project that is missing
 // the block. Returns how many projects were written and how many failed.
 //
@@ -85,49 +128,61 @@ func (s *Service) autoInstallAgentInstructions(ids []int64) (written, failed int
 		return 0, 0
 	}
 	for _, id := range ids {
-		project, err := db.GetProjectByID(s.db, id)
-		if err != nil {
-			log.Printf("agent instructions auto-install: load project %d: %v", id, err)
+		outcome, note := s.installInstructionsForProject(id)
+		switch outcome {
+		case "written":
+			written++
+		case "failed":
+			log.Printf("agent instructions auto-install: project %d: %s", id, note)
 			failed++
-			continue
 		}
-		if refusalForProject(project) != AgentSetupOK {
-			continue
-		}
-		dir := strings.TrimSpace(project.RootPath)
-		if dir == "" {
-			continue
-		}
-		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
-			// A path on an unmounted volume is not a failure to report: the
-			// next scan with the volume back mounts it and tops it up.
-			continue
-		}
-		if !instructionsNeedUpdate(dir) {
-			continue
-		}
-		report, err := agentinit.Register(agentinit.Options{
-			TargetDir:        dir,
-			InstructionsOnly: true,
-			WithInstructions: true,
-		})
-		if err != nil {
-			log.Printf("agent instructions auto-install: %s: %v", dir, err)
-			failed++
-			continue
-		}
-		ok := true
-		for _, f := range report.Instructions {
-			if f.Status == agentinit.StatusFailed {
-				log.Printf("agent instructions auto-install: %s: %s", f.Path, f.Note)
-				ok = false
-			}
-		}
-		if !ok {
-			failed++
-			continue
-		}
-		written++
 	}
 	return written, failed
+}
+
+// AgentInstructionsRefreshReport is the result of an explicit refresh across
+// every collected project. Counts are mutually exclusive: Total ==
+// Written + Unchanged + Skipped + Failed.
+type AgentInstructionsRefreshReport struct {
+	Total     int `json:"total"`
+	Written   int `json:"written"`
+	Unchanged int `json:"unchanged"`
+	Skipped   int `json:"skipped"`
+	Failed    int `json:"failed"`
+}
+
+// RefreshAllAgentInstructions re-writes the managed block in every collected
+// project that is missing it or still carries a stale one. It is the explicit
+// twin of the automatic scan-time write — for a store the desktop never
+// opened, a block frozen by an old release, or a user who turned the automatic
+// gate off and now wants a one-shot catch-up.
+//
+// Like `project-pages`, running this command IS the intent: it deliberately
+// ignores agent_instructions_auto, so the switch governs background automation
+// only and can never silently cancel an action the user just asked for.
+// Per-project failures are counted, not fatal — one read-only AGENTS.md must
+// not abort the other projects.
+func (s *Service) RefreshAllAgentInstructions() AgentInstructionsRefreshReport {
+	var out AgentInstructionsRefreshReport
+	ids, err := db.GetCollectedProjectIDs(context.Background(), s.db)
+	if err != nil {
+		log.Printf("agent instructions refresh: %v", err)
+		return out
+	}
+	out.Total = len(ids)
+	for _, id := range ids {
+		outcome, note := s.installInstructionsForProject(id)
+		switch outcome {
+		case "written":
+			out.Written++
+		case "unchanged":
+			out.Unchanged++
+		case "skipped":
+			out.Skipped++
+		case "failed":
+			out.Failed++
+			log.Printf("agent instructions refresh: project %d: %s", id, note)
+		}
+	}
+	return out
 }

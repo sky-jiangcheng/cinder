@@ -124,3 +124,79 @@ func TestAutoInstallSkipsContainersAndHonoursTheOffSwitch(t *testing.T) {
 		t.Error("the gate was ignored")
 	}
 }
+
+// The explicit refresh is the catch-all for a store the desktop never opened.
+// It targets only collected projects and deliberately ignores the automatic
+// gate — running it IS the intent, so agent_instructions_auto=0 must not turn
+// a user-requested refresh into a silent no-op.
+func TestRefreshAllIgnoresGateAndOnlyTouchesCollected(t *testing.T) {
+	s, _ := setupAgentService(t)
+	collectedDir := t.TempDir()
+	pid := seedManualProject(t, s, "collected", collectedDir)
+	uncollectedDir := t.TempDir()
+	seedManualProject(t, s, "uncollected", uncollectedDir)
+
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkProjectCollectedTx(tx, pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetConfig(s.db, agentInstructionsAutoKey, "0"); err != nil {
+		t.Fatal(err)
+	}
+
+	rep := s.RefreshAllAgentInstructions()
+	if rep.Total != 1 || rep.Written != 1 || rep.Unchanged != 0 || rep.Skipped != 0 || rep.Failed != 0 {
+		t.Fatalf("report = %+v, want total=1 written=1", rep)
+	}
+	if raw, err := os.ReadFile(filepath.Join(collectedDir, "AGENTS.md")); err != nil || !strings.Contains(string(raw), "repotory_handoff") {
+		t.Errorf("collected project has no block: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(uncollectedDir, "AGENTS.md")); !os.IsNotExist(err) {
+		t.Error("an uncollected project received an instruction file")
+	}
+
+	// A second run is a no-op: the block is current.
+	if rep := s.RefreshAllAgentInstructions(); rep.Written != 0 || rep.Unchanged != 1 {
+		t.Fatalf("second refresh = %+v, want unchanged=1", rep)
+	}
+}
+
+// "Update" is not only "fill a gap": a block from an older release must be
+// replaced in place while the user's own text outside the markers survives.
+func TestRefreshAllReplacesStaleBlock(t *testing.T) {
+	s, _ := setupAgentService(t)
+	dir := t.TempDir()
+	pid := seedManualProject(t, s, "demo", dir)
+	tx, err := s.db.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkProjectCollectedTx(tx, pid); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	stale := "# Mine\n\n" + "<!-- repotory:begin -->\nold protocol\n<!-- repotory:end -->\n\ntail\n"
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if rep := s.RefreshAllAgentInstructions(); rep.Written != 1 {
+		t.Fatalf("report = %+v", rep)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "AGENTS.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw)
+	if strings.Contains(got, "old protocol") || !strings.Contains(got, "repotory_handoff") ||
+		!strings.HasPrefix(got, "# Mine\n\n") || !strings.HasSuffix(got, "tail\n") {
+		t.Errorf("stale block refresh damaged the file:\n%s", got)
+	}
+}
