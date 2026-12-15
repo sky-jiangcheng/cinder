@@ -1186,6 +1186,31 @@ func (a *App) ListAIModelsConfigured() (*aiclient.ModelListResult, error) {
 	return a.svc.ListAIModelsConfigured()
 }
 
+// ListEmbeddingModels lists the embedding endpoint's models using the form's
+// current values, filtered down to embedding-shaped ids when any match.
+func (a *App) ListEmbeddingModels(baseURL, apiKey string) (*aiclient.ModelListResult, error) {
+	return a.svc.ListEmbeddingModels(baseURL, apiKey)
+}
+
+// ListEmbeddingModelsConfigured lists the SAVED embedding endpoint's models;
+// same stored-key rationale as ListAIModelsConfigured.
+func (a *App) ListEmbeddingModelsConfigured() (*aiclient.ModelListResult, error) {
+	return a.svc.ListEmbeddingModelsConfigured()
+}
+
+// TestEmbedding verifies an embedding endpoint responds with a vector using
+// the form's current values, and reports the width it returned — the number
+// every index rebuild will be sized to.
+func (a *App) TestEmbedding(baseURL, model, apiKey string) (*service.EmbeddingTestResult, error) {
+	return a.svc.TestEmbedding(baseURL, model, apiKey)
+}
+
+// TestEmbeddingConfigured verifies the SAVED embedding provider; same
+// stored-key rationale as TestAIChatConfigured.
+func (a *App) TestEmbeddingConfigured() (*service.EmbeddingTestResult, error) {
+	return a.svc.TestEmbeddingConfigured()
+}
+
 // CheckUpdate asks GitHub Releases whether a newer stable version exists.
 // Advisory only: it never downloads or installs anything — the result
 // drives a card in Settings → Updates whose button opens the release page

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"repotory/internal/db"
+	"repotory/internal/search/hybrid"
 	"repotory/internal/service/wikigen"
 )
 
@@ -135,6 +136,114 @@ func (s *Service) ListAIModelsConfigured() (*aiclient.ModelListResult, error) {
 		return nil, err
 	}
 	return aiclient.ListModels(cfg.baseURL, cfg.apiKey)
+}
+
+// EmbeddingTestResult reports the outcome of an embedding-endpoint probe.
+// Dim is the vector width the model actually returned — the number every index
+// rebuild is sized to, and exactly the thing a model swap silently changes
+// (2026-12-15: qwen3's 4096 against a page index built at 768). Showing it at
+// settings time lets the user confirm the width BEFORE spending a rebuild.
+type EmbeddingTestResult struct {
+	Dim int `json:"dim"`
+}
+
+// TestEmbedding probes an embedding endpoint with the FORM's current values:
+// one sample text in, the returned vector's width out. A wrong model name or
+// an endpoint without embeddings support (OpenRouter's 404 for a chat-only
+// slug) surfaces here as a clean error instead of as a failed rebuild later.
+// The probe rides the embedder's transport retries, so a gateway blip cannot
+// fail the test either.
+func (s *Service) TestEmbedding(baseURL, model, apiKey string) (*EmbeddingTestResult, error) {
+	return probeEmbedding(baseURL, model, apiKey)
+}
+
+// TestEmbeddingConfigured probes the SAVED embedding provider. Same stored-key
+// rationale as TestAIChatConfigured: the settings form cannot know the stored
+// key, so "test what is actually configured" is a distinct binding, not a
+// client-side echo of a masked value.
+func (s *Service) TestEmbeddingConfigured() (*EmbeddingTestResult, error) {
+	base, _ := db.GetConfig(s.db, "embedding_base_url")
+	model, _ := db.GetConfig(s.db, "embedding_model")
+	if strings.TrimSpace(base) == "" || strings.TrimSpace(model) == "" {
+		return nil, fmt.Errorf("embedding endpoint not configured")
+	}
+	key, _ := db.GetConfig(s.db, "embedding_api_key")
+	return probeEmbedding(base, model, key)
+}
+
+func probeEmbedding(baseURL, model, apiKey string) (*EmbeddingTestResult, error) {
+	emb := &hybrid.RemoteEmbedder{BaseURL: baseURL, Model: model, APIKey: apiKey}
+	vecs, err := emb.EmbedUnvalidated([]string{"embedding endpoint test"})
+	if err != nil {
+		return nil, err
+	}
+	if len(vecs) == 0 || len(vecs[0]) == 0 {
+		return nil, fmt.Errorf("embedding endpoint returned an empty vector")
+	}
+	return &EmbeddingTestResult{Dim: len(vecs[0])}, nil
+}
+
+// ListEmbeddingModels lists the embedding endpoint's models using the FORM's
+// current values. The shared /models listing is filtered down to
+// embedding-shaped ids (OpenAI's text-embedding-*, BAAI's bge-*, gte-*, …) so
+// the picker is not a wall of chat models; a filter that matches nothing falls
+// back to the full list, because a provider with unusual naming must still
+// leave the user something to pick.
+func (s *Service) ListEmbeddingModels(baseURL, apiKey string) (*aiclient.ModelListResult, error) {
+	res, err := aiclient.ListModels(baseURL, apiKey)
+	if err != nil {
+		return nil, err
+	}
+	return filterEmbeddingModels(res), nil
+}
+
+// ListEmbeddingModelsConfigured lists the SAVED embedding endpoint's models,
+// same stored-key rationale as ListAIModelsConfigured.
+func (s *Service) ListEmbeddingModelsConfigured() (*aiclient.ModelListResult, error) {
+	base, _ := db.GetConfig(s.db, "embedding_base_url")
+	if strings.TrimSpace(base) == "" {
+		return nil, fmt.Errorf("embedding endpoint not configured")
+	}
+	key, _ := db.GetConfig(s.db, "embedding_api_key")
+	res, err := aiclient.ListModels(base, key)
+	if err != nil {
+		return nil, err
+	}
+	return filterEmbeddingModels(res), nil
+}
+
+// embeddingModelHint matches ids that name an embedding model across the
+// providers seen in the wild: OpenAI (text-embedding-3-small), BAAI (bge-m3),
+// Alibaba (gte-*), intfloat (e5-*), mixed vendors (...embedding...). Rerankers
+// are excluded — they sit next to the embeddings in these lists but cannot
+// embed.
+func embeddingModelHint(id string) bool {
+	id = strings.ToLower(id)
+	if strings.Contains(id, "rerank") {
+		return false
+	}
+	for _, hint := range []string{"embed", "bge", "gte-", "e5-"} {
+		if strings.Contains(id, hint) {
+			return true
+		}
+	}
+	return false
+}
+
+func filterEmbeddingModels(res *aiclient.ModelListResult) *aiclient.ModelListResult {
+	if res == nil {
+		return res
+	}
+	picked := make([]string, 0, len(res.Models))
+	for _, m := range res.Models {
+		if embeddingModelHint(m) {
+			picked = append(picked, m)
+		}
+	}
+	if len(picked) == 0 {
+		return res // unusual naming: show everything rather than nothing
+	}
+	return &aiclient.ModelListResult{Models: picked, ResolvedBaseURL: res.ResolvedBaseURL}
 }
 
 // chatWithAudit is the audited entry point for every NON-STREAMING model call.

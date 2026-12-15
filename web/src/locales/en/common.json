@@ -18,7 +18,6 @@
     "review": "Review",
     "inbox": "Inbox",
     "digestUnread": "This week has new digest items",
-
     "theme": "Theme",
     "updateAvailable": "Version v{{version}} is available",
     "themes": {
@@ -633,6 +632,18 @@
       "baseUrl": "Embedding base URL",
       "model": "Embedding model",
       "apiKeyOptional": "Embedding API key (optional)",
+      "fetchModels": "Fetch models",
+      "fetching": "Fetching…",
+      "modelPicker": "Model picker ({{count}})",
+      "modelNoMatch": "No model matches \"{{query}}\" — keep typing or enter it manually",
+      "reenterApiKey": "Endpoint changed; re-enter the API key",
+      "modelsFound": "{{count}} embedding model(s) available — pick from the list",
+      "modelsFoundResolved": "{{count}} embedding model(s) available (using {{url}})",
+      "fetchFail": "Fetch failed: {{msg}}",
+      "testModel": "Test connection",
+      "testing": "Testing…",
+      "testOk": "Connected — vector dimension {{dim}}",
+      "testFail": "Test failed: {{msg}}",
       "vectorStore": "Vector store",
       "localStore": "Local SQLite-vec",
       "vectorUrl": "Service URL or persistence directory",
@@ -640,9 +651,10 @@
       "collection": "Collection",
       "rebuild": "Rebuild index",
       "rebuilding": "Rebuilding…",
-      "rebuildDone": "Index rebuilt: {{count}} notes",
+      "rebuildDone": "Index rebuilt: {{notes}} notes, {{pages}} pages",
       "rebuildFailed": "Rebuild failed: {{msg}}",
-      "missingFields": "Embedding base URL and model are required before enabling"
+      "missingFields": "Embedding base URL and model are required before enabling",
+      "rebuildPartial": "Index rebuilt: {{notes}} notes; page index rebuild failed: {{msg}}"
     },
     "updates": {
       "title": "Version updates",
@@ -792,7 +804,8 @@
       "rules": "Rules",
       "rulesHint": "Rules that are off by default need an explicit choice (sensitive-field logging, for one: masking conventions differ per team).",
       "saved": "Review settings saved"
-    }
+    },
+    "agentClientDSH": "DeepSeek Harness (DSH)"
   },
   "project": {
     "title": "Project Details",
@@ -1390,7 +1403,6 @@
     "projectRequired": "Pick a project above before starting a compile",
     "cancelJob": "Cancel",
     "retryJob": "Retry",
-
     "startLintHint": "The model-backed checks read your pages — they are off unless wiki_lint_llm=1.",
     "lintNeedsProject": "Model checks run per project — pick one above first",
     "kindCompile": "compile",

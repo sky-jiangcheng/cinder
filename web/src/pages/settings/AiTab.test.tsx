@@ -11,6 +11,11 @@ vi.mock('../../api/client', async (importOriginal) => {
     listAIModelsConfigured: vi.fn(),
     updateConfig: vi.fn(),
     rebuildEmbeddings: vi.fn(),
+    rebuildPageEmbeddings: vi.fn(),
+    listEmbeddingModels: vi.fn(),
+    listEmbeddingModelsConfigured: vi.fn(),
+    testEmbedding: vi.fn(),
+    testEmbeddingConfigured: vi.fn(),
     testAIChat: vi.fn(),
     testAIChatConfigured: vi.fn(),
   }
@@ -26,6 +31,12 @@ vi.mock('react-i18next', () => ({
 import {
   listAIModels,
   listAIModelsConfigured,
+  listEmbeddingModels,
+  listEmbeddingModelsConfigured,
+  testEmbedding,
+  testEmbeddingConfigured,
+  rebuildEmbeddings,
+  rebuildPageEmbeddings,
   testAIChat,
   testAIChatConfigured,
   updateConfig,
@@ -207,5 +218,97 @@ describe('AiTab saved-key probes', () => {
       'fresh-key',
     ))
     expect(testAIChatConfigured).not.toHaveBeenCalled()
+  })
+})
+
+describe('AiTab index rebuild', () => {
+  const semanticConfig: Record<string, string> = {
+    ...baseConfig,
+    semantic_search: '1',
+    embedding_base_url: 'http://localhost:9999/v1',
+    embedding_model: 'embed-m',
+  }
+
+  it('rebuilds notes AND pages and reports both counts', async () => {
+    vi.mocked(rebuildEmbeddings).mockResolvedValue(12)
+    vi.mocked(rebuildPageEmbeddings).mockResolvedValue(3)
+    renderTab(semanticConfig)
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.semantic.rebuild' }))
+
+    await waitFor(() => expect(rebuildPageEmbeddings).toHaveBeenCalledOnce())
+    expect(rebuildEmbeddings).toHaveBeenCalledOnce()
+    expect(await screen.findByText('settings.semantic.rebuildDone')).toBeTruthy()
+  })
+
+  it('reports the notes count when only the page index rebuild fails', async () => {
+    vi.mocked(rebuildEmbeddings).mockResolvedValue(12)
+    vi.mocked(rebuildPageEmbeddings).mockRejectedValue(new Error('dim mismatch'))
+    renderTab(semanticConfig)
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.semantic.rebuild' }))
+
+    expect(await screen.findByText(/settings.semantic.rebuildPartial/)).toBeTruthy()
+  })
+})
+
+describe('AiTab embedding picker and test', () => {
+  // The semantic section mirrors the chat section's pull → visible dropdown →
+  // test flow, with its own state so the two comboboxes never cross-talk.
+  const semanticConfig: Record<string, string> = {
+    ...baseConfig,
+    semantic_search: '1',
+    embedding_base_url: 'http://localhost:9999/v1',
+    embedding_model: 'BAAI/bge-m3',
+    embedding_api_key: '********',
+  }
+
+  it('pulls embedding models and opens a visible dropdown', async () => {
+    vi.mocked(listEmbeddingModelsConfigured).mockResolvedValue({
+      models: ['BAAI/bge-m3', 'text-embedding-3-small'],
+      resolved_base_url: '',
+    })
+    renderTab(semanticConfig)
+
+    // Masked key + unchanged endpoint → the configured probe is used and the
+    // stored key never leaves the server.
+    fireEvent.click(screen.getByRole('button', { name: 'settings.semantic.fetchModels' }))
+
+    await waitFor(() => expect(listEmbeddingModelsConfigured).toHaveBeenCalledOnce())
+    expect(listEmbeddingModels).not.toHaveBeenCalled()
+    const toggle = await screen.findByRole('button', { name: 'settings.semantic.modelPicker' })
+    fireEvent.click(toggle)
+    const listbox = screen.getByRole('listbox', { name: 'settings.semantic.modelPicker' })
+    expect(within(listbox).getAllByRole('option').map(o => o.textContent)).toEqual([
+      'BAAI/bge-m3',
+      'text-embedding-3-small',
+    ])
+    // Picking a model back-fills the input and closes the overlay.
+    fireEvent.click(screen.getByRole('option', { name: 'text-embedding-3-small' }))
+    expect((screen.getByLabelText('settings.semantic.model') as HTMLInputElement).value).toBe(
+      'text-embedding-3-small',
+    )
+    expect(screen.queryByRole('listbox')).toBeNull()
+  })
+
+  it('tests the endpoint and reports the vector dimension', async () => {
+    vi.mocked(testEmbeddingConfigured).mockResolvedValue({ dim: 1024 })
+    renderTab(semanticConfig)
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.semantic.testModel' }))
+
+    expect(await screen.findByText('settings.semantic.testOk')).toBeTruthy()
+    expect(testEmbedding).not.toHaveBeenCalled()
+  })
+
+  it('surfaces a probe failure instead of a silent clear', async () => {
+    vi.mocked(testEmbeddingConfigured).mockRejectedValue(
+      new Error('404 No endpoints found'),
+    )
+    renderTab(semanticConfig)
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.semantic.testModel' }))
+
+    expect(await screen.findByText(/settings.semantic.testFail/)).toBeTruthy()
   })
 })

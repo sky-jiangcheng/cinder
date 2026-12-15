@@ -3,9 +3,14 @@ import { useTranslation } from 'react-i18next'
 import {
   listAIModels,
   listAIModelsConfigured,
+  listEmbeddingModels,
+  listEmbeddingModelsConfigured,
   rebuildEmbeddings,
+  rebuildPageEmbeddings,
   testAIChat,
   testAIChatConfigured,
+  testEmbedding,
+  testEmbeddingConfigured,
   updateConfig,
 } from '../../api/client'
 import AiAuditSection from './AiAuditSection'
@@ -54,6 +59,17 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
   const [semanticSaving, setSemanticSaving] = useState(false)
   const [rebuilding, setRebuilding] = useState(false)
   const [semanticMsg, setSemanticMsg] = useState('')
+  // 语义检索区的模型拉取与测试：与对话区同款交互（拉取 → 可见下拉 → 测试）。
+  // combobox 状态、浮层开关与过滤基准用 emb 前缀独立成套，两个区互不串扰。
+  const [embModels, setEmbModels] = useState<string[]>([])
+  const [embModelsLoading, setEmbModelsLoading] = useState(false)
+  const [embModelsMsg, setEmbModelsMsg] = useState('')
+  const [embTesting, setEmbTesting] = useState(false)
+  const [embTestMsg, setEmbTestMsg] = useState('')
+  const [embPickerVisible, setEmbPickerVisible] = useState(false)
+  const [embPickerOpen, setEmbPickerOpen] = useState(false)
+  const [embPickerQuery, setEmbPickerQuery] = useState('')
+  const embComboRef = useRef<HTMLDivElement>(null)
   // 保存成功的按钮级反馈：全局 toast 之外，按钮本身也要"动一下"——之前保存
   // 成功只有右上角一条消息扫过，表单和按钮毫无变化，用户不知道存没存上。
   const [savedFlash, setSavedFlash] = useState(false)
@@ -79,6 +95,17 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
   const filteredModels = models.filter(m =>
     m.toLowerCase().includes(pickerQuery.trim().toLowerCase()),
   )
+  const embFilteredModels = embModels.filter(m =>
+    m.toLowerCase().includes(embPickerQuery.trim().toLowerCase()),
+  )
+  useEffect(() => {
+    if (!embPickerOpen) return
+    const onDocMouseDown = (e: MouseEvent) => {
+      if (embComboRef.current && !embComboRef.current.contains(e.target as Node)) setEmbPickerOpen(false)
+    }
+    document.addEventListener('mousedown', onDocMouseDown)
+    return () => document.removeEventListener('mousedown', onDocMouseDown)
+  }, [embPickerOpen])
 
   const savedBaseURL = config.ai_chat_base_url || ''
   const savedModel = config.ai_chat_model || ''
@@ -87,6 +114,16 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
     config.ai_chat_api_key === SECRET_MASK && keyIsMasked &&
     nextBaseURL.trim() === savedBaseURL.trim() && !!savedModel.trim() &&
     (nextModel === undefined || nextModel.trim() === savedModel.trim())
+
+  const savedEmbBaseURL = config.embedding_base_url || ''
+  const savedEmbModel = config.embedding_model || ''
+  const embKeyIsMasked = embeddingAPIKey.trim() === SECRET_MASK
+  // embedding 的"用已存凭据"判定：拉模型只要求地址一致；测试还要求模型一致
+  // （configured 绑定按已存的 base+model 发探测）。
+  const canUseSavedEmbCredentials = (nextBaseURL: string, nextModel?: string) =>
+    config.embedding_api_key === SECRET_MASK && embKeyIsMasked &&
+    nextBaseURL.trim() === savedEmbBaseURL.trim() &&
+    (nextModel === undefined || nextModel.trim() === savedEmbModel.trim())
 
   const fetchModels = async () => {
     if (!baseURL.trim() || modelsLoading) return
@@ -148,6 +185,60 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
     }
   }
 
+  // 拉取 embedding 端点的模型列表（后端已过滤出 embedding 形状的 id）。
+  const fetchEmbModels = async () => {
+    if (!embeddingBaseURL.trim() || embModelsLoading) return
+    if (embKeyIsMasked && !canUseSavedEmbCredentials(embeddingBaseURL)) {
+      setEmbModelsMsg(t('settings.semantic.reenterApiKey'))
+      return
+    }
+    setEmbModelsLoading(true)
+    setEmbModelsMsg('')
+    setEmbModels([])
+    try {
+      const res = canUseSavedEmbCredentials(embeddingBaseURL)
+        ? await listEmbeddingModelsConfigured()
+        : await listEmbeddingModels(embeddingBaseURL.trim(), embeddingAPIKey.trim())
+      setEmbModels(res.models)
+      if (res.models.length > 0) setEmbPickerVisible(true)
+      if (res.models.length > 0 && embeddingModel.trim() === '') {
+        setEmbeddingModel(res.models[0])
+      }
+      if (res.resolved_base_url && res.resolved_base_url !== embeddingBaseURL.trim()) {
+        setEmbeddingBaseURL(res.resolved_base_url)
+        setEmbModelsMsg(t('settings.semantic.modelsFoundResolved', { count: res.models.length, url: res.resolved_base_url }))
+      } else {
+        setEmbModelsMsg(t('settings.semantic.modelsFound', { count: res.models.length }))
+      }
+    } catch (e: unknown) {
+      setEmbModelsMsg(t('settings.semantic.fetchFail', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    } finally {
+      setEmbModelsLoading(false)
+    }
+  }
+
+  // 测试 embedding 端点：一条样本文本，报告端点实际返回的向量宽度——这是
+  // 重建索引将要采用的维度，换模型后在保存前就能看到它是否合理。
+  const testEmbModel = async () => {
+    if (!embeddingModel.trim() || embTesting) return
+    if (embKeyIsMasked && !canUseSavedEmbCredentials(embeddingBaseURL, embeddingModel)) {
+      setEmbTestMsg(t('settings.semantic.reenterApiKey'))
+      return
+    }
+    setEmbTesting(true)
+    setEmbTestMsg('')
+    try {
+      const res = canUseSavedEmbCredentials(embeddingBaseURL, embeddingModel)
+        ? await testEmbeddingConfigured()
+        : await testEmbedding(embeddingBaseURL.trim(), embeddingModel.trim(), embeddingAPIKey.trim())
+      setEmbTestMsg(t('settings.semantic.testOk', { dim: res.dim }))
+    } catch (e: unknown) {
+      setEmbTestMsg(t('settings.semantic.testFail', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
+    } finally {
+      setEmbTesting(false)
+    }
+  }
+
   const save = async (): Promise<boolean> => {
     if (!baseURL.trim() || !model.trim()) {
       showMessage(t('settings.ai.missingFields'))
@@ -201,6 +292,8 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
       await updateConfig('vector_store_collection', vectorCollection.trim())
       showMessage(t('settings.configSaved'))
       onSaved()
+      // 模型已定 → 下拉收起，与对话区同一行为。
+      setEmbPickerVisible(false)
       return true
     } catch (e: unknown) {
       showMessage(t('settings.saveFailedMsg', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
@@ -214,8 +307,23 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
     setRebuilding(true)
     setSemanticMsg('')
     try {
-      const count = await rebuildEmbeddings()
-      setSemanticMsg(t('settings.semantic.rebuildDone', { count }))
+      const notes = await rebuildEmbeddings()
+      try {
+        // Pages share the note provider (endpoint, model, dim), so one model
+        // switch invalidates BOTH indexes — the page index used to have no UI
+        // path at all and stayed at the old width (2026-12-15: a 4096-dim
+        // model against a page index built at 768 silently degraded every
+        // ask's page recall to keyword-only).
+        const pages = await rebuildPageEmbeddings()
+        setSemanticMsg(t('settings.semantic.rebuildDone', { notes, pages }))
+      } catch (e: unknown) {
+        setSemanticMsg(
+          t('settings.semantic.rebuildPartial', {
+            notes,
+            msg: e instanceof Error ? e.message : t('common.unknownError'),
+          }),
+        )
+      }
       onSaved()
     } catch (e: unknown) {
       setSemanticMsg(t('settings.semantic.rebuildFailed', { msg: e instanceof Error ? e.message : t('common.unknownError') }))
@@ -376,26 +484,99 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
 
       <div className="form-group">
         <label htmlFor="embedding-base-url">{t('settings.semantic.baseUrl')}</label>
-        <input
-          id="embedding-base-url"
-          type="text"
-          value={embeddingBaseURL}
-          onChange={(e) => setEmbeddingBaseURL(e.target.value)}
-          className="form-input"
-          placeholder="http://localhost:11434/v1"
-        />
+        <div className="ai-url-row">
+          <input
+            id="embedding-base-url"
+            type="text"
+            value={embeddingBaseURL}
+            onChange={(e) => setEmbeddingBaseURL(e.target.value)}
+            className="form-input"
+            placeholder="http://localhost:11434/v1"
+          />
+          <button
+            className="btn btn-secondary"
+            onClick={fetchEmbModels}
+            disabled={embModelsLoading || !embeddingBaseURL.trim()}
+          >
+            {embModelsLoading ? t('settings.semantic.fetching') : t('settings.semantic.fetchModels')}
+          </button>
+        </div>
+        {embModelsMsg && <span className="form-hint">{embModelsMsg}</span>}
       </div>
 
       <div className="form-group">
         <label htmlFor="embedding-model">{t('settings.semantic.model')}</label>
-        <input
-          id="embedding-model"
-          type="text"
-          value={embeddingModel}
-          onChange={(e) => setEmbeddingModel(e.target.value)}
-          className="form-input"
-          placeholder="nomic-embed-text / text-embedding-3-small"
-        />
+        {/* 与对话区同款的 combobox：手动输入与列表选择共用一个控件，拉取成功
+            出现、保存成功收起。WKWebView 的原生 <datalist> 不渲染下拉（历史
+            教训），箭头与浮层自绘。 */}
+        {embModels.length > 0 && embPickerVisible && (
+          <div className="model-combo" ref={embComboRef}>
+            <input
+              id="embedding-model"
+              type="text"
+              value={embeddingModel}
+              onChange={(e) => {
+                setEmbeddingModel(e.target.value)
+                setEmbPickerQuery(e.target.value)
+                setEmbPickerOpen(true)
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setEmbPickerOpen(false)
+              }}
+              className="form-input"
+              placeholder="nomic-embed-text / text-embedding-3-small"
+              autoComplete="off"
+            />
+            <button
+              type="button"
+              className="model-combo-toggle"
+              aria-label={t('settings.semantic.modelPicker', { count: embModels.length })}
+              aria-expanded={embPickerOpen}
+              onClick={() => {
+                setEmbPickerQuery('')
+                setEmbPickerOpen(o => !o)
+              }}
+            >
+              ▾
+            </button>
+            {embPickerOpen && (
+              <div
+                className="model-combo-pop"
+                role="listbox"
+                aria-label={t('settings.semantic.modelPicker', { count: embModels.length })}
+              >
+                {embFilteredModels.length === 0 && (
+                  <div className="model-combo-empty">{t('settings.semantic.modelNoMatch')}</div>
+                )}
+                {embFilteredModels.map(m => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="option"
+                    aria-selected={m === embeddingModel.trim()}
+                    className="model-combo-option"
+                    onClick={() => {
+                      setEmbeddingModel(m)
+                      setEmbPickerOpen(false)
+                    }}
+                  >
+                    {m}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+        {!(embModels.length > 0 && embPickerVisible) && (
+          <input
+            id="embedding-model"
+            type="text"
+            value={embeddingModel}
+            onChange={(e) => setEmbeddingModel(e.target.value)}
+            className="form-input"
+            placeholder="nomic-embed-text / text-embedding-3-small"
+          />
+        )}
       </div>
 
       <div className="form-group">
@@ -463,6 +644,13 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
       <div className="empty-actions">
         <button
           className="btn btn-primary"
+          onClick={testEmbModel}
+          disabled={embTesting || !embeddingModel.trim() || !embeddingBaseURL.trim()}
+        >
+          {embTesting ? t('settings.semantic.testing') : t('settings.semantic.testModel')}
+        </button>
+        <button
+          className="btn btn-primary"
           onClick={() => saveSemantic(semanticEnabled)}
           disabled={semanticSaving || rebuilding}
         >
@@ -476,6 +664,7 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
           {rebuilding ? t('settings.semantic.rebuilding') : t('settings.semantic.rebuild')}
         </button>
       </div>
+      {embTestMsg && <p className="form-hint">{embTestMsg}</p>}
       {semanticMsg && <p className="form-hint">{semanticMsg}</p>}
 
       {/* AI call audit and content review (ADR-0030). It is a SEPARATE block

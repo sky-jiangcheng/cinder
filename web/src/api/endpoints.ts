@@ -510,8 +510,47 @@ export function testAIChatConfigured(): Promise<AITestResult> {
     .then(d => d ?? { reply: '', resolved_base_url: '' })
 }
 
+// Embedding endpoint probes: the model picker and test button of the
+// semantic-search section, mirroring the chat pair. The test reports the
+// vector DIMENSION the model actually returned — the number every index
+// rebuild is sized to.
+export interface EmbeddingTestResult {
+  dim: number
+}
+
+export function listEmbeddingModels(baseURL: string, apiKey: string): Promise<AIModelListResult> {
+  return call<AIModelListResult>({
+    method: 'ListEmbeddingModels',
+    args: [baseURL, apiKey],
+  }).then(d => d ?? { models: [], resolved_base_url: '' })
+}
+
+export function listEmbeddingModelsConfigured(): Promise<AIModelListResult> {
+  return call<AIModelListResult>({ method: 'ListEmbeddingModelsConfigured' })
+    .then(d => d ?? { models: [], resolved_base_url: '' })
+}
+
+export function testEmbedding(baseURL: string, model: string, apiKey: string): Promise<EmbeddingTestResult> {
+  return call<EmbeddingTestResult>({
+    method: 'TestEmbedding',
+    args: [baseURL, model, apiKey],
+  }).then(d => d ?? { dim: 0 })
+}
+
+export function testEmbeddingConfigured(): Promise<EmbeddingTestResult> {
+  return call<EmbeddingTestResult>({ method: 'TestEmbeddingConfigured' })
+    .then(d => d ?? { dim: 0 })
+}
+
 export function rebuildEmbeddings(): Promise<number> {
   return call<number>({ method: 'RebuildEmbeddings' }).then(d => d ?? 0)
+}
+
+// Re-embed every approved wiki page into the page vector index — the twin of
+// rebuildEmbeddings: pages and notes share one embedding provider, so a model
+// switch needs both.
+export function rebuildPageEmbeddings(): Promise<number> {
+  return call<number>({ method: 'RebuildPageEmbeddings' }).then(d => d ?? 0)
 }
 
 export function askAI(projectId: number, question: string): Promise<string> {
