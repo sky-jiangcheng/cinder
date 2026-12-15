@@ -521,15 +521,22 @@ func TestAskWithToolsSalvagesInlineTextWhenModelStillCallsAfterFinalRound(t *tes
 }
 
 // A forced round that carries ONLY the inline call markup and no prose has no
-// answer to salvage: stripping the markup leaves nothing, so the loop must keep
-// the original error rather than return an empty reply.
+// answer to salvage: stripping the markup leaves nothing. The loop used to
+// error here — but the UI renders an error as an interrupted answer with a
+// retry button, and a retry replays the identical conversation (the model's
+// dialect ignores tool_choice, so the failure is systematic). It must return
+// the readable fallback instead, and the forced round's request must carry
+// the plain-language stop-calling instruction — the only lever that reaches
+// an inline-dialect model.
 func TestAskWithToolsErrorsWhenForcedRoundCarriesOnlyInlineMarkup(t *testing.T) {
+	forcedBodies := make([]map[string]any, 0, 1)
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Fatalf("decode request: %v", err)
 		}
 		if isForcedRound(body) {
+			forcedBodies = append(forcedBodies, body)
 			respondJSON(t, w, map[string]any{
 				"choices": []map[string]any{{
 					"message": map[string]any{
@@ -545,14 +552,25 @@ func TestAskWithToolsErrorsWhenForcedRoundCarriesOnlyInlineMarkup(t *testing.T) 
 	svc := newAuditTestService(t, handler)
 	cfg := mustCfg(t, svc)
 
-	_, _, err := aitools.Ask(context.Background(), cfg.provider(),
+	reply, reason, err := aitools.Ask(context.Background(), cfg.provider(),
 		[]aiclient.Message{{Role: "user", Content: "what patterns?"}},
 		svc.toolRegistry.Definitions(), svc.toolRegistry, 5*time.Second)
-	if err == nil {
-		t.Fatal("expected an error when the forced round carries only markup")
+	if err != nil {
+		t.Fatalf("must degrade to the fallback text, got: %v", err)
 	}
-	if !strings.Contains(err.Error(), "kept requesting tools") {
-		t.Fatalf("error = %v, want the tool-request error", err)
+	if !strings.Contains(reply, "轮数上限") {
+		t.Fatalf("reply = %q, want the fallback explanation", reply)
+	}
+	if reason != "stop" {
+		t.Fatalf("reason = %q, want stop (an error reason shows a spurious truncation UI)", reason)
+	}
+	if len(forcedBodies) != 1 {
+		t.Fatalf("forced rounds = %d, want 1", len(forcedBodies))
+	}
+	msgs, _ := forcedBodies[0]["messages"].([]any)
+	last := msgs[len(msgs)-1].(map[string]any)
+	if !strings.Contains(last["content"].(string), "不要再发起任何工具调用") {
+		t.Fatalf("forced round messages end with %v, want the stop-calling instruction", last)
 	}
 }
 
@@ -1037,5 +1055,59 @@ func TestStreamAskRetriesTransportDeathBeforeFirstByte(t *testing.T) {
 	}
 	if strings.Contains(deltas.String(), "DSML") {
 		t.Fatalf("markup reached deltas: %q", deltas.String())
+	}
+}
+
+// Streaming twin of the empty-forced-round case: with no prose at all there
+// is nothing to salvage, and the fallback must reach the UI as a DELTA (the
+// reader's message body is built from what streamed) and come back as the
+// reply — an error here would surface as "回答中断" with a retry button that
+// replays the identical, systematically-failing conversation.
+func TestStreamAskWithToolsFallsBackWhenForcedRoundIsCallsOnly(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		if isForcedRound(body) {
+			// Calls only, zero prose: nothing salvageable.
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{
+					"content": "<tool" + "_call><function=list_projects></function></tool" + "_call>",
+				}}},
+			}) + "\n\n"))
+			_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+				"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "stop"}},
+			}) + "\n\n"))
+			_, _ = w.Write([]byte("data: [DONE]\n\n"))
+			return
+		}
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{
+				"content": "<tool" + "_call><function=list_projects></function></tool" + "_call>",
+			}}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: " + stubChunk(t, map[string]any{
+			"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "tool_calls"}},
+		}) + "\n\n"))
+		_, _ = w.Write([]byte("data: [DONE]\n\n"))
+	}
+	svc := newAuditTestService(t, handler)
+	cfg := mustCfg(t, svc)
+
+	var deltas strings.Builder
+	reply, reason, err := aitools.AskStream(context.Background(), cfg.provider(),
+		[]aiclient.Message{{Role: "user", Content: "what patterns?"}},
+		svc.toolRegistry.Definitions(), svc.toolRegistry,
+		func(d string) { deltas.WriteString(d) }, nil, nil, 5*time.Second)
+	if err != nil {
+		t.Fatalf("stream must degrade to the fallback, got: %v", err)
+	}
+	if !strings.Contains(reply, "轮数上限") || reason != "stop" {
+		t.Fatalf("reply = %q reason = %q, want the fallback and stop", reply, reason)
+	}
+	if deltas.String() != reply {
+		t.Fatalf("streamed deltas = %q, want the fallback text streamed to the UI", deltas.String())
 	}
 }

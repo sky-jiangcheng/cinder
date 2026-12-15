@@ -31,8 +31,28 @@ type Caller interface {
 	Call(ctx context.Context, name, args string) (any, error)
 }
 
-// MaxRounds bounds the number of model-tool-model iterations.
-const MaxRounds = 5
+// MaxRounds bounds the number of model-tool-model iterations. Five proved
+// tight once inline-DSML models could actually execute their calls (2026-12-15:
+// the parse fix turned tool chains from "raw markup as the answer" into real
+// multi-round work, and quick models burned the cap regularly); eight keeps
+// the runaway-tool-call guard while leaving room for a 3-4 tool investigation.
+const MaxRounds = 8
+
+// finalRoundInstruction rides the forced text-only round as a user message.
+// tool_choice "none" only constrains the provider's NATIVE tool_calls field;
+// models that emit calls as inline markup in the content (DSML dialects)
+// never see it — there is no tools protocol for the provider to constrain.
+// A plain instruction in the context the model actually reads is the one
+// lever that works on every dialect.
+const finalRoundInstruction = "工具调用轮数已用尽。这是最后一轮：不要再发起任何工具调用（包括任何形式的调用标记），直接用你已掌握的信息以文字回答。"
+
+// finalRoundFallback is returned INSTEAD OF an error when even the forced
+// round produces nothing but calls. The UI renders an error as an interrupted
+// answer with a retry button — and retrying replays the identical
+// conversation, reproducing a systematic failure (the model's dialect ignores
+// tool_choice) instead of fixing it. A readable explanation with advice is
+// the honest end state.
+const finalRoundFallback = "（工具调用已达轮数上限：模型在最后一轮仍尝试调用工具、未产出文字回答。请换个问法或简化问题后重试。）"
 
 // truncate cuts an error body to max bytes on a rune boundary. Kept local
 // instead of reusing aiclient's clip because the tool loop reports raw bodies
@@ -66,6 +86,12 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 	// to tool_choice "none", and if the model still emits a call the loop
 	// salvages any text it produced instead of failing the ask.
 	var forceText bool
+	// forceInstructionSent defers the stop-calling instruction to the top of
+	// the forced round: appended THERE, it lands after the tool results of the
+	// cap-triggering round. Appending it in the cap branch would slot it
+	// between the assistant(tool_calls) turn and the tool result — a pairing
+	// gap strict providers reject.
+	var forceInstructionSent bool
 	// The forced round is the only one that carries tool_choice. A strict
 	// endpoint may reject that field at the request-shape level, and this round
 	// used to go out the other way — with no tools at all — which such an
@@ -74,6 +100,10 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 	var legacyForced bool
 	for {
 		round++
+		if forceText && !forceInstructionSent {
+			messages = append(messages, aiclient.Message{Role: "user", Content: finalRoundInstruction})
+			forceInstructionSent = true
+		}
 		sendTools, sendChoice := tools, toolChoice
 		if legacyForced {
 			sendTools, sendChoice = nil, nil
@@ -160,7 +190,7 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 			// the markup is gone is a provider that ignores the missing tools.
 			text := ContentWithoutInlineCalls(assistantContent)
 			if strings.TrimSpace(text) == "" {
-				return "", "", fmt.Errorf("the model kept requesting tools after the final round")
+				return finalRoundFallback, "stop", nil
 			}
 			// Report the loop's own outcome, not the provider's. This turn ended
 			// with readable prose, so passing "tool_calls" through would be read
@@ -172,11 +202,17 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 			// Round cap. Returning the current turn would surface an empty
 			// reply - the model spoke in tool_calls, not words. One last call,
 			// with tool_choice pinned to "none", forces an answer in text. The
-			// schemas stay in the request so the field is well-formed; the model
-			// is told not to use them.
+			// schemas stay in the request so the field is well-formed; the
+			// model is told not to use them — twice: via tool_choice for the
+			// native protocol, and via the instruction message for the inline
+			// dialects tool_choice cannot reach.
 			forceText = true
 			none := "none"
 			toolChoice = &none
+			// The stop-calling instruction rides the NEXT request (appended at
+			// the loop top, after this round's tool results): twice-told —
+			// tool_choice for the native protocol, the message for the inline
+			// dialects tool_choice cannot reach.
 		}
 		for i := range calls {
 			if calls[i].ID == "" {
@@ -241,8 +277,17 @@ func AskStream(
 	// flaky provider, 2026-12-15). Bounded to 1: a connection that keeps
 	// dying needs the reader's retry, not a spin.
 	var transportRetries int
+	// forceInstructionSent is the streaming twin of the batch loop's deferred
+	// instruction: appended at the loop top so it lands AFTER the tool results
+	// of the cap-triggering round, never between assistant(tool_calls) and its
+	// tool result — a pairing gap strict providers reject.
+	var forceInstructionSent bool
 	for {
 		round++
+		if forceText && !forceInstructionSent {
+			messages = append(messages, aiclient.Message{Role: "user", Content: finalRoundInstruction})
+			forceInstructionSent = true
+		}
 		sendTools, sendChoice := tools, toolChoice
 		if legacyForced {
 			sendTools, sendChoice = nil, nil
@@ -341,7 +386,14 @@ func AskStream(
 			df.Flush()
 			text := ContentWithoutInlineCalls(acc.String())
 			if strings.TrimSpace(text) == "" {
-				return "", "", fmt.Errorf("the model kept requesting tools after the final round")
+				// The fallback must reach the UI the way real content does —
+				// as a delta — because the reader's message body is built
+				// from what has streamed. Returning it without emitting would
+				// leave the pane empty above the done event.
+				if onDelta != nil {
+					onDelta(finalRoundFallback)
+				}
+				return finalRoundFallback, "stop", nil
 			}
 			// Same rule as the batch loop: the salvaged turn is complete prose,
 			// so "tool_calls" must not reach the truncation mapping.
@@ -355,6 +407,8 @@ func AskStream(
 			forceText = true
 			none := "none"
 			toolChoice = &none
+			// The streaming twin: the stop-calling instruction rides the NEXT
+			// request (appended at the loop top, after this round's results).
 		}
 		for i := range calls {
 			if calls[i].ID == "" {
