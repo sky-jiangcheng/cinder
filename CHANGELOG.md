@@ -6,6 +6,16 @@
 
 ## [Unreleased]
 
+## [2.51.0] - 2026-12-15
+
+### 新增
+- **JetBrains 插件可选的代码补丁应用：答案里的 diff 两个点击进编辑器（ADR-0080，2026-12-14）**：对话答案里出现 fenced `diff`/`patch` 块时，面板可以把它应用到 IDE 编辑器——写入发生在插件、不发生在服务端：服务端不加工具、不涨 `CoreVersion`、不引入 patch 库。新增 `PatchText.kt`（纯 Kotlin：提取 diff 块、解析 unified diff、校验路径与 hunk 计数、按旧文件坐标严格匹配上下文，可脱离 IDE 单测）与 `PatchApplier.kt`（唯一接触平台 API 的一层：加载 `Document`、一次 `WriteCommandAction` 写入、打开编辑器）。四道门缺一不可：设置开关默认关（`Settings → Tools → Cinder → Code edits`，关闭时连应用动作都不渲染）；每次应用都要确认对话框（逐文件列出 +/− 行数）；路径只接受 `a/`/`b/` 相对路径，symlink 解析后必须在项目内且排除 `.git`/`.idea`/`node_modules` 等；补丁上下文严格匹配、不匹配整体拒绝，不做模糊搜索、不部分应用、不给新建/删除文件。`WriteCommandAction` 只写内存 `Document`，**不落盘、不碰 git**——人审过再 Save，一键 Undo 整体回退。`sinceBuild=242` 不动，Plugin Verifier 改钉到声明的底线 2024.2 验证。
+- **一键刷新所有已收纳项目的 Agent 指令块（ADR-0081，2026-12-14）**：`cinder-capture refresh-agents`（数据库只读，不调模型、不碰 capture 配置）与桌面仪表盘 **Update agent files** 按钮共用同一个 `RefreshAllAgentInstructions()`：遍历全部已收纳项目，对每个项目补齐或替换托管块，返回 `total` / `written` / `unchanged` / `skipped` / `failed` 互斥计数。显式动作不受 `agent_instructions_auto=0` 约束（运行即意图，与 ADR-0069 的 `project-pages` 同构，回归测试钉死）；"是否需要更新"统一按完整渲染后的块文本比对，自动与显式两条路径只留一份 `installInstructionsForProject` 逻辑；目录不存在算 `skipped` 而非 `failed`；单项目失败只计数不中断，`failed>0` 时 CLI 退出码 1。不新增 MCP 工具、`CoreVersion` 不变——binding 标 `SurfaceDesktopOnly` 且进 `bindingWrites`，Agent 不能经由 MCP 改写它稍后要读的指令文件。
+- **桌面端外壳与设计系统转向中性高密度工作台（ADR-0082，2026-12-15）**：三个正交轴三个属性——`data-palette`（`graphite` 默认 / `warm`）、`data-theme`（light/dark）、`data-density`（comfortable/compact）。ADR-0050 的暖墨体系按原名原值整体搬进 `data-palette="warm"`，从唯一色板降级为一个色板，选它的用户什么都不丢；**token 名冻结、值可动**，12.3k 行 CSS 不需要逐行迁移；accent 的线条色与填充色分成两个 token（暗色下线要亮才读得出，实心按钮要够深才托得住白字）。外壳从三栏变五区：左轨 216px 分组文字导航（图标-only 降为折叠态）、40px 顶栏（面包屑 + ⌘K 搜索入口 + 检查器开关，macOS 兼作拖拽带）、300px 可折叠检查器、app 级 24px 状态栏。密度是设置不是编译期常数：`--row-h` / `--control-h` / `--control-h-sm` 是唯一来源，prose 阅读面不随密度收缩。`brandTokens.test.ts` 从 light/dark 扩到 palette×mode 四块，断言对比度属性（AA 4.5:1 / 1.4.11 的 3:1）而非魔数。JetBrains 与 VS Code 插件 UI 本批不动。
+
+### 修复
+- **JetBrains 插件在 IDEA 2024.2 上 `pluginVersion()` 报 `NoSuchFieldError`（ADR-0080 附带修复，2026-12-14）**：`RepotoryMcp.pluginVersion()` 经 `PluginId.getId` 编译后在 242 平台上引用了不存在的 `PluginId.Companion`——而插件验证此前只跑 2025.2：同时声明两个 IDE 会被 Gradle 依赖冲突消解成只验证 252，底线上的破坏从未被发现。改为 `getPluginByClassName` + `getPlugin` 后 242 报 Compatible；同时把 `build.gradle.kts` 的验证目标钉到声明的底线 2024.2（更严格的一侧），「只验证 build target」这条路不会再漏掉底线的破坏。
+
 ## [2.50.1] - 2026-12-14
 
 > v2.50.0 的发布门禁没有通过（CI 红，Release 工作流被「Require a green CI run」拦下，所以那个 tag 没有产出任何产物）。2.50.1 只做让门禁变绿所必需的事，功能与 2.50.0 相同。
