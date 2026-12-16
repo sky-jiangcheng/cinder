@@ -85,7 +85,15 @@
 /* Below 900px a 196px rail plus a form does not fit, so the rail folds back
    into one horizontally scrolling row. Same buttons, same active fill — only
    the axis changes, which is how a tab strip is expected to behave on a
-   narrow window. */
+   narrow window.
+
+   A scrolling row hides its own overflow: at 820px the ninth section sits
+   past the right edge with nothing on screen saying so, and a section nobody
+   can see is a section nobody opens. Two fixed 12px fades mark both ends (the
+   `mask` is applied to the container, so it stays put while the items slide
+   under it). The row is padded by the same 12px the fades cover, so the first
+   and last labels are never dimmed — the fade lands on the gutter, not on
+   text. `margin: 0 -12px` keeps the first label on the page's left rule. */
 @media (max-width: 900px) {
   .layout {
     flex-direction: column;
@@ -95,9 +103,26 @@
   .nav {
     width: 100%;
     flex-direction: row;
+    gap: 4px;
     position: static;
     overflow-x: auto;
     scrollbar-width: none;
+    padding: 0 12px;
+    margin: 0 -12px;
+    -webkit-mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 12px,
+      #000 calc(100% - 12px),
+      transparent 100%
+    );
+    mask-image: linear-gradient(
+      to right,
+      transparent 0,
+      #000 12px,
+      #000 calc(100% - 12px),
+      transparent 100%
+    );
   }
 
   .nav::-webkit-scrollbar {

@@ -14,6 +14,7 @@
 | 07-dashboard-light.png | 仪表盘 | light |
 | 08-knowledge-light.png | 知识库 | light |
 | 09-settings-light.png | 设置 · 外观 | light |
+| 10-settings-narrow.png | 设置 · 外观（820px 窄窗，导航折成横排 + 两端渐隐）| light |
 
 对照点（详见 ADR-0084）：
 
