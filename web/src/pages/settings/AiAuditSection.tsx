@@ -113,7 +113,7 @@ export default function AiAuditSection({ config, showMessage }: Props) {
 
   return (
     <div className={css.auditSection} data-testid="ai-audit-section">
-      <h2>{t('settings.audit.title', { defaultValue: 'AI 调用审计与内容审查' })}</h2>
+      <h3 className="settings-block-title">{t('settings.audit.title', { defaultValue: 'AI 调用审计与内容审查' })}</h3>
       <p className={css.auditIntro}>
         {t('settings.audit.intro', {
           defaultValue:

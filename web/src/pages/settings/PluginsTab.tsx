@@ -162,7 +162,7 @@ export default function PluginsTab({ initialAutoImport, initialClaudeCapture, in
 
       {/* --- Knowledge import --- */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.groupImport')}</h2>
+        <h3 className="settings-group-title">{t('settings.groupImport')}</h3>
         <div className="form-group">
           <label id="settings-auto-import-label">{t('settings.autoImportLabel')}</label>
           <div className="toggle-row">
@@ -303,13 +303,13 @@ export default function PluginsTab({ initialAutoImport, initialClaudeCapture, in
 
       {/* --- Periodic sync --- */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.groupSync')}</h2>
+        <h3 className="settings-group-title">{t('settings.groupSync')}</h3>
         <p className="form-hint" style={{ marginTop: 0 }}>{t('settings.syncHint')}</p>
       </section>
 
       {/* --- Global-memory sources: target project --- */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.groupTargets')}</h2>
+        <h3 className="settings-group-title">{t('settings.groupTargets')}</h3>
         <p className="form-hint" style={{ marginTop: 0, marginBottom: 12 }}>{t('settings.targetProjectHint')}</p>
         {TARGET_PROJECT_KEYS.map((key) => (
           <div className="form-group" key={key}>
@@ -334,7 +334,7 @@ export default function PluginsTab({ initialAutoImport, initialClaudeCapture, in
 
       {/* --- Claude session capture --- */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.groupCapture')}</h2>
+        <h3 className="settings-group-title">{t('settings.groupCapture')}</h3>
         <div className="form-group">
           <label id="settings-claude-capture-label">{t('settings.claudeCapLabel')}</label>
           <div className="toggle-row">
@@ -375,7 +375,7 @@ export default function PluginsTab({ initialAutoImport, initialClaudeCapture, in
 
       {/* --- Agent instruction block: written on every scan, no per-client setup --- */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.groupAgentInstructions')}</h2>
+        <h3 className="settings-group-title">{t('settings.groupAgentInstructions')}</h3>
         <div className="form-group">
           <label id="settings-agent-instructions-label">{t('settings.agentInstLabel')}</label>
           <div className="toggle-row">

@@ -142,6 +142,16 @@ function Settings() {
             the open section is for — the nav label names it, this explains it,
             and the two are adjacent so the pairing is unambiguous. */}
         <div className={s.panel} role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
+          {/* The section's own heading, for the document outline only.
+
+              Visually the left nav IS the section title — printing it again in
+              the panel is the duplication this page just removed. But without
+              it the outline jumps h1 ("设置") straight to the h3 block titles
+              inside the cards, and a screen-reader user navigating by heading
+              would never hear which section they are in. So the heading is
+              kept and hidden. */}
+          <h2 className="visually-hidden">{t(`settings.tabs.${tab}`)}</h2>
+
           <p className="section-head-desc">
             {t(`settings.tabDesc.${tab}`, { defaultValue: t('settings.subtitle') })}
           </p>

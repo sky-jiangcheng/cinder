@@ -183,7 +183,7 @@ export default function UpdatesTab({ initialConfig, showMessage }: Props) {
   return (
     <div className="settings-section">
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.updates.title')}</h2>
+        <h3 className="settings-group-title">{t('settings.updates.title')}</h3>
         <p className="section-desc">{t('settings.updates.desc')}</p>
 
         <div className={s.actionRow}>
@@ -259,7 +259,7 @@ export default function UpdatesTab({ initialConfig, showMessage }: Props) {
           the app does not touch them — the table makes that visible and
           offers the exact command for how each one was installed. */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.updates.componentsTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.updates.componentsTitle')}</h3>
         <p className="section-desc">{t('settings.updates.componentsDesc')}</p>
         <div className={s.actionRow}>
           <button className="btn btn-secondary" onClick={handleCheckComponents} disabled={checkingComponents}>
@@ -315,7 +315,7 @@ export default function UpdatesTab({ initialConfig, showMessage }: Props) {
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.updates.prefsTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.updates.prefsTitle')}</h3>
         <div className="form-group">
           <label id="settings-update-autocheck-label">{t('settings.updates.autoCheckLabel')}</label>
           <div className="toggle-row">
@@ -357,7 +357,7 @@ export default function UpdatesTab({ initialConfig, showMessage }: Props) {
           installed from a DMG and then asked "where did it install?" had no
           answer to look at; the app knew and never said. */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.updates.installInfoTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.updates.installInfoTitle')}</h3>
         <div className={s.pathList}>
           <div className={s.pathItem}>
             <span className={s.pathLabel}>{t('settings.updates.installPathLabel')}</span>

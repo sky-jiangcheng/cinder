@@ -17,6 +17,8 @@
 | 10-settings-narrow.png | 设置 · 外观（820px 窄窗，导航折成横排 + 两端渐隐）| light |
 | 11-settings-review-light.png | 设置 · 每日审查（无同名标题，隐私说明保留）| light |
 | 12-dashboard-dark-segmented.png | 仪表盘（"昨日 / 今日"并入分段控件）| dark |
+| 14-settings-ai-dark.png | 设置 · AI（卡内块标题统一 h3 / 15px）| dark |
+| 15-settings-plugins-light.png | 设置 · 插件（分组标题 h3，视觉不变）| light |
 
 对照点（详见 ADR-0084）：
 

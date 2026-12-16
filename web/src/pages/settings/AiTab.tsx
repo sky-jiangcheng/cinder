@@ -334,7 +334,7 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
 
   return (
     <div className="settings-section">
-      <h2>{t('settings.ai.title')}</h2>
+      <h3 className="settings-block-title">{t('settings.ai.title')}</h3>
       <p className="section-desc">{t('settings.ai.desc')}</p>
 
       <div className="form-group">
@@ -466,7 +466,7 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
       </div>
       {testMsg && <p className="form-hint">{testMsg}</p>}
 
-      <h3>{t('settings.semantic.title')}</h3>
+      <h3 className="settings-block-title">{t('settings.semantic.title')}</h3>
       <p className="section-desc">{t('settings.semantic.desc')}</p>
 
       <div className="form-group">

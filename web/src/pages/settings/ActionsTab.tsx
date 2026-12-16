@@ -376,7 +376,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       {/* Two independent maintenance actions, split into groups so neither
           reads as the page's single primary action. */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.groupRescan')}</h2>
+        <h3 className="settings-group-title">{t('settings.groupRescan')}</h3>
         <p className="section-desc">{t('settings.actionsDesc')}</p>
         <div className={s.actionRow}>
           <button className="btn btn-primary" onClick={handleRescan} disabled={scanning}>
@@ -397,7 +397,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.healthTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.healthTitle')}</h3>
         <p className="section-desc">{t('settings.healthDesc')}</p>
         <div className={s.actionRow}>
           <button className="btn btn-secondary" onClick={() => void handleHealthCheck()} disabled={checking}>
@@ -423,7 +423,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.guideTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.guideTitle')}</h3>
         <p className="section-desc">{t('settings.guideDesc')}</p>
         <div className={s.actionRow}>
           <button className="btn btn-secondary" onClick={openFirstRunGuide}>
@@ -433,7 +433,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.backupTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.backupTitle')}</h3>
         <p className="section-desc">{t('settings.backupDesc')}</p>
         <div className={s.actionRow}>
           <button className="btn btn-primary" onClick={handleBackup} disabled={backingUp}>
@@ -545,7 +545,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
           SessionStart brief) — so the project and the clients are the user's
           choice, never defaults. */}
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.agentClientsTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.agentClientsTitle')}</h3>
         <p className="section-desc">{t('settings.agentClientsDesc')}</p>
         <div className={s.agentBlock}>
           <label className={s.agentLabel}>
@@ -691,7 +691,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.importClaudeTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.importClaudeTitle')}</h3>
         <p className="section-desc"><CodeText text={t('settings.importClaudeDesc')} /></p>
         <div className={s.actionRow}>
           <button className="btn btn-primary" onClick={handleImport} disabled={importing}>
@@ -702,7 +702,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
       </section>
 
       <section className="settings-group">
-        <h2 className="settings-group-title">{t('settings.memoryPackTitle')}</h2>
+        <h3 className="settings-group-title">{t('settings.memoryPackTitle')}</h3>
         <p className="section-desc">{t('settings.memoryPackDesc')}</p>
         <div className={s.actionRow}>
           <button className="btn btn-primary" onClick={handlePackExport} disabled={exportingPack}>

@@ -19,6 +19,31 @@
   margin: 0 0 4px;
 }
 
+/* Titles of the blocks INSIDE one settings card: the AI tab's endpoint /
+   semantic / wiki-review / audit blocks.
+
+   They are h3, not h2. A settings card has no section heading any more — the
+   left nav is the section (ADR-0084) — so an h2 inside the card claims a
+   document level that does not exist, and drags 17px type into a panel whose
+   real structure is "one summary line, then blocks". 15px/600 matches the
+   group titles used by the plugins and actions tabs, so a block title reads
+   the same whichever card it is in.
+
+   The titles carry their own top spacing because these blocks are not wrapped
+   in `.settings-group`: the first one sits flush (the card's padding is the
+   gap), the rest open a new block. */
+.settings-block-title {
+  margin: 28px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.settings-block-title:first-child {
+  margin-top: 0;
+}
+
 /* The plugin/source explanatory paragraph sits above the first group, so it
    needs a separating rule and bottom breathing room rather than the default
    section rhythm. The rule spans the card while the copy itself is capped, so

@@ -39,7 +39,7 @@ export default function WikiReviewSection({ config, showMessage }: Props) {
 
   return (
     <div data-testid="wiki-review-section">
-      <h2>{t('settings.wikiReview.title')}</h2>
+      <h3 className="settings-block-title">{t('settings.wikiReview.title')}</h3>
       <p className="section-desc">{t('settings.wikiReview.desc')}</p>
 
       <div className="form-group">

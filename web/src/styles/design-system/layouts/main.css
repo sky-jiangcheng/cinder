@@ -57,12 +57,10 @@
   max-width: 560px;
 }
 
-.settings-section h2 {
-  font-size: 17px;
-  font-weight: 600;
-  margin-bottom: 8px;
-  letter-spacing: -0.01em;
-}
+/* No `.settings-section h2` rule: a card no longer carries a section heading
+   (the left nav is the section). Card-level titles are h3 — `.settings-group-title`
+   for grouped blocks, `.settings-block-title` for the ungrouped ones — both
+   15px/600, so the two shapes read identically. */
 
 .section-desc {
   font-size: 13px;
