@@ -1,9 +1,9 @@
 {
-  "version": "2.54.0",
+  "version": "2.55.0",
   "description": "Session-end capture CLI that writes Cinder handoff notes from Claude Code sessions",
   "homepage": "https://github.com/sky-jiangcheng/cinder",
   "license": "MIT",
-  "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.54.0/cinder-capture-2.54.0-windows-amd64.zip",
+  "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.55.0/cinder-capture-2.55.0-windows-amd64.zip",
   "hash": "sha256:5815e09d6007ae13eb5b67cf895eaf3635fe24efafec98552b3b1e7e9f8b6cd2",
   "bin": ["cinder-capture.exe", ["cinder-capture.exe", "repotory-capture"]],
   "checkver": {

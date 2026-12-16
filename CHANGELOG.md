@@ -6,14 +6,15 @@
 
 ## [Unreleased]
 
+## [2.55.0] - 2026-12-16
+
 ### 变更
 - **首页只问答，检索收归知识库（ADR-0085）**：ADR-0038 决策 3 曾把 `/search` 并进首页对话台的「搜」模式，于是首页与知识库各有一套检索——首页多补一层项目名命中、知识库按 `?view=` 决定检索笔记还是已批准页，同一句查询两处结果集不同，用户无从判断该信哪个。首页删掉搜索模式整条链路（`ConsoleMode`、`runSearch`、`groupHitsByProject`、`SearchResults`、`switchMode`、「问答 / 搜索」分段开关、`projectsReady` 门闩与约 205 行 CSS），只留下输入 → `AskAIWithEvidence` → 流式答案 + 出处卡片；`/?q=` 与更早的 `/search?q=` 改为 `navigate('/knowledge?q=…', { replace: true })` 转送，词随 URL 走、不在路上检索，老书签与外部深链不会落成空白页；热门标签同样跳 `/knowledge?q=<tag>`。`loadDialogue()` 增加 `kind !== 'search'` 过滤，旧版本存下的命中列表不再渲染成一串空回答。
 - **知识库搜索框的清除按钮改为自绘**：WebKit 原生 `::-webkit-search-cancel-button` 钉在输入框右边缘、文字紧贴它，16px 右内边距下长查询与 × 直接叠字；实测把内边距加到 34 / 40 / 48px 只是把重叠变成贴脸（引擎按 padding 裁字，同时把按钮放在 padding 内侧，中间插不进空隙）。改为 `appearance: none` 关掉原生按钮，`.search` 里放一个 20px 自绘按钮（`right: 9px`，仅查询词非空时出现），输入框右内边距 38px 给它留槽——顺带统一了三端字形。真机装包后又暴露出第二层原因——输入框还挂着全局 `form-input`，它的 `padding: 0 var(--space-3)` 与模块表同权重、在打包产物里层叠顺序反过来生效，右槽被压回 12px、语句照样顶到边框、自绘 × 被文字埋住；因此把它从 `form-input` 摘出来，边框、圆角、底色、`height: var(--control-h)`、悬停与聚焦态由 `.searchInput` 全量声明，并补一条测试锁住这个约束。
-
 - **命令面板（⌘K）两行原生按钮归位，并补上分组与图标**：面板里的命中与项目是 `<Link>`，两条快捷动作是 `<button>`，而 `reset.css` 没有 button 基线——于是这两行在深色列表里渲成 macOS 原生白色药丸（内容宽度、居中对齐、自带表面），既不像同一张列表的一部分，也把分组挤没了。现在 `.cmdkItem` 同时承载两种标签的盒子（宽度、去边框、透明底、左对齐、继承字体、指针），列表补上「快捷动作 / 项目」分组，输入区换成与顶栏 ⌘K 同一枚放大镜的搜索行；徽标改成随文字伸缩的胶囊（中文「新建 / 捕捉」与英文 New / Capture 都放得下），行高收到 50px，一屏多显示两行。
 
 ### 文档
-- 新增 `docs/adr/0085-home-ask-only.md` 与英文镜像；`docs/features/search.md` 重写为「问答与检索」（首页只问、知识库唯一检索面），并改正 `docs/features/knowledge.md` 与 `docs/features-overview.md` 里"知识库搜索框只是视图内筛选"的旧说法——它本来就是跨项目检索，受作用域下拉约束。
+- **ADR-0085 与「问答 / 检索」文档收口**：新增 `docs/adr/0085-home-ask-only.md` 与英文镜像；`docs/features/search.md` 重写为「问答与检索」（首页只问、知识库唯一检索面），并改正 `docs/features/knowledge.md` 与 `docs/features-overview.md` 里"知识库搜索框只是视图内筛选"的旧说法——它本来就是跨项目检索，受作用域下拉约束。
 
 ## [2.54.0] - 2026-12-16
 
