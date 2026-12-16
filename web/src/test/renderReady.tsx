@@ -28,7 +28,8 @@ import type { ReactElement } from 'react'
 //    none of which goes through `renderReady`. Never combine the two.
 // 2. Scope is the files that share `MemoryRouter` + mocked i18n:
 //    `Review`, `Home`, `Dashboard`, `Knowledge`. (`Search` was deleted by
-//    ADR-0038 — the search page is now the console's search mode.) `AiTab`
+//    ADR-0038 and its console mode by ADR-0085 — search lives in `Knowledge`
+//    now.) `AiTab`
 //    (no router, required
 //    props), `NotFound` and `App.smoke` (real i18n instance) are deliberately
 //    OUT — they get no `settle()` floor, so an interaction test written there

@@ -20,7 +20,7 @@ They are now one tab:
 
 > The old `/wiki` address redirects to `/knowledge?view=pages` (carrying `?q=` and `?project=` along), and the `/wiki/:id` detail route is untouched — deep links and shared links keep working.
 >
-> The search box here is a **filter within the view**, not a global search: global retrieval lives in the home console's "search" mode (see [Console: Ask & Search](search.md)).
+> The search box here **is** the desktop's only search entry (see [Ask, and Search in Knowledge](search.md)): the notes view retrieves across projects and groups hits by project; the pages view searches approved pages.
 
 ### Two tabs inside the notes view (ADR-0039, decision 3)
 
@@ -78,8 +78,8 @@ highlight.js code highlighting, Mermaid diagrams, KaTeX math formulas, GFM callo
 
 ## Search
 
-- The search box at the top of the "Knowledge" tab is a **filter within the view**: it narrows notes / todos in the notes view, or approved pages in the pages view; the empty states and the count bar are shared by both
-- The home console's "search" mode is the **global retrieval** (notes / todos / project names, hits grouped by project), and its "ask" mode returns answer snippets ranked by relevance
+- The search box at the top of the "Knowledge" tab is the **only search entry** (home answers questions only): the notes view retrieves notes / todos across projects, bounded by the scope dropdown, with hits grouped by project; the pages view searches approved pages
+- The home console only answers, returning answer snippets ranked by relevance with sources
 - FTS5 trigram + bm25 ranking, with snippets highlighting matched terms; short CJK queries automatically fall back to LIKE
 - **Temporal channel** ([ADR-0070](../adr/0070-temporal-recall-channel.md), always on): a date expression in the query (`2026-11-17` / `11月17号` / `上周五` / `昨天`) is parsed into a creation-time window and fused as a third RRF recall arm — a date question can share zero trigrams with its target note, so neither lexical nor vector can answer it; the window itself supplies the recall. Pure local computation, no switch; the citation path (ask evidence) deliberately excludes it — a window hit is a time coincidence, not a content match
 - Covers notes and todos; the `⌘/Ctrl+K` command palette works from anywhere

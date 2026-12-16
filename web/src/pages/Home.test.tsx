@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { act, screen, waitFor, fireEvent } from '@testing-library/react'
-import { lagged, renderReady } from '../test/renderReady'
+import { screen, waitFor, fireEvent, render } from '@testing-library/react'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { lagged, renderReady, settle } from '../test/renderReady'
 
 // Partial mock: override the backend-calling endpoints, keep everything else
 // (getConnectionKind etc.) real so components like StatusBar keep working.
@@ -49,10 +50,9 @@ import {
   listAllTags,
   searchAll,
   type Project,
-  type SearchHit,
 } from '../api/client'
 import Home from './Home'
-import { runProgressiveSearch } from '../api/client'
+import { loadDialogue, type DialogueMessage } from './home/HomeKnowledgeAssistant'
 
 const mockGetProjects = vi.mocked(getProjects)
 const mockGetConfig = vi.mocked(getConfig)
@@ -79,16 +79,6 @@ const project = (over: Partial<Project> = {}): Project => ({
   ...over,
 })
 
-const hit = (over: Partial<SearchHit>): SearchHit => ({
-  type: 'note',
-  id: 5,
-  project_id: 2,
-  project_name: 'Beta',
-  title: '登录排查笔记',
-  snippet: '关于登录的记录',
-  updated_at: '2026-10-12 10:00:00',
-  ...over,
-})
 
 const renderHome = async () => { await renderReady(<Home />) }
 
@@ -100,10 +90,6 @@ beforeEach(() => {
   mockGetConfig.mockResolvedValue({ config: {}, scan_roots: [] })
   mockListAllTags.mockResolvedValue([])
   mockSearch.mockResolvedValue([])
-  vi.mocked(runProgressiveSearch).mockImplementation((q, h) => {
-    void mockSearch(q).then((hits: unknown[]) => h.onUpdate({ id: 'job', query: q, state: 'done', hits: hits as never[] }))
-    return { cancel: () => {} }
-  })
 })
 
 describe('Home console (ADR-0038 decision 2)', () => {
@@ -155,109 +141,58 @@ describe('Home console (ADR-0038 decision 2)', () => {
   })
 })
 
-describe('Home console — the ask / search modes (ADR-0038 decision 3)', () => {
-  it('switches modes explicitly instead of guessing from Enter vs the button', async () => {
-    await renderHome()
-    const ask = screen.getByRole('button', { name: '问答' })
-    const search = screen.getByRole('button', { name: '搜索' })
-    expect(ask.getAttribute('aria-pressed')).toBe('true')
-    expect(search.getAttribute('aria-pressed')).toBe('false')
+// 检索只有一个入口：知识库页。首页曾经也能搜——同一个输入框配一个「问答/搜索」
+// 开关，命中列表画进对话流。两个入口的结果集不一样（首页按项目名补匹配，知识库
+// 走跨项目检索），留两个就是让人挑一个信。这一组用例钉住「首页不再有第二个搜索
+// 入口」，以及旧链接仍然把词送到知识库，而不是静默变成一个空白首页。
+describe('Home console — 检索只在知识库 (ADR-0084)', () => {
+  // 只挂一个静态占位页：要验证的是「有没有走到 /knowledge、带没带 q」，
+  // 渲染真的 Knowledge 页会把这条断言埋进它自己的加载态里。
+  const renderRoute = async (entry: string) => {
+    const result = render(
+      <MemoryRouter initialEntries={[entry]}>
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route path="/knowledge" element={<div>KNOWLEDGE PAGE</div>} />
+        </Routes>
+      </MemoryRouter>,
+    )
+    await settle()
+    return result
+  }
 
-    fireEvent.click(search)
-    expect(search.getAttribute('aria-pressed')).toBe('true')
-    expect(ask.getAttribute('aria-pressed')).toBe('false')
+  it('has no search mode left: one box, and no 问答/搜索 toggle', async () => {
+    await renderHome()
+    expect(screen.queryByRole('button', { name: '搜索' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '问答' })).toBeNull()
+    // Still exactly one input: this console asks, it does not search.
+    expect(screen.getAllByRole('textbox')).toHaveLength(1)
   })
 
-  it('puts search hits in the stream grouped by project and offers "ask about this"', async () => {
-    mockSearch.mockResolvedValue([
-      hit({ id: 1, project_id: 2, project_name: 'Beta', title: '登录排查笔记' }),
-      hit({ id: 2, project_id: 2, project_name: 'Beta', title: '登录超时笔记' }),
-      hit({ id: 3, project_id: 3, project_name: 'Gamma', title: '登录网关笔记' }),
-    ])
-    await renderHome()
-
-    fireEvent.click(screen.getByRole('button', { name: '搜索' }))
-    const box = screen.getByRole('textbox')
-    fireEvent.change(box, { target: { value: '登录' } })
-    fireEvent.keyDown(box, { key: 'Enter' })
-
-    expect(await screen.findByText('登录排查笔记')).toBeTruthy()
-    expect(screen.getByText('登录网关笔记')).toBeTruthy()
-    // One group per project, with its own count.
-    expect(screen.getByText('Beta')).toBeTruthy()
-    expect(screen.getByText('Gamma')).toBeTruthy()
-
-    // The one coupling point between search and ask: a hit can become the
-    // next question.
-    const askBtns = screen.getAllByRole('button', { name: '就这条追问' })
-    expect(askBtns.length).toBe(3)
-    fireEvent.click(askBtns[0])
-
-    // It prefills the box and switches to the ask mode — it does not send.
-    await waitFor(() => expect(screen.getByRole('button', { name: '问答' }).getAttribute('aria-pressed')).toBe('true'))
-    const next = screen.getByRole('textbox') as HTMLTextAreaElement
-    expect(next.value).toContain('登录排查笔记')
+  it('hands a ?q= deep link to the knowledge page instead of searching here', async () => {
+    await renderRoute('/?q=%E7%99%BB%E5%BD%95')
+    expect(await screen.findByText('KNOWLEDGE PAGE')).toBeTruthy()
+    // The word travels in the URL; nothing is retrieved on the way.
+    expect(mockSearch).not.toHaveBeenCalled()
   })
 
-  it('clears the box after a search — the query stays in the transcript, not in the box', async () => {
-    mockSearch.mockResolvedValue([hit({ title: '命中的那篇笔记' })])
-    await renderHome()
-
-    fireEvent.click(screen.getByRole('button', { name: '搜索' }))
-    const box = screen.getByRole('textbox') as HTMLTextAreaElement
-    fireEvent.change(box, { target: { value: '登录' } })
-    fireEvent.keyDown(box, { key: 'Enter' })
-
-    expect(await screen.findByText('命中的那篇笔记')).toBeTruthy()
-    // The box empties after a submit. react-router applies setSearchParams as
-    // a transition, so there is a render in between where the URL still holds
-    // the OLD value — treating that stale value as "someone else changed the
-    // URL" used to refill the box with the query just submitted.
-    await waitFor(() => expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe(''))
+  it('sends a hot tag to the knowledge search rather than running one here', async () => {
+    mockListAllTags.mockResolvedValue(['网关'])
+    await renderRoute('/')
+    fireEvent.click(await screen.findByText('#网关'))
+    expect(await screen.findByText('KNOWLEDGE PAGE')).toBeTruthy()
+    expect(mockSearch).not.toHaveBeenCalled()
   })
 
-  // ADR-0077: the rows must appear before the semantic arm answers. The first
-  // job update carries local hits with state 'refining'; the second is final.
-  it('shows the local hits first and says the semantic arm is still running', async () => {
-    let push: ((job: unknown) => void) | null = null
-    vi.mocked(runProgressiveSearch).mockImplementation((query, handlers) => {
-      handlers.onUpdate({
-        id: 'job', query, state: 'refining',
-        hits: [hit({ title: '本地就命中的笔记' })],
-      })
-      push = handlers.onUpdate as (job: unknown) => void
-      return { cancel: () => {} }
-    })
-    await renderHome()
-
-    fireEvent.click(screen.getByRole('button', { name: '搜索' }))
-    const box = screen.getByRole('textbox')
-    fireEvent.change(box, { target: { value: '登录' } })
-    fireEvent.keyDown(box, { key: 'Enter' })
-
-    // The list is already there, and the line under it says what is missing.
-    expect(await screen.findByText('本地就命中的笔记')).toBeTruthy()
-    expect(screen.getByText('knowledge.refining')).toBeTruthy()
-
-    await act(async () => {
-      push?.({
-        id: 'job', query: '登录', state: 'done',
-        hits: [
-          hit({ id: 9, title: '语义补上的笔记' }),
-          hit({ title: '本地就命中的笔记' }),
-        ],
-      })
-    })
-
-    expect(await screen.findByText('语义补上的笔记')).toBeTruthy()
-    expect(screen.queryByText('knowledge.refining')).toBeNull()
-  })
-
-  it('runs the query behind a deep link: /?q=… opens the search mode and searches', async () => {
-    mockSearch.mockResolvedValue([hit({ title: '深链命中的笔记' })])
-    await renderReady(<Home />, { initialEntries: ['/?q=%E7%99%BB%E5%BD%95'] })
-
-    expect(await screen.findByText('深链命中的笔记')).toBeTruthy()
-    expect(screen.getByRole('button', { name: '搜索' }).getAttribute('aria-pressed')).toBe('true')
+  // 旧版本把命中列表存进过历史。首页已经不画它，留着只会渲染成一串空回答。
+  it('drops search messages saved by an older build when loading history', () => {
+    const legacy = [
+      { id: 'a', role: 'user', content: '登录', timestamp: '10:00' },
+      { id: 'b', role: 'assistant', content: '', timestamp: '10:00', kind: 'search' },
+      { id: 'c', role: 'assistant', content: '答案', timestamp: '10:01' },
+    ] satisfies DialogueMessage[]
+    localStorage.setItem('repotory.home.dialogue.v1', JSON.stringify(legacy))
+    expect(loadDialogue().map(m => m.id)).toEqual(['a', 'c'])
+    localStorage.removeItem('repotory.home.dialogue.v1')
   })
 })

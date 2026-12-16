@@ -22,7 +22,7 @@ order: 2
 | Rich rendering | highlight.js code highlighting, Mermaid diagrams, KaTeX math, GFM callouts and task lists |
 | FTS5 full-text search | trigram + bm25 relevance ranking, snippet highlighting, covering notes and todos; short CJK queries automatically fall back to LIKE |
 | Version history | Auto snapshot on every save; line-level diff of any version against the current one, one-click restore |
-| Global search | The home console's "search" mode (federated: repos / notes / todos) + the ⌘/Ctrl+K command palette |
+| Global search | The search box on the Knowledge page (federated: repos / notes / todos) + the ⌘/Ctrl+K command palette; home only answers |
 
 > **Knowledge is one tab with three views inside** (ADR-0038, decision 4 + ADR-0039, decisions 1 and 3): the top-level segmented control switches "Notes / Wiki pages" (two states of one object), and the notes view switches between "All notes / To file" with a tab (two different things). All three share one search box, one project-scope dropdown and one count bar.
 

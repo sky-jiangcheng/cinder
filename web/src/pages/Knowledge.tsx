@@ -292,6 +292,21 @@ export default function Knowledge() {
                 className={`form-input ${s.searchInput}`}
                 autoFocus
               />
+              {/* The native webkit × cannot be given a gap: the engine keeps the
+                  text flush against it and at 16px padding the two overlapped.
+                  A button we own can sit in a reserved gutter, and it looks the
+                  same on Windows and Linux, where the native one does not. */}
+              {query && (
+                <button
+                  type="button"
+                  className={s.searchClear}
+                  onClick={() => setQuery('')}
+                  aria-label={t('knowledge.clearSearch', { defaultValue: '清除搜索' })}
+                  title={t('knowledge.clearSearch', { defaultValue: '清除搜索' })}
+                >
+                  <Icon name="close" size={13} />
+                </button>
+              )}
             </div>
 
             {/* ADR-0072: the semantic switch lives deep in settings, so the

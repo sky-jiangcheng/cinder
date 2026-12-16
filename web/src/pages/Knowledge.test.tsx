@@ -235,6 +235,22 @@ describe('the knowledge page (ADR-0038 decision 4)', () => {
     expect(screen.queryByText('knowledge.refining')).toBeNull()
   })
 
+  // 搜索框的清除按钮是自己画的：原生 × 钉在右边缘、文字紧贴它，长查询在
+  // 16px 内边距下直接压在一起，中间插不进空隙（见 .searchInput 的注释）。
+  it('offers a clear button only while there is something to clear', async () => {
+    await renderKnowledge()
+    const box = screen.getByRole('searchbox') as HTMLInputElement
+    expect(box.value).toBe('')
+    expect(screen.queryByRole('button', { name: '清除搜索' })).toBeNull()
+
+    fireEvent.change(box, { target: { value: '网关' } })
+    const clear = await screen.findByRole('button', { name: '清除搜索' })
+    fireEvent.click(clear)
+
+    await waitFor(() => expect(box.value).toBe(''))
+    expect(screen.queryByRole('button', { name: '清除搜索' })).toBeNull()
+  })
+
   it('opens on the notes view', async () => {
     await renderKnowledge()
 

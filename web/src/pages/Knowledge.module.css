@@ -222,8 +222,48 @@
      input, not one field among several. */
   padding: 10px 14px 10px 34px;
   font-size: 14px;
-  /* Room for the icon on the left and the hint on the right. */
-  padding-right: 16px;
+  /* The gutter on the right holds our clear button. It is wider than the icon
+     side on purpose: a glyph needs air on both sides of it, while the icon sits
+     against the text. */
+  padding-right: 38px;
+}
+
+/* WebKit draws its own × on type="search", pinned to the field's right edge
+   with the text running right up to it — at 16px padding the two collided on a
+   long query, and there is no way to put a gap between them. Ours replaces it:
+   same position, but it can be spaced, sized and coloured like the rest of the
+   app. */
+.searchInput::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.searchClear {
+  position: absolute;
+  right: 9px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.searchClear:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.searchClear:focus-visible {
+  outline: 2px solid var(--accent-light);
+  outline-offset: 1px;
 }
 
 /* This breakpoint intentionally tracks layouts/main.css's 768px (where the

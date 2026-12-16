@@ -22,7 +22,7 @@ order: 2
 | 富文本渲染 | highlight.js 代码高亮、Mermaid 图表、KaTeX 数学、GFM callout 与任务列表 |
 | FTS5 全文搜索 | trigram + bm25 相关度排序、片段高亮，覆盖笔记与待办；短 CJK 查询自动回退 LIKE |
 | 版本历史 | 每次保存自动快照；任意版本与当前版本行级 diff，一键恢复 |
-| 全局搜索 | 首页对话台的「搜」模式（联邦检索：仓库 / 笔记 / 待办）+ ⌘/Ctrl+K 命令面板 |
+| 全局搜索 | 知识库页的搜索框（联邦检索：仓库 / 笔记 / 待办）+ ⌘/Ctrl+K 命令面板；首页只问答 |
 
 > **知识是一个 tab，内部三层视图**（[ADR-0038](adr/0038-desktop-information-architecture.md) 决策 4 + [ADR-0039](adr/0039-in-page-tabs-over-stacked-sections.md) 决策 1、3）：顶层分段控件切「笔记 / 知识页」（同一对象的两态），笔记视图内再用 tab 切「全部笔记 / 待整理」（两个不同的东西）。三者共享同一个搜索框、同一个项目作用域下拉、同一个计数条。
 

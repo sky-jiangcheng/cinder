@@ -1,14 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useNavigationType, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import DOMPurify from 'dompurify'
 import Icon from '../../components/Icon'
 import {
   askAIWithEvidenceStream,
-  runProgressiveSearch,
-  // The answer path still needs one complete evidence set before it can render
-  // anything (a half-answered question is not a partial answer), so it keeps the
-  // synchronous call; only the search-mode list renders progressively.
+  // The answer path needs one complete evidence set before it can render
+  // anything — a half-answered question is not a partial answer — so it is the
+  // only retrieval the console makes. The hit list lives on the knowledge page.
   searchAll,
   createNoteWithMeta,
   fileAnswerAsPage,
@@ -38,18 +36,11 @@ import s from './HomeKnowledgeAssistant.module.css'
 // 的卡片，内部 .chatStream 还要自带 max-height: 580px 的滚动，嵌在会滚动的
 // 页面里，于是问得越多越得滚两遍。
 //
-// 「问」和「搜」共用同一个输入框与一个**显式**模式开关（不靠「回车还是点按钮」
-// 去猜）。两者唯一的耦合点是共享的项目作用域，外加「就这条追问」——把一条
-// 检索命中接进对话流。
-
-export type ConsoleMode = 'ask' | 'search'
-
-/** 搜模式的一条命中分组：同一个项目下的笔记 / 待办。 */
-export interface SearchGroup {
-  projectId: number
-  projectName: string
-  hits: SearchHit[]
-}
+// 这台对话台只做一件事：回答。它曾经还有一个「搜」模式——同一个输入框换个
+// 开关就变成检索框，命中列表按项目分组画在对话流里。那是知识库搜索的第二个
+// 副本（那边本来就是跨项目的，还带作用域、标签筛选与语义开关），两处结果集
+// 不一样，用户没法判断该信哪一个。现在检索只发生在知识库页：?q= 深链与热门
+// 标签都把人送过去，这里不再有第二个搜索入口。
 
 export interface DialogueMessage {
   id: string
@@ -62,11 +53,7 @@ export interface DialogueMessage {
   evidence?: Evidence
   projectCards?: Project[]
   knowledgeCards?: EvidenceItem[]
-  /** 搜模式的结果：按项目分组。 */
-  searchGroups?: SearchGroup[]
-  /** 搜模式里按项目名命中的项目（searchAll 只搜笔记与待办，项目名匹配在客户端补）。 */
-  projectMatches?: Project[]
-  /** 这一条是检索结果，不是问答。 */
+  /** 旧版本的检索消息标记。只为在 loadDialogue 里认出并丢弃它们而保留。 */
   kind?: 'ask' | 'search'
   /** 未配置 AI 端点时的本地回退——这条回复是关键词匹配，不是答案。 */
   localFallback?: boolean
@@ -144,7 +131,10 @@ export function loadDialogue(): DialogueMessage[] {
         typeof m.id === 'string' &&
         (m.role === 'user' || m.role === 'assistant') &&
         typeof m.content === 'string' &&
-        !m.isStreaming,
+        !m.isStreaming &&
+        // 搜索消息在旧版本里存在过。首页不再画命中列表，留着它们只会渲染成
+        // 一个个空回答——读历史时顺手丢掉，不必等用户清一次对话。
+        m.kind !== 'search',
     )
   } catch {
     return []
@@ -197,8 +187,6 @@ interface Props {
   projects: Project[]
   onToast: PushToast
   onGoToSettings: () => void
-  /** 项目列表是否已就绪。深链带 ?q= 时要等项目到了再跑，否则按项目名命中的那批会漏。 */
-  projectsReady?: boolean
 }
 
 // Local (no-AI) fallback cards come from SearchAll, which mixes notes and todos,
@@ -262,35 +250,6 @@ export function hitHref(hit: SearchHit): string {
   if (hit.type === 'note') return `/note/${hit.id}`
   if (!hit.project_id || hit.project_id <= 0) return '/knowledge'
   return `/project/${hit.project_id}?tab=todos`
-}
-
-/**
- * 把命中按项目分组。分组顺序按命中数降序，同数按项目名排。
- *
- * 项目名不能直接用 `hit.project_name`：后端检索的 join 对一部分笔记留的是
- * NULL，组标题就成了空白——空标题读起来像「没有分组」，而不是「组名丢了」。
- * 先用命中自带的名字，缺了从项目列表解析，再缺就退回 id（一个我们不认识的
- * 项目至少还看得见编号）。
- */
-function groupHitsByProject(hits: SearchHit[], projects: Project[]): SearchGroup[] {
-  const names = new Map<number, string>()
-  for (const p of projects) names.set(p.id, p.name)
-  const map = new Map<number, SearchGroup>()
-  for (const hit of hits) {
-    const group = map.get(hit.project_id)
-    if (group) {
-      group.hits.push(hit)
-      continue
-    }
-    map.set(hit.project_id, {
-      projectId: hit.project_id,
-      projectName: hit.project_name || names.get(hit.project_id) || `#${hit.project_id}`,
-      hits: [hit],
-    })
-  }
-  return [...map.values()].sort(
-    (a, b) => b.hits.length - a.hits.length || a.projectName.localeCompare(b.projectName),
-  )
 }
 
 // --- 输入区 -------------------------------------------------------------------
@@ -380,22 +339,14 @@ export default function HomeKnowledgeAssistant({
   projects,
   onToast,
   onGoToSettings,
-  projectsReady = true,
 }: Props) {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [searchParams, setSearchParams] = useSearchParams()
+  const [searchParams] = useSearchParams()
 
-  const [mode, setMode] = useState<ConsoleMode>('ask')
   const [scopeProjectId, setScopeProjectId] = useState<number>(0)
   const [input, setInput] = useState('')
   const [asking, setAsking] = useState(false)
-  const [searching, setSearching] = useState(false)
-  // Only the latest search may clear the shared spinner.
-  const searchSeqRef = useRef(0)
-  // Stops the polling of a superseded progressive search (ADR-0077). The
-  // backend job finishes regardless; this only ends the poll loop.
-  const searchCancelRef = useRef<(() => void) | null>(null)
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [messages, setMessages] = useState<DialogueMessage[]>(loadDialogue)
   const [tags, setTags] = useState<string[]>([])
@@ -412,9 +363,6 @@ export default function HomeKnowledgeAssistant({
     }, 200)
     return () => window.clearTimeout(timer)
   }, [messages])
-
-  // An orphaned poll would keep hitting the backend after the tab is gone.
-  useEffect(() => () => { searchCancelRef.current?.() }, [])
 
   // Mirror the newest settled answer into the shell's right rail. Only cards
   // from a finished message go out: a streaming draft's partial cards would
@@ -480,149 +428,20 @@ export default function HomeKnowledgeAssistant({
     return () => clearInterval(iv)
   }, [asking])
 
-  // --- URL：?q= 是搜模式的查询词 ---------------------------------------------
+  // --- 搜索不在这张页面上 --------------------------------------------------------
   //
-  // 深链契约：`/search?q=x` 重定向到 `/?q=x`，这里接管它并直接跑一次检索。
+  // 首页只负责回答；命中列表属于知识库——那里的搜索本来就是跨项目的，还带
+  // 作用域、标签筛选和「就这条追问」，首页再摆一份，是同一个能力的两张脸。
   //
-  // **谁算「外部改了 URL」**：只有历史导航（后退 / 前进）。自己的写入走下面
-  // 的提交路径。这不是洁癖——react-router 把 `setSearchParams` 当作一次
-  // transition 应用，中间有一帧 URL 仍持有**旧值**；把那一帧的旧值当成外部
-  // 改动，就会把用户刚提交的词又填回输入框（提交后框本该清空）。
+  // 旧契约 `/search?q=x` → `/?q=x` 曾经在这里直接跑一次检索。现在它只把词
+  // 送到知识库：书签、历史记录和 Deep Link 都还带着它，静默丢弃等于把一次
+  // 检索变成一个空白首页。
   const urlQuery = searchParams.get('q') ?? ''
-  const written = useRef<string | null>(null)
-  const navType = useNavigationType()
-
-  // The query the console should search for right now. Three things set it:
-  // the deep link on mount, a history navigation, and an explicit submit.
-  const [queryToRun, setQueryToRun] = useState<string | null>(null)
-  // Every explicit submit bumps this. Re-running the same query leaves the
-  // URL unchanged, so the query string alone cannot carry the "run it again".
-  const [searchRequest, setSearchRequest] = useState(0)
-
-  const writeQuery = useCallback(
-    (q: string) => {
-      written.current = q
-      setSearchParams(q ? { q } : {}, { replace: true })
-    },
-    [setSearchParams],
-  )
-
-  const runSearch = useCallback(
-    async (rawQuery: string) => {
-      const q = rawQuery.trim()
-      if (!q) return
-      const seq = ++searchSeqRef.current
-      searchCancelRef.current?.()
-      searchCancelRef.current = null
-      const targetProject = projects.find(p => p.id === scopeProjectId)
-      const stamp = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      const userId = `q-${Date.now()}`
-      const resultId = `qr-${Date.now() + 1}`
-
-      setMessages(prev => [
-        ...prev,
-        {
-          id: userId,
-          role: 'user',
-          content: q,
-          timestamp: stamp,
-          scopeProjectId,
-          scopeProjectName: targetProject ? targetProject.name : undefined,
-        },
-        {
-          id: resultId,
-          role: 'assistant',
-          content: '',
-          timestamp: stamp,
-          isStreaming: true,
-          scopeProjectId,
-          kind: 'search',
-        },
-      ])
-      setSearching(true)
-
-      // searchAll 只搜笔记与待办；按项目**名字**命中的项目在客户端补上，
-      // 与旧搜索页同一套口径。分组在两次回调里都要算：第一批是本地命中，
-      // 第二批是补上语义召回后的结果（ADR-0077）。
-      const paint = (hits: SearchHit[], done: boolean) => {
-        if (searchSeqRef.current !== seq) return
-        const scoped = scopeProjectId === 0 ? hits : hits.filter(h => h.project_id === scopeProjectId)
-        const groups = groupHitsByProject(scoped, projects)
-        const needle = q.toLowerCase()
-        const projectMatches =
-          scopeProjectId === 0
-            ? projects.filter(p => p.name.toLowerCase().includes(needle)).slice(0, 8)
-            : []
-        setMessages(prev =>
-          prev.map(m =>
-            m.id === resultId
-              ? { ...m, isStreaming: !done, content: '', searchGroups: groups, projectMatches }
-              : m,
-          ),
-        )
-      }
-
-      const handle = runProgressiveSearch(q, {
-        onUpdate: job => {
-          if (searchSeqRef.current !== seq) return
-          paint(job.hits, job.state === 'done')
-          if (job.state === 'done') setSearching(false)
-        },
-        onError: (err: unknown) => {
-          if (searchSeqRef.current !== seq) return
-          const detail = err instanceof Error ? err.message : String(err)
-          setMessages(prev =>
-            prev.map(m =>
-              m.id === resultId
-                ? {
-                    ...m,
-                    isStreaming: false,
-                    content: `${t('search:searchFailed', { defaultValue: '检索失败' })}: ${detail}`,
-                  }
-                : m,
-            ),
-          )
-          setSearching(false)
-        },
-      })
-      searchCancelRef.current = handle.cancel
-    },
-    [projects, scopeProjectId, t],
-  )
-
-  // Adopt a query that came from outside: the deep link on mount, or a
-  // history navigation.
   useEffect(() => {
-    if (written.current === null) {
-      // First mount. The URL's ?q= is a deep-link entry.
-      written.current = urlQuery
-      if (urlQuery.trim()) {
-        setMode('search')
-        setInput(urlQuery)
-        setQueryToRun(urlQuery.trim())
-      }
-      return
-    }
-    if (navType !== 'POP') return
-    if (urlQuery === written.current) return
-    written.current = urlQuery
-    setMode('search')
-    setInput(urlQuery)
-    setQueryToRun(urlQuery.trim() || null)
-  }, [urlQuery, navType])
-
-  // The single place a search is run. Everything — a submit, a deep link, the
-  // back button — ends up here, so a query can never be searched twice by two
-  // different paths.
-  useEffect(() => {
-    if (!queryToRun) return
-    // Wait for the project list: the "project name matched" hits need it.
-    if (!projectsReady) return
-    void runSearch(queryToRun)
-    // Consume the token once: a language switch or a refreshed project list
-    // rebuilds runSearch but must not re-run the previous query.
-    setQueryToRun(null)
-  }, [queryToRun, searchRequest, projectsReady, runSearch])
+    const q = urlQuery.trim()
+    if (!q) return
+    navigate(`/knowledge?q=${encodeURIComponent(q)}`, { replace: true })
+  }, [urlQuery, navigate])
 
   // Stop active streaming request
   const handleStop = () => {
@@ -843,39 +662,12 @@ export default function HomeKnowledgeAssistant({
     }
   }
 
-  // --- 模式切换 ---------------------------------------------------------------
-
-  const switchMode = (next: ConsoleMode) => {
-    if (next === mode) return
-    setMode(next)
-    window.setTimeout(() => textareaRef.current?.focus(), 0)
-  }
-
   // --- 提交 -------------------------------------------------------------------
 
   const handleSubmit = () => {
     const text = input.trim()
     if (!text) return
-    if (mode === 'search') {
-      // The URL is the deep-link surface for the search query; the effect
-      // above is the only place that actually runs it. The box clears: the
-      // query stays visible in the transcript, which is where a conversation
-      // keeps what has been said.
-      writeQuery(text)
-      setInput('')
-      setQueryToRun(text)
-      setSearchRequest(n => n + 1)
-      return
-    }
     void handleAsk(text)
-  }
-
-  // 「就这条追问」：把一条命中接进对话流。后端没有「以某条命中为上下文」的
-  // 参数，所以用命中标题预填输入框并切到问模式——用户可以改完再发。
-  const handleAskAbout = (hit: SearchHit) => {
-    setMode('ask')
-    setInput(t('home.askAboutHitPrompt', { title: hit.title, defaultValue: `关于「${hit.title}」，请展开说明：` }))
-    window.setTimeout(() => textareaRef.current?.focus(), 0)
   }
 
   // A human vote on the answer. Only the recorded citations are sent: the
@@ -996,7 +788,7 @@ export default function HomeKnowledgeAssistant({
   const hotTags = useMemo(() => tags.slice(0, 12), [tags])
 
   const idle = messages.length === 0
-  const busy = asking || searching
+  const busy = asking
 
   // One computation, two readers: the hint below and the request in handleAsk.
   const historyTurns = useMemo(
@@ -1010,13 +802,10 @@ export default function HomeKnowledgeAssistant({
   // 清空 it was false. One word in the placeholder states it, and the same
   // rule decides the payload (askHistoryFromDialogue), so the wording cannot
   // promise context the request does not carry.
-  const continues = mode === 'ask' && historyTurns.length > 0
-  const composerPlaceholder =
-    mode === 'search'
-      ? t('home.searchPlaceholder', { defaultValue: '搜笔记、待办与项目…' })
-      : continues
-        ? t('home.followUpPlaceholder', { defaultValue: '继续追问…' })
-        : t('home.askPlaceholder', { defaultValue: '问点什么…' })
+  const continues = historyTurns.length > 0
+  const composerPlaceholder = continues
+    ? t('home.followUpPlaceholder', { defaultValue: '继续追问…' })
+    : t('home.askPlaceholder', { defaultValue: '问点什么…' })
 
   // One shortcut hint, one place. "Enter 发送 / Shift+Enter 换行" used to appear
   // twice (inside the placeholder AND as a footer chip) while the footer's
@@ -1026,7 +815,7 @@ export default function HomeKnowledgeAssistant({
   // footer's left side speaks only when there is something to warn about.
   const inputFooter = (
     <>
-      {mode === 'ask' && configured === false ? (
+      {configured === false ? (
         <span className={s.fallbackNotice}>
           <Icon name="warning" size={13} />
           <span>
@@ -1068,39 +857,6 @@ export default function HomeKnowledgeAssistant({
         </div>
 
         <div className={s.headerRight}>
-          <div className={s.modeSwitch} role="group" aria-label={t('home.modeLabel', { defaultValue: '检索模式' })}>
-            {/* Two single characters — 问 / 搜 — carried no information for
-                anyone who had not already used the page: the pair names
-                nothing, and both buttons look like a filter toggle. The label
-                now says what each mode produces, and the icon says it again
-                for the eye.
-
-                No aria-label on top of the visible text: an aria-label would
-                REPLACE the name "问答" with a longer sentence, so voice control
-                ("click 问答") would stop matching what the eye reads. The
-                explanation stays in `title`, where it belongs. */}
-            <button
-              type="button"
-              className={`${s.modeBtn} ${mode === 'ask' ? s.modeBtnActive : ''}`}
-              aria-pressed={mode === 'ask'}
-              onClick={() => switchMode('ask')}
-              title={t('home.modeAskHint', { defaultValue: '带出处的答案' })}
-            >
-              <Icon name="bot" size={14} />
-              <span>{t('home.modeAsk', { defaultValue: '问答' })}</span>
-            </button>
-            <button
-              type="button"
-              className={`${s.modeBtn} ${mode === 'search' ? s.modeBtnActive : ''}`}
-              aria-pressed={mode === 'search'}
-              onClick={() => switchMode('search')}
-              title={t('home.modeSearchHint', { defaultValue: '命中列表' })}
-            >
-              <Icon name="search" size={14} />
-              <span>{t('home.modeSearch', { defaultValue: '搜索' })}</span>
-            </button>
-          </div>
-
           <select
             className={s.scopeSelect}
             value={scopeProjectId}
@@ -1142,7 +898,7 @@ export default function HomeKnowledgeAssistant({
               <p className={s.welcomeDesc}>
                 {t('home.welcomeDesc', {
                   defaultValue:
-                    '可以问出带出处的答案，也可以直接搜出命中列表。知识库、项目架构与会话交接记录都在检索范围内。',
+                    '问出带出处的答案：知识库、项目架构与会话交接记录都在检索范围内。要命中列表，去知识库搜索。',
                 })}
               </p>
             </div>
@@ -1176,10 +932,7 @@ export default function HomeKnowledgeAssistant({
                         key={idx}
                         type="button"
                         className={s.promptCard}
-                        onClick={() => {
-                          switchMode('ask')
-                          void handleAsk(item.text)
-                        }}
+                        onClick={() => void handleAsk(item.text)}
                       >
                         <Icon name={item.icon} size={14} className={s.promptIcon} />
                         <span className={s.promptText}>{item.text}</span>
@@ -1222,13 +975,7 @@ export default function HomeKnowledgeAssistant({
                         key={tag}
                         type="button"
                         className={s.chip}
-                        onClick={() => {
-                          switchMode('search')
-                          setInput(tag)
-                          writeQuery(tag)
-                          setQueryToRun(tag)
-                          setSearchRequest(n => n + 1)
-                        }}
+                        onClick={() => navigate(`/knowledge?q=${encodeURIComponent(tag)}`)}
                       >
                         #{tag}
                       </button>
@@ -1253,7 +1000,7 @@ export default function HomeKnowledgeAssistant({
                 >
                   <div
                     className={`${s.msgAvatar} ${
-                      msg.role === 'user' ? s.avatarUser : msg.kind === 'search' ? s.avatarSearch : s.avatarAi
+                      msg.role === 'user' ? s.avatarUser : s.avatarAi
                     }`}
                   >
                     {/* "AI" rather than the brand mark: the mark belongs to the app
@@ -1261,17 +1008,13 @@ export default function HomeKnowledgeAssistant({
                         it here made one page carry the logo three times, and at
                         16px the card's hairline frame is sub-pixel anyway. Text
                         also mirrors the user's own "Me" badge. */}
-                    {msg.role === 'user' ? 'Me' : msg.kind === 'search' ? <Icon name="search" size={14} /> : 'AI'}
+                    {msg.role === 'user' ? 'Me' : 'AI'}
                   </div>
 
                   <div className={s.msgBody}>
                     <div className={s.msgMeta}>
                       <span>
-                        {msg.role === 'user'
-                          ? 'You'
-                          : msg.kind === 'search'
-                            ? t('search:results', { defaultValue: '搜索结果' })
-                            : 'Cinder AI'}
+                        {msg.role === 'user' ? 'You' : 'Cinder AI'}
                       </span>
                       <span>·</span>
                       <span>{msg.timestamp}</span>
@@ -1284,36 +1027,6 @@ export default function HomeKnowledgeAssistant({
 
                     {msg.role === 'user' ? (
                       <div className={s.bubbleUser}>{msg.content}</div>
-                    ) : msg.kind === 'search' ? (
-                      <div className={s.bubbleAssistant}>
-                        {msg.isStreaming && !msg.searchGroups ? (
-                          <div className={s.typingIndicator}>
-                            <span className={s.typingDot} />
-                            <span className={s.typingDot} />
-                            <span className={s.typingDot} />
-                          </div>
-                        ) : msg.content ? (
-                          <div className={s.markdownText}>{msg.content}</div>
-                        ) : (
-                          <>
-                            <SearchResults
-                              groups={msg.searchGroups ?? []}
-                              projectMatches={msg.projectMatches ?? []}
-                              onAskAbout={handleAskAbout}
-                            />
-                            {/* ADR-0077: the rows above are the local index's
-                                answer and are already final for a keyword
-                                query; the semantic arm is still embedding.
-                                Saying so is the difference between "still
-                                working" and "that's all there is". */}
-                            {msg.isStreaming && (
-                              <p className={s.searchRefining} role="status">
-                                {t('knowledge.refining')}
-                              </p>
-                            )}
-                          </>
-                        )}
-                      </div>
                     ) : (
                       <div className={s.bubbleAssistant}>
                         {!msg.isStreaming && msg.content && <AnswerHead msg={msg} />}
@@ -1683,94 +1396,5 @@ export function AssistantReferences({
         )}
       </div>
     </details>
-  )
-}
-
-function SearchResults({
-  groups,
-  projectMatches,
-  onAskAbout,
-}: {
-  groups: SearchGroup[]
-  projectMatches: Project[]
-  onAskAbout: (hit: SearchHit) => void
-}) {
-  const { t } = useTranslation()
-  const total = groups.reduce((n, g) => n + g.hits.length, 0)
-
-  if (total === 0 && projectMatches.length === 0) {
-    return (
-      <div className={s.searchEmpty}>
-        <p>{t('search:noResults', { defaultValue: '没有匹配的结果' })}</p>
-      </div>
-    )
-  }
-
-  return (
-    <div className={s.searchResults}>
-      <div className={s.searchCount}>
-        {t('home.hitCount', { count: total + projectMatches.length, defaultValue: `{{count}} 条命中` })}
-        <span className={s.searchGroupHint}>{t('home.searchGroupHint', { defaultValue: '按项目分组' })}</span>
-      </div>
-
-      {projectMatches.length > 0 && (
-        <section className={s.searchGroup}>
-          <h3 className={s.searchGroupTitle}>
-            {t('search:groupProjects', { defaultValue: '项目' })}
-            <span className={s.searchGroupCount}>{projectMatches.length}</span>
-          </h3>
-          <ul className={s.hitList}>
-            {projectMatches.map(p => (
-              <li key={`p-${p.id}`}>
-                <Link to={`/project/${p.id}`} className={s.hitRow}>
-                  <span className={`${s.hitType} hit-type-project`}>
-                    {t('commandPalette.projectMark', { defaultValue: '项目' })}
-                  </span>
-                  <span className={s.hitBody}>
-                    <span className={s.hitTitle}>{p.name}</span>
-                    <span className={s.hitSnippet}>{p.root_path}</span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-
-      {groups.map(g => (
-        <section key={g.projectId} className={s.searchGroup}>
-          <h3 className={s.searchGroupTitle}>
-            {g.projectName}
-            <span className={s.searchGroupCount}>{g.hits.length}</span>
-          </h3>
-          <ul className={s.hitList}>
-            {g.hits.map(hit => (
-              <li key={`${hit.type}-${hit.id}`} className={s.hitItem}>
-                <Link to={hitHref(hit)} className={s.hitRow}>
-                  <span className={`${s.hitType} hit-type-${hit.type}`}>
-                    {hit.type === 'note'
-                      ? t('commandPalette.noteMark', { defaultValue: '笔记' })
-                      : t('commandPalette.todoMark', { defaultValue: '待办' })}
-                  </span>
-                  <span className={s.hitBody}>
-                    <span className={s.hitTitle}>{hit.title}</span>
-                    <span
-                      className={s.hitSnippet}
-                      dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(hit.snippet.slice(0, 120)) }}
-                    />
-                  </span>
-                </Link>
-                {/* The one coupling point between 搜 and 问: a hit can become the
-                    next question. The backend has no "answer about this hit"
-                    parameter, so the title is prefilled into the box instead. */}
-                <button type="button" className={s.hitAsk} onClick={() => onAskAbout(hit)}>
-                  {t('home.askAboutHit', { defaultValue: '就这条追问' })}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ))}
-    </div>
   )
 }
