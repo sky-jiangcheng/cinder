@@ -1214,6 +1214,7 @@
     "searchLabel": "搜索",
     "placeholder": "搜索笔记 / 待办 / 跳转项目…",
     "groupNotes": "笔记与待办",
+    "groupActions": "快捷动作",
     "groupProjects": "项目",
     "noteMark": "笔",
     "todoMark": "办",

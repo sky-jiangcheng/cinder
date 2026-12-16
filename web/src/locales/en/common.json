@@ -1215,6 +1215,7 @@
     "searchLabel": "Search",
     "placeholder": "Search notes / todos / jump to project…",
     "groupNotes": "Notes & Todos",
+    "groupActions": "Quick actions",
     "groupProjects": "Projects",
     "noteMark": "N",
     "todoMark": "T",

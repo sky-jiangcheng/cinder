@@ -32,12 +32,27 @@
   overflow: hidden;
 }
 
+/* The dialog opens on one field and a list, and the field is the same object as
+   the ⌘K trigger in the top bar: same magnifier, same muted placeholder. The
+   row owns the divider so the icon sits inside the field's hit area. */
+.cmdkSearchRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.cmdkSearchIcon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
 .cmdkInput.cmdkInput {
   width: 100%;
   border: none;
-  border-bottom: 1px solid var(--border-subtle);
   border-radius: 0;
-  padding: 16px 18px;
+  padding: 16px 0;
   font-size: 15px;
   background: transparent;
   color: var(--text-primary);
@@ -59,7 +74,7 @@
 }
 
 .cmdkGroup {
-  padding: 8px 16px 4px;
+  padding: 10px 16px 4px;
   font-size: 11px;
   font-weight: 600;
   color: var(--text-muted);
@@ -67,29 +82,51 @@
   letter-spacing: 0.05em;
 }
 
+/* Rows are two different tags: hits and projects are <Link>, the two handoff
+   actions are <button>. reset.css carries no button baseline, so without this
+   the button rows render as native macOS pills — white surface, content width,
+   centred text — sitting in the middle of a dark list. Both tags get the same
+   box here. */
 .cmdkItem {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 9px 16px;
-  text-decoration: none;
+  width: 100%;
+  padding: 8px 16px;
+  border: none;
+  background: transparent;
   color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
   transition: background var(--transition-fast);
+}
+
+.cmdkItem:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }
 
 .cmdkItemActive {
   background: var(--bg-tertiary);
 }
 
+/* The mark is a word, not a letter: 新建 / 捕捉 in Chinese, New / Capture in
+   English. A fixed 22px square clipped both, so the badge grows with its text
+   and only keeps a minimum width for the single-character note/todo marks. */
 .cmdkType {
-  width: 22px;
+  min-width: 22px;
   height: 22px;
+  padding: 0 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
   flex-shrink: 0;
   background: var(--bg-tertiary);
   color: var(--text-secondary);
@@ -107,6 +144,7 @@
 .cmdkItemTitle {
   font-size: 13px;
   font-weight: 500;
+  line-height: 1.4;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -115,6 +153,7 @@
 
 .cmdkItemSub {
   font-size: 11px;
+  line-height: 1.4;
   color: var(--text-tertiary);
   white-space: nowrap;
   overflow: hidden;

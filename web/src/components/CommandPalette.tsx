@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import DOMPurify from 'dompurify'
 import { useApiData } from '../hooks/useApiData'
 import HandoffComposer from './HandoffComposer'
+import Icon from './Icon'
 import { hitHref } from '../pages/home/HomeKnowledgeAssistant'
 import s from './CommandPalette.module.css'
 
@@ -177,21 +178,26 @@ export default function CommandPalette({ open, onClose }: Props) {
         aria-label={t('commandPalette.title')}
         onClick={e => e.stopPropagation()}
       >
-        <input
-          ref={inputRef}
-          type="text"
-          role="combobox"
-          aria-label={t('commandPalette.searchLabel')}
-          aria-expanded={totalItems > 0}
-          aria-controls="cmdk-results"
-          aria-autocomplete="list"
-          aria-activedescendant={activeId}
-          value={query}
-          onChange={e => setQuery(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={t('commandPalette.placeholder')}
-          className={`cmdk-input ${s.cmdkInput}`}
-        />
+        {/* The field is the same object as the ⌘K trigger in the top bar, so it
+            wears the same magnifier instead of a lone caret in an empty bar. */}
+        <div className={s.cmdkSearchRow}>
+          <Icon name="search" size={15} className={s.cmdkSearchIcon} />
+          <input
+            ref={inputRef}
+            type="text"
+            role="combobox"
+            aria-label={t('commandPalette.searchLabel')}
+            aria-expanded={totalItems > 0}
+            aria-controls="cmdk-results"
+            aria-autocomplete="list"
+            aria-activedescendant={activeId}
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder={t('commandPalette.placeholder')}
+            className={`cmdk-input ${s.cmdkInput}`}
+          />
+        </div>
         <div className={s.cmdkResults} id="cmdk-results" role="listbox" aria-label={handoffMode ? t('commandPalette.pickProject', { defaultValue: '选择要捕捉的项目' }) : t('commandPalette.groupNotes')}>
           {handoffMode && filteredProjects.length > 0 && (
             <div className={s.cmdkGroup}>{t('commandPalette.pickProject', { defaultValue: '选择要捕捉的项目' })}</div>
@@ -208,6 +214,7 @@ export default function CommandPalette({ open, onClose }: Props) {
           {searchError && <div className={s.cmdkEmpty}>{t('common.loadFailed')}</div>}
           {showHandoffActions && (
             <>
+              <div className={s.cmdkGroup}>{t('commandPalette.groupActions', { defaultValue: '快捷动作' })}</div>
               <button
                 type="button"
                 id="cmdk-opt-0"
@@ -272,6 +279,7 @@ export default function CommandPalette({ open, onClose }: Props) {
             </Link>
             )
           })}
+          {!handoffMode && filteredProjects.length > 0 && <div className={s.cmdkGroup}>{t('commandPalette.groupProjects')}</div>}
           {filteredProjects.map((p, i) => {
             const idx = hits.length + actionCount + i
             if (handoffMode) {
