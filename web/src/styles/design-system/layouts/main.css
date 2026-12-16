@@ -33,8 +33,15 @@
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
-  padding: 28px;
+  /* A settings panel is a form, not a dashboard tile: a surface with a
+     hairline and no shadow.
+
+     No max-width here any more — the cap moved up to the column that holds
+     the section (`Settings.module.css` `.panel`), because settings is now a
+     two-column page: a section nav at the left edge, and the form beside it.
+     Capping each section instead would let a tab that renders two sections
+     produce two different measures stacked on top of each other. */
+  padding: 24px;
 }
 
 /* Cap the measure so long settings forms do not stretch to a 1280px line

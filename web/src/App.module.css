@@ -71,15 +71,15 @@
 
 .mainContent {
   flex: 1;
-  max-width: 1280px;
+  /* One measure for the whole app. The column used to be capped at 1280 and
+     then padded, so on a wide screen every page pressed against the cap and
+     the numbers on the right edge drifted away from the labels on the left.
+     1180 is the widest that keeps a data row readable; pages that read
+     (documents, the console) narrow themselves to --reading-max instead. */
+  max-width: var(--content-max);
   margin: 0 auto;
-  /* The content column's side gutters. A variable, not a literal: the pages
-     that bleed their header to the column edge (PageShell) read it, so the
-     gutter is stated once. ADR-0034 changed this padding from 32px to
-     24px/28px while the pages' own offsets kept saying 32px — that drift is
-     exactly what this variable removes. */
   --main-gutter: 28px;
-  padding: 24px var(--main-gutter);
+  padding: 20px var(--main-gutter) 28px;
   width: 100%;
   overflow-y: auto; /* pages without an internal scroller must scroll */
   overflow-x: hidden;

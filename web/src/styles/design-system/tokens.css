@@ -108,12 +108,14 @@
   --shadow-md: 0 4px 12px rgba(16, 18, 23, 0.08);
   --shadow-lg: 0 12px 32px rgba(16, 18, 23, 0.14);
 
-  /* Radii — a workbench scale: controls 4, panels 6, dialogs 8. The 18/24
-     card radii of the editorial family live in the warm palette instead. */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-xl: 10px;
+  /* Radii — the workbench scale, widened to the DSH proportions this shell
+     is modelled on: controls and rows 6, panels 8, cards and popovers 12,
+     large inputs and modal sheets 16. The 18/24 editorial radii still live
+     in the warm palette instead. */
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
 
   /* Spacing — a modular scale, so layout subtraction has one ruler. */
   --space-1: 4px;
@@ -124,22 +126,35 @@
   --space-6: 32px;
   --space-7: 48px;
 
-  /* Shell geometry (ADR-0082: five zones). Published here because more
-     than one component measures against them — the inspector's width is
-     what the floating action button anchors to, and the rail's width is
-     what the top bar's breadcrumb starts after. */
-  --rail-width: 216px;
-  --rail-collapsed-width: 52px;
-  --topbar-height: 40px;
-  --statusbar-height: 24px;
-  --inspector-width: 300px;
-  --inspector-collapsed-width: 30px;
+  /* Shell geometry (ADR-0082: five zones, ADR-0083: DSH proportions).
+     Published here because more than one component measures against them —
+     the inspector's width is what the floating action button anchors to, and
+     the rail's width is what the top bar's title starts after.
+
+     The rail widened from 216 to 240 because the label column now carries a
+     36px row with a 24px icon gutter; at 216 the longest Chinese label met
+     the update dot. The top bar grew to 48 to hold a real page title and an
+     action slot instead of a 13px breadcrumb nobody reads. */
+  --rail-width: 240px;
+  --rail-collapsed-width: 56px;
+  --topbar-height: 48px;
+  --statusbar-height: 26px;
+  --inspector-width: 320px;
+  --inspector-collapsed-width: 28px;
+
+  /* Content measure. Three widths, because the app has three kinds of page:
+     a data surface that wants room for columns, a document/console surface
+     that wants a readable line, and a settings/form surface that wants
+     neither extreme. Every page picks one; none of them invents its own. */
+  --content-max: 1180px;
+  --reading-max: 820px;
+  --form-max: 880px;
 
   /* Density — every row height and control height derives from these two,
      so "compact" is one switch and not a per-component edit. */
-  --row-h: 32px;
-  --control-h: 28px;
-  --control-h-sm: 24px;
+  --row-h: 34px;
+  --control-h: 30px;
+  --control-h-sm: 26px;
 
   /* Typography. The display face is the sans stack in this palette: a
      workbench has no editorial voice, so headings and body are one family

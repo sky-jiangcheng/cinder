@@ -92,10 +92,17 @@ export default function Inbox() {
   return (
     <PageShell header={
       <>
-        <h1>{t('inbox.title', { defaultValue: '待办收件箱' })}</h1>
+        {/* The bar already prints the page's name (navEntries' titleKey →
+            inbox.title). A 28px heading repeating it 54px below cost a third
+            of the first screen and told the reader nothing new; the one line
+            that survives is the part the bar cannot say. */}
         <p className="section-desc">{t('inbox.desc', { defaultValue: '所有需要你决定的事，一处看完。' })}</p>
       </>
     }>
+      {/* A queue reads at list measure, not at the 1180px data width: five
+          rows stretched the full column put each row's count a hand-span from
+          its label, and the digest above it started looking like a banner. */}
+      <div className={s.body}>
       <WeeklyDigest />
       {loading ? (
         <p className="section-desc">{t('common.loading', { defaultValue: '加载中…' })}</p>
@@ -154,6 +161,7 @@ export default function Inbox() {
           </ul>
         </>
       )}
+      </div>
     </PageShell>
   )
 }

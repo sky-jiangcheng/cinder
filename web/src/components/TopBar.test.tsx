@@ -47,7 +47,9 @@ describe('TopBar', () => {
 
   it('opens the command palette from the bar', () => {
     const { onOpenPalette } = renderBar('/')
-    fireEvent.click(screen.getByText('搜索或提问…'))
+    // The entry is a shortcut chip now, not a text field: its visible text is
+    // "⌘K" and the label carries the words, so the control is found by role.
+    fireEvent.click(screen.getByRole('button', { name: '搜索或提问…' }))
     expect(onOpenPalette).toHaveBeenCalledTimes(1)
   })
 

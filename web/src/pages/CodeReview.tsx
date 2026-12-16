@@ -160,7 +160,7 @@ function CodeReview() {
             <button className="btn btn-primary" onClick={runNow} disabled={running}>
               {running ? t('codeReview.running') : t('codeReview.runNow')}
             </button>
-            <button className="btn" onClick={reload} disabled={loading}>
+            <button className="btn btn-ghost" onClick={reload} disabled={loading}>
               {t('common.refresh')}
             </button>
             <div className={s.filters} role="group" aria-label={t('codeReview.filterLabel')}>

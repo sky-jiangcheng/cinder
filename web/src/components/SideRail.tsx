@@ -18,21 +18,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import Icon, { type IconName } from './Icon'
+import Icon from './Icon'
 import BrandMark from './BrandMark'
 import { NAV_ENTRIES, NAV_GROUPS } from './navEntries'
 import { getUpdateState, subscribeUpdateState } from '../api/updateStatus'
 import { reviewNotifyCount } from '../api/client'
 import { isDigestUnread, loadDigest, onDigestChange, readDigestConfig } from '../api/digest'
 import { getCurrentLanguage, setLanguage } from '../i18n'
-import type { ThemeMode } from '../utils/theme'
 import s from './SideRail.module.css'
-
-const THEME_OPTIONS: { value: ThemeMode; labelKey: string; icon: IconName }[] = [
-  { value: 'light', labelKey: 'nav.themes.light', icon: 'sun' },
-  { value: 'dark', labelKey: 'nav.themes.dark', icon: 'moon' },
-  { value: 'system', labelKey: 'nav.themes.system', icon: 'monitor' },
-]
 
 const RAIL_KEY = 'repotory:rail-collapsed'
 
@@ -44,19 +37,12 @@ function readCollapsed(): boolean {
   }
 }
 
-interface Props {
-  themeMode: ThemeMode
-  onThemeChange: (mode: ThemeMode) => void
-}
-
-export default function SideRail({ themeMode, onThemeChange }: Props) {
+export default function SideRail() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const [collapsed, setCollapsed] = useState(readCollapsed)
   const [langOpen, setLangOpen] = useState(false)
-  const [themeOpen, setThemeOpen] = useState(false)
   const langRef = useRef<HTMLDivElement>(null)
-  const themeRef = useRef<HTMLDivElement>(null)
   const currentLang = getCurrentLanguage()
 
   const toggleCollapsed = () => {
@@ -121,17 +107,6 @@ export default function SideRail({ themeMode, onThemeChange }: Props) {
     return () => document.removeEventListener('mousedown', handler)
   }, [langOpen])
 
-  useEffect(() => {
-    if (!themeOpen) return
-    const handler = (e: MouseEvent) => {
-      if (themeRef.current && !themeRef.current.contains(e.target as Node)) setThemeOpen(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [themeOpen])
-
-  const themeIcon: IconName = themeMode === 'light' ? 'sun' : themeMode === 'dark' ? 'moon' : 'monitor'
-
   return (
     <nav className={s.rail} data-collapsed={collapsed || undefined} aria-label={t('nav.main')}>
       {/* The brand mark doubles as the rail's top edge. The window's drag
@@ -139,6 +114,7 @@ export default function SideRail({ themeMode, onThemeChange }: Props) {
           holds the native window buttons stays free of webview handles. */}
       <Link to="/" className={s.brand} aria-label={t('nav.home')}>
         <BrandMark size={22} className={s.brandMark} />
+        <span className={s.brandName}>Cinder</span>
       </Link>
 
       <div className={s.groups}>
@@ -182,37 +158,6 @@ export default function SideRail({ themeMode, onThemeChange }: Props) {
       </div>
 
       <div className={s.railFoot}>
-        <div className={s.switcher} ref={themeRef}>
-          <button
-            type="button"
-            className={s.item}
-            onClick={() => setThemeOpen(v => !v)}
-            aria-label={collapsed ? t('nav.theme') : undefined}
-            aria-expanded={themeOpen}
-            data-tip={t('nav.theme')}
-          >
-            <Icon name={themeIcon} size={16} />
-            <span className={s.itemLabel}>{t('nav.theme')}</span>
-          </button>
-          {themeOpen && (
-            <div className={s.menu} role="menu">
-              {THEME_OPTIONS.map(opt => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  role="menuitemradio"
-                  aria-checked={themeMode === opt.value}
-                  className={`${s.menuItem} ${themeMode === opt.value ? s.menuItemActive : ''}`}
-                  onClick={() => { onThemeChange(opt.value); setThemeOpen(false) }}
-                >
-                  <Icon name={opt.icon} size={14} />
-                  <span>{t(opt.labelKey)}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
         <div className={s.switcher} ref={langRef}>
           <button
             type="button"

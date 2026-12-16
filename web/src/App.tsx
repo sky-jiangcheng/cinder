@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import CommandPalette from './components/CommandPalette'
 import ToastHost, { type ToastItem } from './components/Toast'
 import { listenImportCompleted } from './api/transport'
-import { applyDensity, applyPalette, applyTheme, getStoredDensity, getStoredPalette, getStoredTheme, listenSystemTheme, storeTheme, type ThemeMode } from './utils/theme'
+import { applyDensity, applyPalette, applyTheme, getStoredDensity, getStoredPalette, getStoredTheme, listenSystemTheme } from './utils/theme'
 import { stripDoubleClick, stripMouseDown } from './utils/windowTitlebar'
 import ErrorBoundary from './components/ErrorBoundary'
 import { getConnectionKind, subscribeConnection, startHealthPoll, isDesktopRuntime } from './api/transport'
@@ -108,7 +108,6 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [connKind, setConnKind] = useState(getConnectionKind())
-  const [themeMode, setThemeMode] = useState<ThemeMode>(getStoredTheme())
   const [contextCollapsed, setContextCollapsed] = useState(readContextRailCollapsed)
 
   // Global unsaved-changes guard. A surface holding a draft reports it with a
@@ -180,12 +179,6 @@ function App() {
     })
   }, [])
 
-  const changeTheme = (mode: ThemeMode) => {
-    setThemeMode(mode)
-    storeTheme(mode)
-    applyTheme(mode)
-  }
-
   const toggleContextRail = (collapsed: boolean) => {
     setContextCollapsed(collapsed)
     try {
@@ -243,10 +236,7 @@ function App() {
           )}
           <a className={s.skipLink} href="#main-content" onClick={skipToContent}>{t('common.skipToContent', { defaultValue: 'Skip to main content' })}</a>
           <div className={`${s.shell} ${MAC_DESKTOP ? s.shellWithControls : ''}`}>
-            <SideRail
-              themeMode={themeMode}
-              onThemeChange={changeTheme}
-            />
+            <SideRail />
             <div className={s.mainColumn}>
               <div
                 className={s.titleStrip}

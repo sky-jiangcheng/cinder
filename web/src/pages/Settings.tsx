@@ -16,9 +16,6 @@ import ErrorBanner from '../components/ErrorBanner'
 import PageShell from '../components/PageShell'
 import s from './Settings.module.css'
 
-// 预留钩子类：`settings` —— 目前全站没有对应样式定义（P35 复核确认），
-// 保留在 markup 里作为将来挂样式的锚点，删留都不影响行为。
-
 type TabKey = 'scan' | 'standards' | 'authors' | 'appearance' | 'plugins' | 'ai' | 'review' | 'actions' | 'updates'
 const TAB_KEYS: TabKey[] = ['scan', 'standards', 'authors', 'appearance', 'plugins', 'ai', 'review', 'actions', 'updates']
 
@@ -70,7 +67,7 @@ function Settings() {
 
   if (loading) {
     return (
-      <div className="settings">
+      <div>
         <div className="skeleton skeleton-text" style={{ width: 180, height: 26, marginBottom: 10 }} />
         <div className="skeleton skeleton-text" style={{ width: 280, height: 14, marginBottom: 28 }} />
         <div className="skeleton skeleton-text" style={{ width: '100%', height: 24, marginBottom: 12 }} />
@@ -82,7 +79,7 @@ function Settings() {
 
   if (error) {
     return (
-      <div className="settings">
+      <div>
         <h1 className="visually-hidden">{t('settings.title')}</h1>
         <ErrorBanner message={error} onRetry={loadConfig} />
       </div>
@@ -92,88 +89,97 @@ function Settings() {
   return (
     <PageShell
       header={
-        <>
-          {/* The nav bar already says "设置" and the strip below says which
-              section is open, so a page title would be the same words twice. The
-              h1 stays for screen readers and the document outline. */}
-          <h1 className="visually-hidden">{t('settings.title')}</h1>
-
-          {message && <div className="message-banner" role="status">{message}</div>}
-
-          {/* Tabs are a real tablist: arrow-key roving focus + aria wiring, so the
-              section switch is navigable without a pointer. The strip is chrome:
-              it lives in the pinned header, so the section it switches stays
-              reachable while a long panel scrolls underneath it. */}
-          <div className={`${s.settingsTabs}`} role="tablist" aria-label={t('settings.title')}>
-            {TAB_KEYS.map((key) => (
-              <button
-                key={key}
-                role="tab"
-                id={`settings-tab-${key}`}
-                aria-selected={tab === key}
-                aria-controls={`settings-panel-${key}`}
-                tabIndex={tab === key ? 0 : -1}
-                className={`tab-btn ${tab === key ? 'tab-active' : ''}`}
-                onClick={() => selectTab(key)}
-                onKeyDown={(e) => {
-                  const i = TAB_KEYS.indexOf(key)
-                  if (e.key === 'ArrowRight') selectTab(TAB_KEYS[(i + 1) % TAB_KEYS.length])
-                  else if (e.key === 'ArrowLeft') selectTab(TAB_KEYS[(i - 1 + TAB_KEYS.length) % TAB_KEYS.length])
-                  else if (e.key === 'Home') selectTab(TAB_KEYS[0])
-                  else if (e.key === 'End') selectTab(TAB_KEYS[TAB_KEYS.length - 1])
-                  else return
-                  e.preventDefault()
-                }}
-              >
-                {t(`settings.tabs.${key}`)}
-              </button>
-            ))}
-          </div>
-        </>
+        message ? <div className="message-banner" role="status">{message}</div> : undefined
       }
     >
-      {/* Only the active panel is mounted; the wrapper carries the a11y wiring
-          for the tablist above. The one line under the strip says what the
-          open section is for — the tab label names it, this explains it, and
-          the two are adjacent so the pairing is unambiguous. */}
-      <div role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
-        <p className="section-head-desc">
-          {t(`settings.tabDesc.${tab}`, { defaultValue: t('settings.subtitle') })}
-        </p>
-        {tab === 'scan' && (
-          <ScanRootsTab data={data} onChange={setData} showMessage={showMessage} />
-        )}
-        {tab === 'standards' && data && (
-          <StandardsTab
-            key="standards"
-            initialStandard={data.config.daily_code_standard || '500'}
-            initialDepth={data.config.scan_depth || '2'}
-            showMessage={showMessage}
-          />
-        )}
-        {tab === 'authors' && data && (
-          <AuthorsTab
-            key="authors"
-            initialAuthor={data.config.git_author || ''}
-            showMessage={showMessage}
-          />
-        )}
-        {tab === 'appearance' && (
-          <AppearanceTab themeMode={themeMode} onThemeChange={setThemeMode} showMessage={showMessage} />
-        )}
-        {tab === 'plugins' && data && (
-          <PluginsTab key="plugins" initialAutoImport={data.config.auto_import !== '0'} initialClaudeCapture={data.config.claude_session_capture === '1'} initialTargets={{ openclaw_project: data.config.openclaw_project || '', hermes_project: data.config.hermes_project || '', codebuddy_project: data.config.codebuddy_project || '' }} initialConfig={data.config} showMessage={showMessage} />
-        )}
-        {tab === 'ai' && data && (
-          <AiTab config={data.config} showMessage={showMessage} onSaved={loadConfig} />
-        )}
+      {/* The nav bar above already says "设置", so a page title would be the
+          same words twice. The h1 stays for screen readers and the outline. */}
+      <h1 className="visually-hidden">{t('settings.title')}</h1>
 
-        {tab === 'review' && <ReviewTab showMessage={showMessage} />}
+      {/* Two columns instead of a nine-tab strip across the top.
 
-        {tab === 'actions' && data && <ActionsTab initialConfig={data.config} showMessage={showMessage} />}
-        {tab === 'updates' && data && (
-          <UpdatesTab initialConfig={data.config} showMessage={showMessage} />
-        )}
+          Why: nine labels in one row at a 1180px measure are 130px apart each
+          and read as a menu bar, not as the page's table of contents — the eye
+          has to travel the full width to find "更新" at the end, and every tab
+          is the same weight as every other. A vertical rail of section names at
+          the panel's left edge is the same shape as the app's own rail, so
+          "where am I / where can I go" is answered the same way on both levels,
+          and the section list stays readable while a long form scrolls.
+
+          The tabs stay a real tablist (aria wiring + arrow-key roving focus),
+          just turned vertical: Down/Up move, Home/End jump. At ≤900px the rail
+          folds back into a horizontally scrolling row, because a 196px column
+          plus a form does not fit. */}
+      <div className={s.layout}>
+        <nav className={s.nav} role="tablist" aria-orientation="vertical" aria-label={t('settings.title')}>
+          {TAB_KEYS.map((key) => (
+            <button
+              key={key}
+              role="tab"
+              id={`settings-tab-${key}`}
+              aria-selected={tab === key}
+              aria-controls={`settings-panel-${key}`}
+              tabIndex={tab === key ? 0 : -1}
+              className={s.navItem}
+              onClick={() => selectTab(key)}
+              onKeyDown={(e) => {
+                const i = TAB_KEYS.indexOf(key)
+                if (e.key === 'ArrowDown') selectTab(TAB_KEYS[(i + 1) % TAB_KEYS.length])
+                else if (e.key === 'ArrowUp') selectTab(TAB_KEYS[(i - 1 + TAB_KEYS.length) % TAB_KEYS.length])
+                else if (e.key === 'Home') selectTab(TAB_KEYS[0])
+                else if (e.key === 'End') selectTab(TAB_KEYS[TAB_KEYS.length - 1])
+                else return
+                e.preventDefault()
+              }}
+            >
+              {t(`settings.tabs.${key}`)}
+            </button>
+          ))}
+        </nav>
+
+        {/* Only the active panel is mounted; the wrapper carries the a11y wiring
+            for the tablist on the left. The one line above the panel says what
+            the open section is for — the nav label names it, this explains it,
+            and the two are adjacent so the pairing is unambiguous. */}
+        <div className={s.panel} role="tabpanel" id={`settings-panel-${tab}`} aria-labelledby={`settings-tab-${tab}`}>
+          <p className="section-head-desc">
+            {t(`settings.tabDesc.${tab}`, { defaultValue: t('settings.subtitle') })}
+          </p>
+          {tab === 'scan' && (
+            <ScanRootsTab data={data} onChange={setData} showMessage={showMessage} />
+          )}
+          {tab === 'standards' && data && (
+            <StandardsTab
+              key="standards"
+              initialStandard={data.config.daily_code_standard || '500'}
+              initialDepth={data.config.scan_depth || '2'}
+              showMessage={showMessage}
+            />
+          )}
+          {tab === 'authors' && data && (
+            <AuthorsTab
+              key="authors"
+              initialAuthor={data.config.git_author || ''}
+              showMessage={showMessage}
+            />
+          )}
+          {tab === 'appearance' && (
+            <AppearanceTab themeMode={themeMode} onThemeChange={setThemeMode} showMessage={showMessage} />
+          )}
+          {tab === 'plugins' && data && (
+            <PluginsTab key="plugins" initialAutoImport={data.config.auto_import !== '0'} initialClaudeCapture={data.config.claude_session_capture === '1'} initialTargets={{ openclaw_project: data.config.openclaw_project || '', hermes_project: data.config.hermes_project || '', codebuddy_project: data.config.codebuddy_project || '' }} initialConfig={data.config} showMessage={showMessage} />
+          )}
+          {tab === 'ai' && data && (
+            <AiTab config={data.config} showMessage={showMessage} onSaved={loadConfig} />
+          )}
+
+          {tab === 'review' && <ReviewTab showMessage={showMessage} />}
+
+          {tab === 'actions' && data && <ActionsTab initialConfig={data.config} showMessage={showMessage} />}
+          {tab === 'updates' && data && (
+            <UpdatesTab initialConfig={data.config} showMessage={showMessage} />
+          )}
+        </div>
       </div>
     </PageShell>
   )

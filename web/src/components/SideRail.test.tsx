@@ -42,7 +42,7 @@ import SideRail from './SideRail'
 const renderRail = (pathname = '/') =>
   render(
     <MemoryRouter initialEntries={[pathname]}>
-      <SideRail themeMode="light" onThemeChange={() => {}} />
+      <SideRail />
     </MemoryRouter>,
   )
 

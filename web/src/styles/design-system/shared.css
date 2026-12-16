@@ -30,9 +30,9 @@
   gap: var(--space-1);
   height: var(--control-h);
   padding: 0 var(--space-3);
-  border: 1px solid var(--border-default);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--bg-secondary);
+  background: var(--bg-tertiary);
   font-size: var(--text-body);
   line-height: 1;
   font-weight: 500;
@@ -48,14 +48,24 @@
 }
 
 
+/* The default button is a SURFACE, not an outline. A workbench row of
+   hairline-outlined buttons reads as a form; the DSH-style shell expresses
+   rank by fill instead — quiet grey, then accent, then ghost. The border
+   stays in the box model (transparent) so every variant has the same
+   geometry and a focus ring never shifts the row by a pixel. */
 .btn:hover {
-  background: var(--bg-tertiary);
-  border-color: var(--text-muted);
+  background: var(--bg-active);
 }
 
 
 .btn:active {
-  background: var(--bg-active);
+  background: var(--bg-selected);
+}
+
+
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 
@@ -71,16 +81,24 @@
 .btn-primary {
   background: var(--accent-fill);
   color: var(--text-on-accent);
-  border-color: var(--accent-fill);
+  border-color: transparent;
 }
 
 
 .btn-primary:hover {
   background: var(--accent-fill-hover);
-  border-color: var(--accent-fill-hover);
 }
 
 
+.btn-primary:active {
+  background: var(--accent-fill-hover);
+  filter: brightness(0.94);
+}
+
+
+/* Secondary keeps its old name and meaning — the flat grey surface — which is
+   now what a plain `.btn` already is. It survives as an alias so call sites
+   that spell out the rank keep working. */
 .btn-secondary {
   background: var(--bg-tertiary);
   border-color: transparent;
@@ -92,20 +110,38 @@
 }
 
 
+/* Ghost carries words only: toolbar verbs, "cancel", inline links that are
+   still buttons. No surface until hover, so a dense header does not turn into
+   a wall of grey chips. */
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-secondary);
+  padding: 0 var(--space-2);
+}
+
+
+.btn-ghost:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+
 .btn-danger {
+  background: transparent;
   color: var(--danger);
-  border-color: var(--border-default);
+  border-color: transparent;
 }
 
 
 .btn-danger:hover {
   background: var(--danger-soft);
-  border-color: transparent;
+  color: var(--danger);
 }
 
 
 /* The small variant follows --control-h-sm, so compact mode takes it from
-   24px to 20px along with every other small control. */
+   26px to 20px along with every other small control. */
 .btn-sm {
   height: var(--control-h-sm);
   padding: 0 var(--space-2);
@@ -117,27 +153,29 @@
 /* Segmented filter chip — the selected state of a range switch (近7天/近30天/全部,
    昨日/今日). A filled primary button here would put three or more saturated
    blocks on one page and none of them would read as the primary action; the
-   selected chip is tinted instead, so the eye can find "what range am I
-   looking at" without the page competing with itself. */
+   selected chip is a raised surface instead, so the eye can find "what range
+   am I looking at" without the page competing with itself.
+
+   Neither state draws an outline: a row of outlined chips beside an outlined
+   date field was the loudest chrome on the dashboard, and all of it said
+   "form" where the toolbar should say "tool". */
 .seg-chip {
   background: transparent;
-  border: 1px solid var(--border-default);
+  border: 1px solid transparent;
   color: var(--text-secondary);
 }
 
 
 .seg-chip:hover:not(.seg-chip-active) {
-  background: var(--bg-tertiary);
+  background: var(--bg-hover);
   color: var(--text-primary);
-  border-color: var(--text-muted);
 }
 
 
 .seg-chip-active,
 .seg-chip-active:hover {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--bg-selected);
+  color: var(--text-primary);
   font-weight: 600;
 }
 
@@ -154,12 +192,12 @@
   cursor: pointer;
   /* Square hit area sized off the density scale — these sit in dense rows
      (level −/+, note actions) next to small chips, so they must shrink with
-     the same switch instead of staying 28px in compact mode. */
+     the same switch instead of staying 30px in compact mode. */
   width: var(--control-h);
   height: var(--control-h);
   padding: 0;
   font-size: 12px;
-  color: var(--text-muted);
+  color: var(--text-tertiary);
   border-radius: var(--radius-sm);
   transition: background var(--transition-fast), color var(--transition-fast);
   font-family: inherit;
@@ -351,15 +389,15 @@ input[type="number"].form-input {
 .card {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 
 .panel-section {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
 }
 
 
@@ -385,10 +423,10 @@ input[type="number"].form-input {
 
 .empty-state {
   text-align: center;
-  padding: var(--space-7) var(--space-5);
+  padding: var(--space-6) var(--space-5);
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
 }
 
 
@@ -458,10 +496,11 @@ input[type="number"].form-input {
 
 
 .tab-btn {
-  padding: var(--space-2) var(--space-4);
+  height: 40px;
+  padding: 0 var(--space-3);
   border: none;
   background: none;
-  font-size: var(--text-body);
+  font-size: var(--text-subhead);
   cursor: pointer;
   color: var(--text-tertiary);
   border-bottom: 2px solid transparent;
@@ -520,7 +559,7 @@ input[type="number"].form-input {
   display: inline-flex;
   align-items: center;
   background: var(--bg-tertiary);
-  border: 1px solid var(--border-subtle);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   padding: 2px;
   gap: 2px;
@@ -558,6 +597,7 @@ input[type="number"].form-input {
   background: var(--bg-secondary);
   color: var(--text-primary);
   box-shadow: var(--shadow-sm);
+  font-weight: 600;
 }
 
 /* ==== 表格基元 ==== */
@@ -567,7 +607,7 @@ input[type="number"].form-input {
 .data-table-wrap {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   overflow: auto;
 }
 

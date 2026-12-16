@@ -1,13 +1,15 @@
-// components/TopBar.tsx — the 40px bar above the centre column.
+// components/TopBar.tsx — the 48px bar above the centre column.
 //
-// It carries three things and nothing else: where you are (the section's
-// group and name), the way out of the page (⌘K), and the inspector's switch.
-// The bar is the window's drag surface on macOS, so every control inside it
-// opts out of dragging.
+// It carries three things and nothing else: where you are (the page's name),
+// the way out of the page (⌘K), and the inspector's switch. The bar is the
+// window's drag surface on macOS, so every control inside it opts out of
+// dragging.
 //
-// The breadcrumb names the section, not the record. A second crumb would need
-// the record's title, which lives in the page's own header — repeating it here
-// would be the same words twice on every detail route.
+// One word, not a trail. The old bar printed "工作区 / 仪表盘": the group is
+// already lit in the rail, and the page name is already the page. A trail also
+// had nowhere to put a record's title, so detail routes read "工作区 /
+// 仪表盘" while the record's own name sat below it — two headings, one of them
+// useless. The bar names the section once; the page names the record.
 
 import { useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +29,7 @@ export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInsp
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const entry = entryForPath(pathname)
+  const title = t(entry.titleKey ?? entry.labelKey)
   const group = NAV_GROUPS.find(g => g.key === entry.group)
   const toggleLabel = inspectorCollapsed ? t('shell.contextShow') : t('shell.contextHide')
 
@@ -36,15 +39,23 @@ export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInsp
       onMouseDown={stripMouseDown}
       onDoubleClick={stripDoubleClick}
     >
-      <nav className={s.crumbs} aria-label={t('shell.breadcrumb')}>
-        <span className={s.crumbGroup}>{group ? t(group.labelKey) : ''}</span>
-        <span className={s.crumbSep} aria-hidden="true">/</span>
-        <span className={s.crumb}>{t(entry.labelKey)}</span>
-      </nav>
+      <div className={s.title} title={title}>
+        <span>{title}</span>
+        {group ? <span className={s.titleBadge}>{t(group.labelKey)}</span> : null}
+      </div>
 
-      <button type="button" className={s.search} onClick={onOpenPalette}>
+      {/* A chip, not a field. Drawn as a 260px输入框 it sat right next to the
+          page's own search box on Knowledge and Dashboard and read as the same
+          control twice — except one filters the list and the other opens the
+          command palette. The chip says "shortcut", so the two stop competing. */}
+      <button
+        type="button"
+        className={s.search}
+        onClick={onOpenPalette}
+        aria-label={t('nav.searchPlaceholder')}
+        title={`${t('nav.searchPlaceholder')} (⌘K)`}
+      >
         <Icon name="search" size={14} />
-        <span className={s.searchText}>{t('nav.searchPlaceholder')}</span>
         <kbd className={s.kbd}>⌘K</kbd>
       </button>
 

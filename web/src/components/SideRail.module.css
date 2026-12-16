@@ -1,9 +1,14 @@
 /* SideRail — the left rail of the desktop shell.
    Exclusive to components/SideRail.tsx.
 
-   Two widths, one markup: 216px shows the labels, 52px folds to icons and
+   Two widths, one markup: 240px shows the labels, 56px folds to icons and
    moves every name into a tooltip. The fold is an attribute, not a second
-   component, so the active state and the dots cannot drift between the two. */
+   component, so the active state and the dots cannot drift between the two.
+
+   The proportions follow the DSH workbench this shell is modelled on: a
+   240px column, 12px side padding, 34px rows with an 8px radius, a 12px
+   uppercase group label, and an active row that is a filled surface rather
+   than a tinted outline. */
 
 /* macOS draws the traffic lights over the webview's top-left corner when the
    title bar is hidden, so the rail starts below them. The rail owns no drag
@@ -14,7 +19,7 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  padding: calc(10px + var(--window-controls-inset, 0px)) 8px 8px;
+  padding: calc(10px + var(--window-controls-inset, 0px)) 12px 10px;
   background: var(--bg-secondary);
   border-right: 1px solid var(--border-subtle);
   /* The tooltip and the two menus live outside the rail's box, so the rail
@@ -34,7 +39,8 @@
 .brand {
   display: flex;
   align-items: center;
-  padding: 2px 8px 10px;
+  gap: 9px;
+  padding: 2px 6px 14px;
   /* The brand mark is a link, so it must not act as a drag handle. */
   --wails-draggable: none;
 }
@@ -47,12 +53,26 @@
 
 .brandMark {
   display: block;
+  flex: none;
+}
+
+.brandName {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.rail[data-collapsed] .brandName {
+  display: none;
 }
 
 .groups {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
   min-height: 0;
   overflow-y: auto;
@@ -61,15 +81,15 @@
 .group {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   width: 100%;
 }
 
 .groupLabel {
-  padding: 0 8px 4px;
+  padding: 0 10px 6px;
   font-size: var(--text-micro);
   font-weight: 600;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
 }
@@ -90,10 +110,10 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
   height: var(--row-h);
-  padding: 0 8px;
+  padding: 0 10px;
   border: none;
   border-radius: var(--radius-md);
   background: transparent;
@@ -116,24 +136,18 @@
 .itemActive:hover {
   color: var(--text-primary);
   background: var(--bg-selected);
-  font-weight: 500;
+  font-weight: 600;
 }
 
-/* The active item carries a left edge marker, the way a vertical tab strip
-   does: a filled pill reads as "selected" but loses the position in the
-   column once the rail is scrolled or the items shift. */
-.itemActive::before {
-  content: '';
-  position: absolute;
-  /* The rail pads its items by 8px, so the rail's own edge is 8px left of the
-     item's. */
-  left: -8px;
-  top: 8px;
-  bottom: 8px;
-  width: 2px;
-  border-radius: 0 2px 2px 0;
-  background: var(--accent);
+/* Icon ink steps up with the row: a selected row whose glyph stayed grey
+   reads as disabled. */
+.itemActive :global(svg) {
+  color: var(--accent);
 }
+
+/* No left-edge marker: the filled row plus accent ink is the selection. The
+   old 2px bar sat outside the row's radius and read as a second, competing
+   indicator. */
 
 .itemLabel {
   overflow: hidden;
@@ -180,7 +194,7 @@
 .updateDot {
   position: absolute;
   top: 50%;
-  right: 10px;
+  right: 12px;
   width: 6px;
   height: 6px;
   margin-top: -3px;
@@ -199,9 +213,9 @@
   margin-top: auto;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   width: 100%;
-  padding-top: 8px;
+  padding-top: 10px;
 }
 
 .switcher {

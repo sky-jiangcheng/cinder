@@ -33,12 +33,6 @@
   min-width: 0;
 }
 
-.consoleTitle {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
 /* 后端状态胶囊。老版这里挂着一个写死 "Live" 的呼吸灯徽章——没配 AI 端点时
    它仍然在闪，那是界面在说一件不成立的事。改成如实显示「AI 已连接 / 本地检索」。 */
 .statusChip {
@@ -220,6 +214,10 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 12px;
+  /* Top-aligned, not stretched: the three cards hold 4 items, 3 items and 12
+     tags, so equal heights only moved the emptiness inside the two short
+     ones. Aligned tops read as one row; ragged bottoms read as real content. */
+  align-items: start;
 }
 
 .recoBlock {
@@ -229,7 +227,7 @@
   padding: 12px 14px;
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   min-width: 0;
 }
 
@@ -327,16 +325,19 @@
 /* 空闲态：居中的大输入框。 */
 .inputHero {
   width: 100%;
-  max-width: 760px;
+  /* Same measure as the recommendation grid below it. The composer used to be
+     80px narrower than the cards, which read as a misaligned column rather
+     than as a deliberate inset. */
+  max-width: 900px;
 }
 
 .inputHero .inputBox {
-  padding: 12px 14px;
-  border-radius: var(--radius-lg);
+  padding: 14px 16px;
+  border-radius: var(--radius-xl);
 }
 
 .inputHero .textarea {
-  font-size: 14px;
+  font-size: 15px;
   min-height: 68px;
 }
 
@@ -352,11 +353,13 @@
   display: flex;
   align-items: flex-end;
   gap: 10px;
+  /* The composer is the page's subject, so it is the one surface that gets a
+     large radius and a soft edge. Everything else on the page is 12px or
+     smaller — size signals "type here" without an accent border. */
   background: var(--bg-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
-  padding: 9px 12px;
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  padding: 10px 12px;
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
@@ -387,11 +390,13 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: #fff;
+  width: 30px;
+  height: 30px;
+  /* Round, the way a send affordance reads in the DSH composer: the one
+     circular control on the page, so it is unmistakably the submit. */
+  border-radius: 50%;
+  background: var(--accent-fill);
+  color: var(--text-on-accent);
   border: none;
   cursor: pointer;
   flex-shrink: 0;

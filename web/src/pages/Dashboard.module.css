@@ -21,22 +21,31 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
+  gap: 10px;
+  margin: 4px 0 12px;
   flex-wrap: wrap;
+  /* The toolbar reads as a band of controls, not as another card: a hairline
+     above and below, no fill. */
+  padding: 8px 0;
+  border-top: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
 .heroRow {
   display: grid;
-  grid-template-columns: minmax(280px, 1fr) 1.4fr;
-  gap: 16px;
-  margin-bottom: 16px;
+  /* One dominant figure, then the breakdown. The old 1 : 1.4 gave the goal
+     ring and five summary numbers nearly equal area, so neither read as the
+     page's subject; 1 : 1.5 matches the DSH workbench's "hero + sidebar of
+     facts" proportion. */
+  grid-template-columns: minmax(280px, 1fr) 1.5fr;
+  gap: 12px;
+  margin-bottom: 12px;
   align-items: stretch;
 }
 
@@ -44,11 +53,13 @@
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 16px 20px;
-  background: linear-gradient(135deg, var(--bg-secondary) 0%, var(--accent-soft) 100%);
+  padding: 18px 20px;
+  /* No gradient, no lifted shadow. A resting panel is a surface with a
+     hairline; the gradient made the goal card look clickable and, in dark
+     mode, dropped the ring's grey track into the wash. */
+  background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-md);
+  border-radius: var(--radius-lg);
 }
 
 .heroText {
@@ -93,7 +104,7 @@
 }
 
 .section {
-  margin-bottom: 24px;
+  margin-bottom: 22px;
 }
 
 .sectionHeader {
@@ -134,8 +145,7 @@
   flex-direction: column;
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-lg);
   padding: 14px 16px;
   color: inherit;
 }

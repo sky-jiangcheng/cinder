@@ -384,7 +384,7 @@ function ReviewPage() {
               {projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             <div className={s.toolbarActions}>
-              <button className="btn btn-sm" onClick={reload}>{t('review.reload')}</button>
+              <button className="btn btn-ghost btn-sm" onClick={reload}>{t('review.reload')}</button>
               <button
                 className="btn btn-sm btn-primary"
                 onClick={onStart}
@@ -396,7 +396,7 @@ function ReviewPage() {
               {/* Not a primary button: two primaries on one toolbar compete, and
                   this one is off by default anyway (wiki_lint_llm). */}
               <button
-                className="btn btn-sm"
+                className="btn btn-ghost btn-sm"
                 onClick={onStartLint}
                 disabled={busy || projectFilter === 0}
                 title={projectFilter === 0 ? t('review.lintNeedsProject') : t('review.startLintHint')}
@@ -410,7 +410,7 @@ function ReviewPage() {
                   picked, so the button is disabled with that stated, not silently
                   aimed at tier 0. */}
               <button
-                className="btn btn-sm"
+                className="btn btn-ghost btn-sm"
                 onClick={onRunCommunity}
                 disabled={busy || communityBusy || projectFilter === 0}
                 title={projectFilter === 0 ? t('review.communityNeedsProject') : t('review.communityHint')}
@@ -459,7 +459,10 @@ function ReviewPage() {
               ? <div className="empty-state small">
                   <div className="empty-icon"><Icon name="file-text" size={32} /></div>
                   <h3>{t('review.emptyPendingTitle')}</h3>
-                  <p>{t('review.emptyPendingMsg')}</p>
+                  {/* One sentence, not two: the tab's lead above already
+                      explains what the queue holds and what rejection does.
+                      Repeating it inside the box spent the empty state on
+                      copy the reader had just passed. */}
                 </div>
               : <ul className={s.cardList}>
                   {pending.map(p => (

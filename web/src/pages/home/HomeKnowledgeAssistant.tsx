@@ -1051,11 +1051,13 @@ export default function HomeKnowledgeAssistant({
 
   return (
     <div className={`${s.console} ${idle ? s.consoleIdle : s.consoleActive}`}>
-      {/* Status bar. It stays a bar — not a title block — because the page below
-          it is the console itself, not a card that happens to contain one. */}
+      {/* Status strip, not a title block: the top bar already prints the page's
+          name (navEntries' titleKey → home.consoleTitle), so a heading here
+          would be the same words twice within 60px, and the first screen would
+          owe its height to a label the reader just read. What stays is the one
+          thing the bar cannot say: which engine is answering. */}
       <div className={s.consoleHeader}>
         <div className={s.headerLeft}>
-          <span className={s.consoleTitle}>{t('home.consoleTitle', { defaultValue: '知识库对话台' })}</span>
           {configured !== null && (
             <span className={s.statusChip} data-state={configured ? 'ai' : 'local'}>
               {configured

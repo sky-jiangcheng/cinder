@@ -191,7 +191,7 @@ function Dashboard() {
                   {sortOptions.map(opt => <option key={opt.key} value={opt.key}>{opt.label}</option>)}
                 </select>
               </div>
-              <button className="btn btn-secondary" onClick={refreshInstructions} disabled={instrRefreshing}>
+              <button className="btn btn-ghost" onClick={refreshInstructions} disabled={instrRefreshing}>
                 {instrRefreshing
                   ? t('dashboard.refreshingInstructions', { defaultValue: 'Updating agent files…' })
                   : t('dashboard.refreshInstructions', { defaultValue: 'Update agent files' })}
@@ -203,7 +203,7 @@ function Dashboard() {
                   <button className="btn btn-sm" onClick={() => setConfirmScan(false)}>{t('common.cancel')}</button>
                 </div>
               ) : (
-                <button className="btn btn-secondary" onClick={() => setConfirmScan(true)} disabled={scanning}>
+                <button className="btn btn-primary" onClick={() => setConfirmScan(true)} disabled={scanning}>
                   {/* The counters are formatted here rather than downstream: the
                       backend's message is assembled in Go and only exists in
                       English, which in a Chinese UI read as "Scanning 12/12…". */}

@@ -1,21 +1,25 @@
 /* NoteDelegate — the AI delegation strip above a note grid. */
 
-/* Quiet by default: one row of text buttons with a dashed outline, because the
-   list itself is the page's content and this strip is a tool sitting on it. */
+/* Quiet by default: one row of text buttons, because the list itself is the
+   page's content and this strip is a tool sitting on it.
+
+   The dashed outline is gone. A 1px dashed box around three small verbs read
+   as an empty drop target — the one shape on the page that said "drop files
+   here" while actually being "generate a summary". A quiet surface band with
+   no outline ranks it below the filter panel and above the grid, which is
+   exactly what it is. */
 .bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  /* Hugs its content: a full-width dashed box with three small buttons at the
-     left reads as an empty container, not as a tool. */
   width: fit-content;
   max-width: 100%;
   margin-bottom: 10px;
-  padding: 6px 10px;
-  border: 1px dashed var(--border-default);
+  padding: 5px 10px;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--bg-secondary);
+  background: var(--bg-tertiary);
 }
 
 .label {

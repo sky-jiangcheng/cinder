@@ -14,6 +14,14 @@ export type NavGroup = 'workspace' | 'review' | 'system'
 export interface NavEntry {
   to: string
   labelKey: string
+  /**
+   * The name the top bar prints, when it should say more than the rail's
+   * two-to-four character label. The rail has to stay scannable, so "首页"
+   * is the right width there; the bar has room to say what the page is
+   * ("知识库对话台"), and saying it once in the bar is what lets the page
+   * drop its own duplicate title block.
+   */
+  titleKey?: string
   icon: IconName
   group: NavGroup
   active: (pathname: string) => boolean
@@ -26,8 +34,8 @@ export const NAV_GROUPS: { key: NavGroup; labelKey: string }[] = [
 ]
 
 export const NAV_ENTRIES: NavEntry[] = [
-  { to: '/', labelKey: 'nav.home', icon: 'home', group: 'workspace', active: p => p === '/' },
-  { to: '/inbox', labelKey: 'nav.inbox', icon: 'layers', group: 'workspace', active: p => p.startsWith('/inbox') },
+  { to: '/', labelKey: 'nav.home', titleKey: 'home.consoleTitle', icon: 'home', group: 'workspace', active: p => p === '/' },
+  { to: '/inbox', labelKey: 'nav.inbox', titleKey: 'inbox.title', icon: 'layers', group: 'workspace', active: p => p.startsWith('/inbox') },
   { to: '/dashboard', labelKey: 'nav.dashboard', icon: 'grid', group: 'workspace', active: p => p.startsWith('/dashboard') || p.startsWith('/project') },
   { to: '/knowledge', labelKey: 'nav.knowledge', icon: 'book', group: 'workspace', active: p => p.startsWith('/knowledge') || p.startsWith('/wiki') },
   { to: '/review', labelKey: 'nav.review', icon: 'check', group: 'review', active: p => p.startsWith('/review') },

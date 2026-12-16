@@ -4,58 +4,108 @@
 */
 
 /* ============================================
-   Tabs
+   Layout: section nav + panel
    ============================================ */
 
-/* The tab strip is the page's only section switcher, so it stays pinned while
-   a long settings panel scrolls.
+/* Two columns instead of a nine-tab strip across the top.
 
-   It is pinned by BEING the page's header (PageShell), not by
-   `position: sticky`: the strip sits outside the scrolling region, so the
-   scrolling region starts under the strip — the scrollbar's track begins at
-   the strip's bottom edge instead of at the top of the column, and the strip
-   itself never scrolls away.
+   Why the change (ADR-0084): nine labels in one row spread over a 1180px
+   measure read as a menu bar, not as a table of contents — the eye travels
+   the full width to find the last one, and every tab carries the same weight.
+   A vertical list of section names at the panel's left edge has the same shape
+   as the app's own rail, so "where am I / where can I go" is answered the
+   same way at both levels.
 
-   The full-bleed margins make the strip's rule span the full content width,
-   not just the text column; the inset on the left puts the tab labels on the
-   same left rule as the panel text (.settings-section's own 28px of internal
-   padding). The background is fully opaque — a translucent bar lets the
-   scrolling content read through it, which is the other half of the "broken
-   while scrolling" symptom. */
-.settingsTabs  {
-display: flex;
-  gap: 0;
-  border-bottom: 1px solid var(--border-subtle);
-  /* Bleed to the layout gutter so the strip's rule spans the full content
-     width, not just the text column. */
-  margin: 0 calc(-1 * var(--main-gutter, 28px)) 20px;
-  /* The gutter plus .settings-section's 28px of internal padding: matching
-     that puts the tab labels and the panel text on one left rule instead of
-     two offset ones. */
-  padding: 0 calc(var(--main-gutter, 28px) + 28px);
-  z-index: 5;
-  /* Fully opaque. A translucent bar (color-mix + backdrop-filter) lets the
-     scrolling content read through it, which is the other half of the
-     "broken while scrolling" symptom. */
-  background: var(--bg-primary);
+   `align-items: flex-start` is load-bearing: the nav must stay its own
+   height so `position: sticky` has something to slide within, instead of
+   being stretched to the full (scrolling) height of the panel. */
+.layout {
+  display: flex;
+  gap: 28px;
+  align-items: flex-start;
 }
 
-@media (max-width: 640px) {
-  /* Six tabs overflow a phone width; let the strip scroll rather than letting
-     the labels wrap onto two ragged rows. :global(.settings-section)'s padding also
-     drops to 20px at this breakpoint (layouts/main.css), so the labels track
-     it — and the bleed shrinks with it to stay flush against the column
-     edge. */
-  .settingsTabs {
-    margin: 0 calc(-1 * var(--main-gutter, 28px)) 20px;
-    padding: 0 calc(var(--main-gutter, 28px) + 20px);
+/* The section list. Sticky rather than fixed: a long form scrolls the panel
+   past the reader, and the list has to still be there when it does. */
+.nav {
+  flex: none;
+  width: 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  position: sticky;
+  top: 0;
+}
+
+/* Same entry shape as the rail: 34px row, 8px radius, filled when active,
+   600 weight, no outline and no left bar — the fill IS the selection. */
+.navItem {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-subhead);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.navItem:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.navItem[aria-selected='true'] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.navItem:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* The panel owns the measure. `.settings-section` (layouts/main.css) keeps its
+   surface and padding but no longer caps its own width: the cap lives here, on
+   the column that holds the section, so a tab that renders several sections
+   still shares one measure. */
+.panel {
+  flex: 1;
+  min-width: 0;
+  max-width: var(--form-max);
+}
+
+/* Below 900px a 196px rail plus a form does not fit, so the rail folds back
+   into one horizontally scrolling row. Same buttons, same active fill — only
+   the axis changes, which is how a tab strip is expected to behave on a
+   narrow window. */
+@media (max-width: 900px) {
+  .layout {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .nav {
+    width: 100%;
+    flex-direction: row;
+    position: static;
     overflow-x: auto;
     scrollbar-width: none;
   }
-}
 
-@media (max-width: 640px) {
-  .settingsTabs::-webkit-scrollbar {
-  display: none;
+  .nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .navItem {
+    width: auto;
+    padding: 0 12px;
   }
 }

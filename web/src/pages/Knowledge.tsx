@@ -354,14 +354,12 @@ export default function Knowledge() {
         </div>
       ) : null}
 
-      {/* One count bar for the tab. It sits under the toolbar and the notes
-          drawer's tab strip so both views read the same way: what you are
-          looking at, and how much of it there is. The organize workbench has
-          no list of its own to count, so the notes count steps aside while
-          it is open. A live query steps aside for the same reason — the hits
-          list states its own count in its heading, and the bar used to show
-          "0 条笔记" above a list of 32 results while it waited. */}
-      {!(view === 'notes' && sub === 'organize') && !query.trim() && (
+      {/* The count bar belongs to the read-only views (pages / handoffs). The
+          notes view draws its own, paired with the write actions — see
+          NotesBody. A live query steps aside here for the same reason it does
+          there: the hits list states its own count in its heading, and the bar
+          used to show "0 条笔记" above a list of 32 results while it waited. */}
+      {view !== 'notes' && !query.trim() && (
         <div className={s.resultCount} aria-live="polite">
           {t(countKey, { count })}
         </div>
@@ -369,6 +367,10 @@ export default function Knowledge() {
 
       {/* Both bodies stay mounted so switching never refetches or drops the
           other body's filters; only the visible one reports to the skeleton. */}
+      {/* The notes body draws its own count now (next to its verbs), so it no
+          longer reports upward — a number it renders itself must not also be a
+          parent state update, or every filter change would re-render the whole
+          tab to repaint a count that already moved. */}
       <div hidden={view !== 'notes'}>
         <NotesBody
           sub={sub}
@@ -376,7 +378,7 @@ export default function Knowledge() {
           scope={scope}
           projects={projects}
           onPendingOrganize={setPendingOrganize}
-          onCount={view === 'notes' ? handleCount : noop}
+          onCount={noop}
           onError={view === 'notes' ? handleError : noop}
           onLoading={view === 'notes' ? handleLoading : noop}
         />
@@ -537,17 +539,29 @@ function NotesBody({
         >
           {loading || error ? null : (
             <>
-              {/* The write actions belong to the notes half of the tab (the pages
-                  half is read only), so they live with the notes — but they are
-                  still the tab's primary verbs, hence the row of their own right
-                  under the shared toolbar. */}
-              <div className={`page-head-actions ${s.actions}`}>
-                <button className="btn btn-primary btn-sm" onClick={handleQuickCreate}>
-                  {t('knowledge.quickCreate')}
-                </button>
-                <button className="btn btn-secondary btn-sm" onClick={handleImport} disabled={importing}>
-                  {importing ? t('knowledge.importing') : t('knowledge.importClaude')}
-                </button>
+              {/* One line: what is in the list, and the two verbs that act on
+                  it. These used to be two rows — "132 条笔记" alone, then the
+                  buttons — which cost a full row of vertical space above the
+                  fold to say a number and then repeat "these buttons are about
+                  the notes". The count is the sentence, the buttons are its
+                  verbs; they read as one bar.
+
+                  In search mode the hits heading carries the count, so only
+                  the verbs stay. */}
+              <div className={s.countRow}>
+                {hits === null && (
+                  <span className={s.countText} aria-live="polite">
+                    {t('knowledge.resultCount', { count })}
+                  </span>
+                )}
+                <div className={`page-head-actions ${s.actions}`}>
+                  <button className="btn btn-primary btn-sm" onClick={handleQuickCreate}>
+                    {t('knowledge.quickCreate')}
+                  </button>
+                  <button className="btn btn-secondary btn-sm" onClick={handleImport} disabled={importing}>
+                    {importing ? t('knowledge.importing') : t('knowledge.importClaude')}
+                  </button>
+                </div>
               </div>
 
               {newNotePicker && (
@@ -652,6 +666,7 @@ function NotesBody({
                       the grid right below it. It cost ~90px of the first
                       screen to repeat what was already visible, so the grid
                       itself is now the recency list. */}
+                  <div className={s.filterBar}>
                   <div className={s.filters}>
                     <div className="filter-toggle">
                       <button className={`filter-btn ${kindFilter === 'all' ? 'active' : ''}`} onClick={() => setKindFilter('all')}>{t('knowledge.all')}</button>
@@ -728,6 +743,7 @@ function NotesBody({
                       ))}
                     </div>
                   )}
+                  </div>
 
                   <div className="knowledge-section">
                     {filtered.length > 0 && (

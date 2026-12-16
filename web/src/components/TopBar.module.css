@@ -1,5 +1,14 @@
 /* TopBar — the bar above the centre column.
-   Exclusive to components/TopBar.tsx. */
+   Exclusive to components/TopBar.tsx.
+
+   The bar is a title line, not a breadcrumb trail. It used to say
+   "工作区 / 仪表盘" — one of those two words is already lit in the rail, and
+   the other is already the page — so it spent half a 40px row restating the
+   navigation. It now carries the page's name once, at reading size, and gives
+   the rest of the row to the two controls that are genuinely global: search
+   and the inspector switch. Pages that need verbs put them in their own
+   header, below this line, where they can sit next to the thing they act on.
+*/
 
 .bar {
   flex: none;
@@ -7,74 +16,74 @@
   align-items: center;
   gap: 12px;
   height: var(--topbar-height);
-  padding: 0 12px;
-  background: var(--bg-secondary);
+  padding: 0 14px 0 20px;
+  background: var(--bg-primary);
   border-bottom: 1px solid var(--border-subtle);
   /* The title bar is hidden on macOS, so this row doubles as the window's
      drag handle. Every control below opts back out. */
   --wails-draggable: drag;
 }
 
-.crumbs {
+.title {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  font-size: var(--text-small);
-}
-
-.crumbGroup {
-  color: var(--text-muted);
-  white-space: nowrap;
-}
-
-.crumbSep {
-  color: var(--border-default);
-  user-select: none;
-}
-
-.crumb {
+  font-size: var(--text-heading);
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--text-primary);
-  font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* The palette's entry point: a field-shaped button, because that is what it
-   opens. It grows into the free space between the breadcrumb and the
-   inspector switch, capped so it never becomes the bar's subject. */
+.titleBadge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-tertiary);
+  font-size: var(--text-micro);
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+/* The palette's entry point, sized like a keyboard shortcut rather than a
+   text field.
+
+   Why it shrank (ADR-0084): drawn as a 260px field it looked like a search
+   box, and on Knowledge / Dashboard it sat directly above the page's own
+   search field — two identical-looking controls for different things (one
+   filters the list, one opens the command palette). A chip that shows the
+   shortcut reads as "there is a shortcut", which is what it is.
+
+   It stays at the right end so the eye finds it in the same place on every
+   page, and keeps `margin-left: auto` as the row's only flexible gap. */
 .search {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex: 1;
-  max-width: 420px;
-  height: var(--control-h-sm);
+  gap: 6px;
   margin-left: auto;
-  padding: 0 8px;
-  border: 1px solid var(--border-subtle);
+  width: auto;
+  min-width: 0;
+  height: var(--control-h);
+  padding: 0 10px;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--bg-primary);
+  background: var(--bg-tertiary);
   color: var(--text-tertiary);
   font-family: inherit;
   font-size: var(--text-small);
   text-align: left;
   cursor: pointer;
-  transition: border-color var(--transition-fast), color var(--transition-fast);
+  transition: background var(--transition-fast), color var(--transition-fast);
   --wails-draggable: none;
 }
 
 .search:hover {
-  border-color: var(--border-default);
+  background: var(--bg-hover);
   color: var(--text-secondary);
-}
-
-.searchText {
-  flex: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .kbd {
@@ -105,4 +114,5 @@
 
 .iconBtn[aria-pressed='true'] {
   color: var(--text-primary);
+  background: var(--bg-active);
 }
