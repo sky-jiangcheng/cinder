@@ -159,33 +159,6 @@
    Neither state draws an outline: a row of outlined chips beside an outlined
    date field was the loudest chrome on the dashboard, and all of it said
    "form" where the toolbar should say "tool". */
-.seg-chip {
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-secondary);
-}
-
-
-.seg-chip:hover:not(.seg-chip-active) {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-
-.seg-chip-active,
-.seg-chip-active:hover {
-  background: var(--bg-selected);
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-
-.seg-chip:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-
 .btn-icon {
   border: none;
   background: none;
@@ -593,11 +566,29 @@ input[type="number"].form-input {
 
 
 
+/* The selected segment is a BRAND-TINTED fill, not a raised card.
+
+   It used to be `--bg-secondary` + `--shadow-sm`, i.e. "the segment pops out
+   of the trough". Two problems: a resting control with a shadow contradicts
+   the flat rule the rest of the workbench follows (ADR-0084), and on the dark
+   theme `--bg-secondary` is *darker* than the trough's `--bg-tertiary`, so the
+   "raised" segment read as a dent. `--bg-selected` is the token that means
+   "this one is chosen" on both themes and leans towards the accent, so
+   selection reads as selection rather than as depth. */
 .filter-btn.active {
-  background: var(--bg-secondary);
+  background: var(--bg-selected);
   color: var(--text-primary);
-  box-shadow: var(--shadow-sm);
   font-weight: 600;
+  /* An inset hairline, not a drop shadow: on the dark theme `--bg-selected`
+     sits only a few points off the trough, and the line gives the chosen
+     segment an edge without putting a floating card back in the toolbar. */
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+
+.filter-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  border-radius: var(--radius-sm);
 }
 
 /* ==== 表格基元 ==== */

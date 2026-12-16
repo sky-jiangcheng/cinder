@@ -39,7 +39,7 @@ export default function StandardsTab({ initialStandard, initialDepth, showMessag
 
   return (
     <div className="settings-section">
-      <h2>{t('settings.codeStandard')}</h2>
+      {/* No heading — the nav item is the heading (ADR-0084). */}
       <div className="form-group">
         <label htmlFor="settings-code-standard">{t('settings.dailyGoalLabel')}</label>
         <input

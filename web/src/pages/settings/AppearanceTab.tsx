@@ -84,9 +84,9 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
 
   return (
     <div className="settings-section">
-      <h2>{t('settings.tabs.appearance')}</h2>
-      <p className="section-desc">{t('settings.appearanceDesc')}</p>
-
+      {/* No heading and no intro line — the nav item says "外观" and the line
+          above the panel said the same sentence about palettes, mode and
+          density. The three group titles below are the real structure. */}
       <h3 className={s.groupTitle}>{t('settings.paletteTitle')}</h3>
       <p className={s.groupDesc}>{t('settings.paletteDesc')}</p>
       <div className={s.options} role="group" aria-label={t('settings.paletteTitle')}>

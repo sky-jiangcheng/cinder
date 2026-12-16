@@ -58,7 +58,9 @@ export default function ReviewTab({ showMessage }: Props) {
 
   return (
     <div className="settings-section">
-      <h2>{t('settings.review.title')}</h2>
+      {/* No heading (the nav item says "每日审查"). The paragraph stays: it is
+          the "why is this off" note ADR-0053 requires next to the master
+          switch, not a restatement of the section name. */}
       <p className="form-hint">{t('settings.review.desc')}</p>
 
       <div className="form-group">

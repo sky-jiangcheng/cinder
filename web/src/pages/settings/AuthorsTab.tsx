@@ -31,8 +31,10 @@ export default function AuthorsTab({ initialAuthor, showMessage }: Props) {
 
   return (
     <div className="settings-section">
-      <h2>{t('settings.authorConfig')}</h2>
-      <p className="section-desc">{t('settings.authorDesc')}</p>
+      {/* No heading and no intro line: the nav item names the section and the
+          line above the panel already explains why the author is asked for
+          (a per-author line count). Both the old <h2> and the old
+          `.section-desc` restated them. */}
       <div className="form-group">
         <label htmlFor="settings-author">{t('settings.authorName')}</label>
         <input

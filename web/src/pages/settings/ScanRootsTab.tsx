@@ -98,7 +98,9 @@ export default function ScanRootsTab({ data, onChange, showMessage }: Props) {
 
   return (
     <div className="settings-section">
-      <h2>{t('settings.scanRoots')}</h2>
+      {/* No section heading: the left nav already says "扫描目录" and the line
+          above this panel says what it does. A heading here would be the third
+          time the same words appear within 80px. */}
       <div className="form-group">
         <label htmlFor="settings-new-root">{t('settings.addRoot')}</label>
         <div className="input-row">
