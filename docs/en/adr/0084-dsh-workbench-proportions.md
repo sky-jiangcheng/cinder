@@ -47,7 +47,7 @@ Call sites changed in one pass: dashboard "update agent files" → ghost, "resca
 ### 3. One page, one title, one action slot
 
 - **The top bar prints the page name once.** The "Workspace / Dashboard" breadcrumb is gone — the group is already lit in the rail and the page name is the page. `navEntries.titleKey` is added: the bar prefers it, so home reads "Knowledge Console" and inbox reads "Action inbox", and the duplicate in-page headings (home consoleTitle, inbox 28px h1) are removed while the `visually-hidden` h1 stays for screen readers.
-- **Page verbs live in the page's own toolbar.** The bar keeps only the two genuinely global controls (⌘K search, inspector toggle).
+- **Page verbs live in the page's own toolbar.** The bar keeps only the two genuinely global controls (⌘K search, inspector toggle) — and the toggle is drawn only while the inspector is open (see 5).
 - **The rail's theme switch is removed.** Settings → Appearance is that feature's real home; the rail's three-way switch was a second entry for the same thing and cost a footer row. The language switch stays — **it is the only entry** (settings has no language item), so removing it would remove the feature.
 
 ### 4. Per-page consolidation of duplicates and ratios
@@ -62,9 +62,24 @@ Call sites changed in one pass: dashboard "update agent files" → ghost, "resca
 | Settings | "nine tabs in one row" becomes a **196px section nav plus a panel** (panel capped at `--form-max`; `align-items: flex-start` is what gives the sticky nav something to slide within). Nav entries reuse the rail's shape — 34px row, radius 8, filled when active, 600 weight — and the strip stays a real tablist with Down/Up and Home/End; below 900px it folds back into a scrolling row whose two 12px end fades say the row continues (the fade lands on the padding, never on a label). `.settings-section` loses its shadow and hands the width cap up to the panel column |
 | Code review | "refresh" demoted to ghost; the rest unchanged |
 
+### 5. One state, one icon
+
+A user screenshot circled two identical panel icons on the right of the top bar and said "it's duplicated". It was not a render bug — two real controls had collided on one line:
+
+- the bar's `iconBtn` (`panel-right`, `aria-pressed` for the inspector), centre y≈24 inside the bar;
+- the folded inspector's right-edge `.handle` (28px wide, `padding-top: 18px` plus a 16px glyph), centre y≈26.
+
+Vertically they were on the same row, horizontally 44px apart, so the same button appeared to be printed twice.
+
+**Fix: while the inspector is folded the bar draws no toggle, only an empty 30px slot.** The folded `.handle` is already the way back and carries more information (the unread badge); a second "expand" button in the bar would be a second entry for one state. The slot stays because the ⌘K chip is pinned right by `margin-left: auto` — drop the slot and the chip jumps 30px every time the inspector folds or unfolds.
+
+Two alternatives were rejected: **swapping the handle's glyph for `panel-left` or a chevron** (two icons still share the line; the reader just has to compare their shapes to learn which owns what), and **stripping the handle's glyph so only a thin strip remains** (a bare 28px strip has no affordance; nobody clicks a solid vertical line).
+
+The test was rewritten accordingly: it used to assert that the folded bar offers an "expand context rail" button with `aria-pressed=false`; it now asserts that **that role does not exist while folded**, while the open state still has the single switch with `aria-pressed=true`.
+
 ## Consequences
 
 - **Positive**: primary / secondary / ghost rank consistently on every page; three content measures give reading pages and data pages the width each needs; the bar and the page no longer print the title twice, so the first screen moves up 40–70px nearly everywhere; the rail loses an entry that duplicated settings; the knowledge first screen goes from four control rows to one band plus one count-and-verbs line; settings turns from a menu bar into a second-level rail inside the shell's own rail, so "where am I" has the same shape at both levels.
 - **Cost**: `.btn`'s default look turns from outline to fill, so any page layering its own border on `.btn` needs regression (every page was screenshotted in both modes this round); `--radius-*` moves +2 while warm keeps 8/12/18/24, so the two palettes' radius scales now differ more; `navEntries` gains an optional `titleKey`, and `TopBar` / `SideRail` props each change once (`SideRail` no longer takes `themeMode` / `onThemeChange`); settings' tabs move out of `<PageShell header>` into the body, so on a long form the nav follows by `sticky` rather than by "pinned header", and `.settings-section` no longer caps its own width — anything else reusing that class must constrain its column.
 - **Unchanged**: database schema, `CoreVersion`, MCP tool face, brand master, the three-axis theming mechanism, and the `--row-h` / `--control-h` density switch semantics; all four CSS gates (`brandTokens`, `semanticInk`, `selectArrow`, `proseSurface`) keep their contracts.
-- **Verified**: `tsc --noEmit`, `eslint src`, full vitest (76 files / 595 tests), `check-i18n-keys`; every page screenshotted at 1440×900 in both light and dark (home, dashboard, knowledge, review, code review, settings, inbox).
+- **Verified**: `tsc --noEmit`, `eslint src`, full vitest (76 files / 595 tests), `check-i18n-keys`, `check-docs-mirror`, `vite build`; every page screenshotted at 1440×900 in both light and dark (home, dashboard, knowledge, review, code review, settings, inbox), plus the inspector's folded and open states captured separately to confirm the bar always shows exactly one panel icon.

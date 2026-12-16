@@ -19,11 +19,14 @@
 | 12-dashboard-dark-segmented.png | 仪表盘（"昨日 / 今日"并入分段控件）| dark |
 | 14-settings-ai-dark.png | 设置 · AI（卡内块标题统一 h3 / 15px）| dark |
 | 15-settings-plugins-light.png | 设置 · 插件（分组标题 h3，视觉不变）| light |
+| 16-topbar-rail-folded-dark.png | 检查器折叠：顶栏只剩 ⌘K，右缘把手是唯一的面板图标 | dark |
+| 17-topbar-rail-folded-light.png | 同上 | light |
+| 18-topbar-rail-open-dark.png | 检查器展开：顶栏开关是唯一入口，右缘无把手 | dark |
 
 对照点（详见 ADR-0084）：
 
 - 侧栏 240/56、行高 34、选中为填充面 + accent 图标，品牌行带 wordmark，底部署语言与折叠（主题切换已移入设置 → 外观）。
-- 顶栏 48、只印一次页面名（`navEntries.titleKey`），右侧 ⌘K 快捷键胶囊 + 检查器开关，无面包屑。
+- 顶栏 48、只印一次页面名（`navEntries.titleKey`），右侧 ⌘K 快捷键胶囊 + 检查器开关，无面包屑；**检查器开关只在展开时出现**——折叠时顶栏留 30px 空槽，右缘把手接班，同一条线上永远只有一个面板图标。
 - 圆角 6/8/12/16、控件 30/26、tab 40 双像素下划线；按钮四档（primary / surface / ghost / danger），不再有描边按钮；分段控件只有一种（槽 + 选中段，无投影）。
 - 三档内容宽度：数据 1180 / 阅读 820 / 表单 880（收件箱与设置面板落在 880）。
 - 设置页为左侧 196px 分节导航 + 右侧限宽面板，导航跟随滚动（sticky），≤900px 折回横排。

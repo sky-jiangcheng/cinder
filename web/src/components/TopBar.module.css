@@ -116,3 +116,12 @@
   color: var(--text-primary);
   background: var(--bg-active);
 }
+
+/* Stands where the rail switch would be while the rail is folded: the same
+   30px square, holding the row's rhythm and nothing else. Without it the ⌘K
+   chip would jump 30px every time the rail is folded or unfolded. */
+.iconSlot {
+  flex: none;
+  width: var(--control-h);
+  height: var(--control-h);
+}

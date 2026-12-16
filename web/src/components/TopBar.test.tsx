@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // TopBar.test.tsx — the bar above the centre column.
 //
-// What this pins: the breadcrumb names the section the route belongs to, ⌘K
-// is reachable from the bar (not only from the keyboard), and the inspector's
-// switch lives here — one control for one state, with the folded handle on the
-// right edge as the other way back.
+// What this pins: the bar names the section the route belongs to, ⌘K is
+// reachable from the bar (not only from the keyboard), and the rail's switch
+// exists here only while the rail is open — when it is folded, the handle on
+// the window's right edge is the way back and the bar draws nothing, so the
+// same panel icon never appears twice on one line.
 
 import { describe, expect, it, vi, beforeAll } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -53,16 +54,20 @@ describe('TopBar', () => {
     expect(onOpenPalette).toHaveBeenCalledTimes(1)
   })
 
-  it('offers the inspector switch and says which way it will go', () => {
-    const { onToggleInspector } = renderBar('/', true)
-    const btn = screen.getByRole('button', { name: '展开上下文栏' })
-    expect(btn.getAttribute('aria-pressed')).toBe('false')
-    fireEvent.click(btn)
-    expect(onToggleInspector).toHaveBeenCalledTimes(1)
+  it('draws no rail switch while the rail is folded', () => {
+    // The folded rail is a 28px handle on the window's right edge, and its
+    // own icon sits on this row's line. A second icon here was that handle's
+    // twin 30px to the left — one state, two identical buttons.
+    renderBar('/', true)
+    expect(screen.queryByRole('button', { name: '展开上下文栏' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '收起上下文栏' })).toBeNull()
   })
 
-  it('reports the inspector as open when it is', () => {
-    renderBar('/', false)
-    expect(screen.getByRole('button', { name: '收起上下文栏' }).getAttribute('aria-pressed')).toBe('true')
+  it('offers the switch while the rail is open', () => {
+    const { onToggleInspector } = renderBar('/', false)
+    const btn = screen.getByRole('button', { name: '收起上下文栏' })
+    expect(btn.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(btn)
+    expect(onToggleInspector).toHaveBeenCalledTimes(1)
   })
 })

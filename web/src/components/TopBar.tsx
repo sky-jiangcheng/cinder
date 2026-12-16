@@ -1,9 +1,15 @@
 // components/TopBar.tsx — the 48px bar above the centre column.
 //
 // It carries three things and nothing else: where you are (the page's name),
-// the way out of the page (⌘K), and the inspector's switch. The bar is the
-// window's drag surface on macOS, so every control inside it opts out of
-// dragging.
+// the way out of the page (⌘K), and — only while the context rail is open —
+// the switch that folds it. The bar is the window's drag surface on macOS, so
+// every control inside it opts out of dragging.
+//
+// The switch is deliberately absent when the rail is folded: the rail's own
+// handle on the window's right edge is the way back, and it sits on the same
+// line as this row, so drawing both put two identical panel icons 30px apart
+// — the same button printed twice. The slot stays occupied (an empty span) so
+// the ⌘K chip does not slide when the rail is folded or unfolded.
 //
 // One word, not a trail. The old bar printed "工作区 / 仪表盘": the group is
 // already lit in the rail, and the page name is already the page. A trail also
@@ -31,7 +37,7 @@ export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInsp
   const entry = entryForPath(pathname)
   const title = t(entry.titleKey ?? entry.labelKey)
   const group = NAV_GROUPS.find(g => g.key === entry.group)
-  const toggleLabel = inspectorCollapsed ? t('shell.contextShow') : t('shell.contextHide')
+  const toggleLabel = t('shell.contextHide')
 
   return (
     <header
@@ -59,16 +65,20 @@ export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInsp
         <kbd className={s.kbd}>⌘K</kbd>
       </button>
 
-      <button
-        type="button"
-        className={s.iconBtn}
-        onClick={onToggleInspector}
-        aria-pressed={!inspectorCollapsed}
-        aria-label={toggleLabel}
-        title={toggleLabel}
-      >
-        <Icon name="panel-right" size={15} />
-      </button>
+      {inspectorCollapsed ? (
+        <span className={s.iconSlot} aria-hidden="true" />
+      ) : (
+        <button
+          type="button"
+          className={s.iconBtn}
+          onClick={onToggleInspector}
+          aria-pressed="true"
+          aria-label={toggleLabel}
+          title={toggleLabel}
+        >
+          <Icon name="panel-right" size={15} />
+        </button>
+      )}
     </header>
   )
 }
