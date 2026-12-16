@@ -251,6 +251,16 @@ describe('the knowledge page (ADR-0038 decision 4)', () => {
     expect(screen.queryByRole('button', { name: '清除搜索' })).toBeNull()
   })
 
+  // 搜索框不能挂 `.form-input`：打包后全局表可能落在路由表之后，它的
+  // `padding: 0 var(--space-3)` 会把右槽压回 12px，长查询顶到边框、清除按钮被
+  // 文字压住（本地开发态与 Safari 都复现不到，只在装包的 WKWebView 里暴露）。
+  it('owns its own box instead of borrowing the shared form control', async () => {
+    await renderKnowledge()
+
+    const box = screen.getByRole('searchbox')
+    expect(box.className).not.toContain('form-input')
+  })
+
   it('opens on the notes view', async () => {
     await renderKnowledge()
 

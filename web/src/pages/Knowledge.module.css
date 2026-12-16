@@ -217,25 +217,57 @@
 }
 
 .searchInput {
+  /* Deliberately NOT `.form-input`. The shared control class declares
+     `padding: 0 var(--space-3)` and `height: var(--control-h)`, and in the
+     packaged app its sheet settles *after* this module's — the author padding
+     lost, the right gutter collapsed to 12px, and a long query ran into the
+     field's border with the clear button buried under the text. Cascade order
+     is not something this page can promise across engines, so the primary
+     search field owns its whole box instead of half-borrowing one. */
+  box-sizing: border-box;
   width: 100%;
-  /* Taller than the shared 9px/14px form control: this is the page's primary
-     input, not one field among several. */
-  padding: 10px 14px 10px 34px;
+  height: var(--control-h);
+  /* The right 38px is the clear button's gutter, not padding: a glyph needs air
+     on both sides of it, while the search icon sits against the text. */
+  padding: 0 38px 0 34px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-family: inherit;
   font-size: 14px;
-  /* The gutter on the right holds our clear button. It is wider than the icon
-     side on purpose: a glyph needs air on both sides of it, while the icon sits
-     against the text. */
-  padding-right: 38px;
+  /* WebKit's `searchfield` appearance lays the value out against the border and
+     ignores the author's right padding; `none` makes it a plain field. */
+  appearance: none;
+  -webkit-appearance: none;
+  outline: none;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.searchInput::placeholder {
+  color: var(--text-muted);
+}
+
+.searchInput:hover {
+  border-color: var(--text-muted);
+}
+
+.searchInput:focus {
+  border-color: var(--accent-light);
+  box-shadow: 0 0 0 2px var(--accent-soft);
 }
 
 /* WebKit draws its own × on type="search", pinned to the field's right edge
-   with the text running right up to it — at 16px padding the two collided on a
+   with the text running right up to it — at 12px padding the two collided on a
    long query, and there is no way to put a gap between them. Ours replaces it:
    same position, but it can be spaced, sized and coloured like the rest of the
    app. */
 .searchInput::-webkit-search-cancel-button {
   -webkit-appearance: none;
   appearance: none;
+  /* `appearance: none` alone leaves the button in the accessibility tree (and
+     on some WebKit builds still paints it); display is what removes it. */
+  display: none;
 }
 
 .searchClear {

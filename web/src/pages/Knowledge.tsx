@@ -289,7 +289,7 @@ export default function Knowledge() {
                     ? t('wiki.searchPlaceholder')
                     : t('knowledge.searchPlaceholder')}
                 aria-label={view === 'pages' ? t('wiki.searchAria') : t('knowledge.searchAria')}
-                className={`form-input ${s.searchInput}`}
+                className={s.searchInput}
                 autoFocus
               />
               {/* The native webkit × cannot be given a gap: the engine keeps the

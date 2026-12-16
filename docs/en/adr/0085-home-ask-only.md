@@ -43,6 +43,8 @@ WebKit's `::-webkit-search-cancel-button` is pinned to the field's right edge an
 
 So: `::-webkit-search-cancel-button { appearance: none }` turns the native one off, and `.search` carries a 20px custom button (`right: 9px`, shown only when `query` is non-empty) with 38px of right padding reserved for it and a little air. That also fixes a second thing: the native × is a different glyph on Windows and Linux, while ours is the same on all three.
 
+**The packaged app then exposed a second layer: the field also wore the global `form-input` class.** That sheet's `padding: 0 var(--space-3)` has the same specificity as this module's rule, so which one wins is a matter of sheet order — in dev the route sheet lands last (module wins), but in the packaged app the global sheet settles after it (global wins), collapsing the reserved gutter from 38px to 12px: a long query reached the border and the custom × was buried under the text. The same CSS reproduced fine in local Safari; it only surfaced inside the `wails build` WKWebView, which is why the first cut of the custom button looked like it had fixed nothing. The lesson is not to bet on cascade order: this is the page's primary input, not one cell in a form, so it stops borrowing `form-input` and declares its whole box — border, radius, fill, `height: var(--control-h)` to line up with the toolbar's other controls, hover and focus states — plus a test that pins the constraint.
+
 ## Consequences
 
 - **One page, one job.** Home is the Q&A console, Knowledge is the search surface, `⌘K` is the keyboard switcher. Their scopes differ, and none of them has to explain any more why the numbers differ.
