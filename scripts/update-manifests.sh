@@ -124,9 +124,25 @@ echo "  ./scripts/update-manifests.sh --fill-sha256 --from-api"
 if [ "${1:-}" = "--fill-sha256" ]; then
   if [ "${2:-}" = "--from-api" ]; then
     SUMS="$ROOT/assets/releases/v$VERSION/SHA256SUMS.api"
-    echo "Reading digests for v$VERSION from the GitHub Release API (anonymous)"
+    # GITHUB_TOKEN is optional but worth passing wherever the caller has one:
+    # anonymous requests share the 60 req/hour budget of the source IP, and
+    # GitHub's shared runner IPs exhaust it, at which point this answers 403
+    # and the caller looks like it has a manifest problem rather than an auth
+    # one. release.yml's release-audit job sets it for exactly that reason.
+    #
+    # The header lives in an array that is never EMPTY (the Accept header is
+    # always there): `"${arr[@]}"` on an empty array is an unbound-variable
+    # error under `set -u` in bash 3.2, which is what /usr/bin/env bash still
+    # resolves to on macOS stock installs.
+    API_HEADERS=(-H "Accept: application/vnd.github+json")
+    if [ -n "${GITHUB_TOKEN:-}" ]; then
+      API_HEADERS+=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
+      echo "Reading digests for v$VERSION from the GitHub Release API (authenticated)"
+    else
+      echo "Reading digests for v$VERSION from the GitHub Release API (anonymous)"
+    fi
     mkdir -p "$(dirname "$SUMS")"
-    curl -fsSL -H "Accept: application/vnd.github+json" \
+    curl -fsSL "${API_HEADERS[@]}" \
       "https://api.github.com/repos/sky-jiangcheng/cinder/releases/tags/v$VERSION" \
     | python3 -c "
 import json, sys

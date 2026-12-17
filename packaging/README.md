@@ -78,10 +78,22 @@ in packaging/ belongs to this release** (a stale digest from the previous
 version fails the job), then commits the result back to master as
 `chore(packaging): fill sha256 for v<ver>`.
 
+That job cannot be trusted to have run just because the release succeeded — it
+was silently **skipped** on v2.52.0 through v2.55.0 (0 steps, `create-release`
+green), which left the tap and the bucket pinned to an older release's digests
+and was repaired by hand twice. Two things now make that visible instead of
+silent: both `fill-sha256` and `sync-packaging` opt out of GitHub's skip
+cascade explicitly (`if: ${{ !cancelled() && … }}` — a bare tag check is not
+enough), and a `release-audit` job checks out master afterwards, re-runs the
+same fill with the same API, and **fails the run** if it would have changed
+anything. A green release run therefore means "the manifests on master carry
+this release", not merely "the artifacts were uploaded".
+
 The same fill is available locally against an already-published release:
 
 ```bash
-# digests straight from the release API (recommended; anonymous, no download)
+# digests straight from the release API (recommended; no download).
+# Set GITHUB_TOKEN if you have one: anonymous reads share 60 req/hour per IP.
 ./scripts/update-manifests.sh --fill-sha256 --from-api
 
 # or from a locally produced checksum file
@@ -164,9 +176,10 @@ git tag -a v1.8.0 -m "Release v1.8.0"
 git push github master --tags
 
 # 5. After CI publishes the desktop artifacts, the fill-sha256 job closes the
-#    loop automatically (see "sha256 fields are automated" above). Nothing to
-#    do by hand unless the job fails - it fails loudly on a missing asset or
-#    a stale digest.
+#    loop automatically and release-audit proves it did (see "sha256 fields are
+#    automated" above). Nothing to do by hand unless the run goes red - it
+#    fails loudly on a missing asset, a stale digest, or a manifest that master
+#    never picked up.
 ```
 
 For v1.8.0 all eight digests are filled in and match what the release

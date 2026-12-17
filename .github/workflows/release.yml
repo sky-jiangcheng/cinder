@@ -950,7 +950,13 @@ jobs:
     name: Sync manifests to the tap and bucket
     needs: fill-sha256
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Keyed off fill-sha256's RESULT rather than off the tag: the tap must only
+    # ever receive manifests whose digests were actually filled, and pointing
+    # at the dependency makes that a fact of the graph instead of a hope. Same
+    # `!cancelled()` reason as fill-sha256 above — without it a skipped
+    # dependency silently skips this job too, which is how v2.52.0-v2.55.0
+    # reached the tap as stale manifests.
+    if: ${{ !cancelled() && needs.fill-sha256.result == 'success' }}
     permissions:
       contents: read
     env:
@@ -1136,7 +1142,19 @@ jobs:
     name: Fill manifest sha256
     needs: create-release
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    # `!cancelled()` is load-bearing, not decoration. A bare
+    # `startsWith(github.ref, 'refs/tags/v')` describes the tag just as
+    # precisely, and with it this job was SKIPPED on v2.52.0 through v2.55.0
+    # even though `create-release` had concluded successfully (verified against
+    # the run's job list: 0 steps, instant skip). The result was a tap and a
+    # bucket still pinned to the previous release's digests, fixed by hand
+    # twice (`chore(packaging): fill sha256 for v2.54.0` / `v2.55.0`). The
+    # documented way to opt out of GitHub's skip cascade is to make the job
+    # continue on a skipped/failed dependency explicitly, which is exactly the
+    # pattern `create-release` already uses for the skipped IDE jobs. The
+    # `needs.create-release.result` clause keeps the meaning: fill only when
+    # something was actually published.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' }}
     permissions:
       contents: write
 
@@ -1242,3 +1260,49 @@ jobs:
                      -m "Automated by release.yml fill-sha256 job."
           git push origin HEAD:master
           echo "pushed packaging/ manifest updates to master"
+  # The release is not done when the Release page exists: it is done when the
+  # manifests on master carry THIS release's digests, because that is what the
+  # tap and the bucket serve. fill-sha256 is supposed to guarantee it, and for
+  # three releases (v2.52.0 / v2.53.0 / v2.54.0, then v2.55.0 again) GitHub
+  # skipped it without a word and nothing went red — the staleness was only
+  # noticed by reading the tap.
+  #
+  # So the invariant gets asserted rather than assumed, in a job whose whole
+  # job is to be the thing that fails: check out master, run the SAME fill the
+  # real job would have run, and demand that it changes nothing. A non-empty
+  # diff means master is not carrying this release, and the run goes red with
+  # the repair command in the log.
+  #
+  # `!cancelled()` instead of a plain tag check: this audit must run precisely
+  # when the job it audits did not.
+  release-audit:
+    name: Audit manifests against the published release
+    needs: fill-sha256
+    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    permissions:
+      contents: read
+    env:
+      # Authenticate the Release API read: anonymous requests share the
+      # runner IP's 60 req/hour budget and answer 403 when it is gone, which
+      # would fail the audit for a reason that has nothing to do with the
+      # manifests.
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout master
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: master
+
+      - name: Re-fill the manifests and require a no-op
+        run: |
+          set -euo pipefail
+          VER="${GITHUB_REF_NAME#v}"
+          ./scripts/update-manifests.sh --fill-sha256 --from-api
+          if [ -n "$(git status --porcelain packaging/)" ]; then
+            echo "::error::packaging/ on master does not carry v$VER's digests. The tap and the bucket would serve stale manifests."
+            git --no-pager diff --stat packaging/
+            echo "Repair with: ./scripts/update-manifests.sh --fill-sha256 --from-api && git commit -am 'chore(packaging): fill sha256 for v$VER'"
+            exit 1
+          fi
+          echo "packaging/ on master already carries v$VER's digests"

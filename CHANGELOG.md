@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **发版不再静默漏填 Homebrew / Scoop 摘要**：`fill-sha256` 这个 job 在 v2.52.0 到 v2.55.0 的每一次发布里都被跳过——`create-release` 是 success、它自己是 `skipped`、0 个 step，`release.yml` 从 v2.50.1 到 v2.55.0 逐字节相同，所以不是配置改坏了，而是 job 级 `if` 只写了 `startsWith(github.ref, 'refs/tags/v')`：这种情况不构成对「依赖被跳过就跟着跳过」这条级联的显式豁免。后果是 tap / bucket 一直带着上一版的摘要，v2.54.0 与 v2.55.0 两次靠手工 `chore(packaging): fill sha256 for vX` 补。改法是按 `create-release` 早就用过的同一套写法显式豁免：`fill-sha256` 改成 `${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' }}`，`sync-packaging` 改成依赖 `needs.fill-sha256.result == 'success'`（推给 tap 的前提本来就是摘要已填好，写成图上的事实比写成注释可靠）。另加 `release-audit` job 兜底：发布后 checkout master，用同一个脚本、同一个 API 再填一遍，**要求一份 diff 都没有**，否则整条流水线 red 并打印修复命令——发布成功从此等于「master 的清单带的是这一版的摘要」，而不只是「产物传上去了」。`scripts/update-manifests.sh --from-api` 同时支持 `GITHUB_TOKEN`（匿名读共享每 IP 60 次/小时，CI 上会被跑干）。
+
 ## [2.55.0] - 2026-12-16
 
 ### 变更
