@@ -180,12 +180,25 @@ describe('folded rail chrome', () => {
 
   it('drops the brand mark below the rule with breathing room', async () => {
     const css = await readCss()
-    // rail padding-top = 28px + window-controls-inset. With the topbar rule at
-    // --topbar-height (48px) and the inset at 28px, the mark's top lands at
-    // 28+28 = 56px — 8px below the line, no overlap. Straddling was the bug.
+    // padding-top = --topbar-height (48) + 8 puts the mark's top 8px below the
+    // rule — measured in a real DOM. Derived off --topbar-height, NOT
+    // --window-controls-inset, which resolved unreliably in the Wails webview
+    // and left the mark straddling the line.
     const rail = css.slice(css.indexOf('.rail {'))
     const railBlock = rail.slice(0, rail.indexOf('}'))
-    expect(railBlock).toMatch(/padding: calc\(28px \+ var\(--window-controls-inset, 0px\)\)/)
+    expect(railBlock).toMatch(/padding: calc\(var\(--topbar-height\) \+ 8px\)/)
+    expect(railBlock).not.toMatch(/padding: calc\(28px \+ var\(--window-controls-inset/)
+  })
+
+  it('drops the folded group divider bars', async () => {
+    const css = await readCss()
+    // The folded rail used a border-top between group clusters — extra
+    // horizontal bars that read as noise. Groups separate by whitespace now.
+    const block = css.slice(css.indexOf('.rail[data-collapsed] .group + .group'))
+    const rule = block.slice(0, block.indexOf('}'))
+    // Match the declaration form; the comment mentions "border-top" in prose.
+    expect(rule).not.toMatch(/border-top:/)
+    expect(rule).toMatch(/margin-top: 16px/)
   })
 
   it('uses one background so the top-bar rule reads as one straight line', async () => {

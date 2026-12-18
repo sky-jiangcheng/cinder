@@ -19,14 +19,12 @@
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  /* 28px over the button inset puts the brand mark fully BELOW the top-bar
-     rule (--topbar-height) with breathing room.
-     Background is the SAME --bg-primary as the top bar and the main content,
-     all the way down — a two-tone rail (old gradient: bg-primary above the
-     rule, bg-secondary below) made the horizontal rule read as two segments
-     of different white, i.e. "not straight". The vertical divider (::after)
-     is now the only rail/content boundary. */
-  padding: calc(28px + var(--window-controls-inset, 0px)) 12px 10px;
+  /* Start the brand mark 8px BELOW the top-bar rule (--topbar-height), so it
+     never straddles or breaks that line. Expressed off --topbar-height, NOT
+     --window-controls-inset: the latter resolved inconsistently in the Wails
+     webview and left the mark sitting on the line. 56px also clears the
+     ~28px native button band on macOS. */
+  padding: calc(var(--topbar-height) + 8px) 12px 10px;
   background: var(--bg-primary);
   /* ::before completes the top bar's bottom border across the left corner as
      one continuous line; ::after is the vertical divider starting at that same
@@ -146,9 +144,9 @@
 }
 
 .rail[data-collapsed] .group + .group {
-  margin-top: 8px;
-  padding-top: 8px;
-  border-top: 1px solid var(--border-subtle);
+  /* Folded, groups are separated by whitespace only. The old border-top
+     added a stray horizontal bar between icon clusters that read as noise. */
+  margin-top: 16px;
 }
 
 .item {
