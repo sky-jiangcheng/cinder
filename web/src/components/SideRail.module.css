@@ -20,12 +20,20 @@
   display: flex;
   flex-direction: column;
   /* Start the brand mark 8px BELOW the top-bar rule (--topbar-height), so it
-     never straddles that line. The rail keeps its own --bg-secondary: the
-     horizontal rule is now ONE element on the shell, and the rail's ::after
-     is the stem of the T — together they frame the work area. The rail need
-     not share the work area's colour. */
+     never straddles that line.
+     Background is split at the rule with a hard stop: ABOVE it the rail is
+     --bg-primary like the top bar, so the native-button row is one continuous
+     colour with no vertical seam; BELOW it the rail is its own --bg-secondary,
+     and the T's stem (::after) is exactly that boundary. The colour switch is
+     hidden under the shell's horizontal rule. */
   padding: calc(var(--topbar-height) + 8px) 12px 10px;
-  background: var(--bg-secondary);
+  background: linear-gradient(
+    to bottom,
+    var(--bg-primary) 0,
+    var(--bg-primary) var(--topbar-height),
+    var(--bg-secondary) var(--topbar-height),
+    var(--bg-secondary) 100%
+  );
   /* ::after is the stem of the T, dropping from the shell's horizontal rule.
      No ::before here — that used to be half of a two-piece line stitched to
      the top bar's border-bottom, which always risked a seam. The tooltip and

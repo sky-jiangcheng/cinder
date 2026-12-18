@@ -206,16 +206,18 @@ describe('folded rail chrome', () => {
     expect(rule).toMatch(/margin-top: 16px/)
   })
 
-  it('keeps the rail its own colour — the T lines, not a colour match, frame the work area', async () => {
+  it('splits the rail colour at the rule: top bar colour above, side colour below', async () => {
     const css = await readCss()
-    // The rail need not match the work area's bg-primary. With the horizontal
-    // rule drawn once on the shell and the rail's ::after as the stem, the T
-    // frames the work area; a two-tone rail gradient was an earlier failed
-    // attempt to fake that with colour and is gone.
+    // Above the rule the rail must be --bg-primary like the top bar, or the
+    // native-button row gets a vertical seam. Below the rule it is its own
+    // --bg-secondary; the T's stem (::after) is that boundary. The switch is a
+    // hard stop exactly at --topbar-height, hidden under the shell's line.
     const rail = css.slice(css.indexOf('.rail {'))
     const railBlock = rail.slice(0, rail.indexOf('}'))
-    expect(railBlock).toMatch(/background: var\(--bg-secondary\)/)
-    expect(railBlock).not.toMatch(/background: linear-gradient/)
+    expect(railBlock).toMatch(/background: linear-gradient/)
+    expect(railBlock).toMatch(/var\(--bg-primary\) 0/)
+    expect(railBlock).toMatch(/var\(--bg-primary\) var\(--topbar-height\)/)
+    expect(railBlock).toMatch(/var\(--bg-secondary\) var\(--topbar-height\)/)
   })
 
   it('renders the folded tooltip as a floating chip with a pointer and shadow', async () => {
