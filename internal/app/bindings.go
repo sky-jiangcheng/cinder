@@ -756,6 +756,14 @@ func (a *App) ListHandoffTimeline(limit int) []service.HandoffTimelineEntry {
 	return a.svc.ListHandoffTimeline(limit)
 }
 
+// ListSessionLogTimeline returns the knowledge page's session-log timeline
+// cards (newest first, with a cleaned excerpt). Same shape and same
+// desktop-only rationale as ListHandoffTimeline: the log rows are already
+// reachable by agents through notes_list / notes_read; this is UI chrome.
+func (a *App) ListSessionLogTimeline(limit int) []service.SessionLogTimelineEntry {
+	return a.svc.ListSessionLogTimeline(limit)
+}
+
 // CaptureClaudeHandoff runs an on-demand M1 session capture for one project
 // (gated by the `claude_session_capture` config, default off). Desktop-only:
 // agents push handoffs via repotory_handoff instead.

@@ -285,6 +285,46 @@ func ListRecentHandoffNotes(db *sql.DB, projectID int64, limit int) ([]NoteWithP
 	return notes, rows.Err()
 }
 
+// ListRecentLogNotes returns the most recently updated session-log notes
+// (kind='log') joined with their project name, newest first. projectID>0
+// scopes to one project; limit<=0 means no cap (callers clamp — the service
+// layer does). It powers the knowledge page's session timeline, the log
+// family's own home since 2026-12-17: imported session transcripts drowned
+// the notes grid the same way one-capture-per-session handoffs did, and the
+// fix is the same shape — the grid excludes kind=log, the timeline reads the
+// same rows here.
+func ListRecentLogNotes(db *sql.DB, projectID int64, limit int) ([]NoteWithProject, error) {
+	query := "SELECT " + noteColumnsJoined + ", p.name " +
+		"FROM project_notes n JOIN projects p ON p.id = n.project_id " +
+		"WHERE n.kind = 'log'"
+	args := []any{}
+	if projectID > 0 {
+		query += " AND n.project_id = ?"
+		args = append(args, projectID)
+	}
+	query += " ORDER BY n.updated_at DESC, n.id DESC"
+	if limit > 0 {
+		// limit is a validated int from Go code, not user input, so
+		// interpolating it keeps the query shape static (SQLite has no
+		// parameter placeholder for LIMIT in every build).
+		query += fmt.Sprintf(" LIMIT %d", limit)
+	}
+	rows, err := db.Query(query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var notes []NoteWithProject
+	for rows.Next() {
+		var np NoteWithProject
+		if err := rows.Scan(&np.ID, &np.ProjectID, &np.Title, &np.Content, &np.Tags, &np.Kind, &np.Pinned, &np.Source, &np.TopicID, &np.SortOrder, &np.CreatedAt, &np.UpdatedAt, &np.Version, &np.ProjectName); err != nil {
+			return nil, err
+		}
+		notes = append(notes, np)
+	}
+	return notes, rows.Err()
+}
+
 // UpdateNote updates the content of a note. An absent id yields an error.
 func UpdateNote(db *sql.DB, noteID int64, content string) error {
 	if err := ValidateNoteBounds("", content, ""); err != nil {

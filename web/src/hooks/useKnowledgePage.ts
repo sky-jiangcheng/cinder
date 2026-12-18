@@ -236,9 +236,15 @@ export function useKnowledgePage(options: UseKnowledgePageOptions = {}) {
   // tag chips, topic counts, pinned, recents) consistent. The timeline reads
   // the same rows through ListHandoffTimeline, and a handoff stays reachable
   // by id (deep links, search hits, the timeline's "open in notes" link).
+  //
+  // Session logs (kind=log) join them since 2026-12-17, for the same reason:
+  // one transcript per session from codex / opencode / codebuddy / cursor is
+  // boilerplate-plus-flow, not knowledge, and the family had the grid
+  // drowning in "<environment_context> · …" cards. They read through
+  // ListSessionLogTimeline on their own view.
   const scopedNotes = useMemo(() => {
     const inScope = scopeProjectId ? notes.filter(n => n.project_id === scopeProjectId) : notes
-    return inScope.filter(n => !parseTags(n.tags).includes('handoff'))
+    return inScope.filter(n => !parseTags(n.tags).includes('handoff') && n.kind !== 'log')
   }, [notes, scopeProjectId])
 
   const filtered = useMemo(() => {

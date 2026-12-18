@@ -127,6 +127,63 @@ func TestListRecentHandoffNotes(t *testing.T) {
 	}
 }
 
+// TestListRecentLogNotes pins the session-timeline query: kind='log' rows
+// across projects, newest-first (updated_at, then id as the tiebreak), the
+// project scope, the limit, and the join that carries the project name.
+// Every other kind — including handoff-tagged knowledge notes — stays out:
+// the timeline owns kind=log and nothing else.
+func TestListRecentLogNotes(t *testing.T) {
+	database := setupTestDB(t)
+	defer database.Close()
+	pidA := createTestProject(t, database, "log-a")
+	pidB := createTestProject(t, database, "log-b")
+
+	mk := func(pid int64, title, kind, source string) int64 {
+		t.Helper()
+		n, err := CreateNoteEx(database, pid, title, "body of "+title, "", kind, source)
+		if err != nil {
+			t.Fatalf("CreateNoteEx %s: %v", title, err)
+		}
+		return n.ID
+	}
+	mk(pidA, "older codex log", "log", "codex")
+	mk(pidB, "newer opencode log", "log", "opencode")
+	mk(pidA, "knowledge decoy", "knowledge", "manual")
+	mk(pidB, "handoff decoy", "handoff", "mcp")
+
+	all, err := ListRecentLogNotes(database, 0, 0)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(all) != 2 {
+		t.Fatalf("expected 2 log notes, got %d: %+v", len(all), all)
+	}
+	if all[0].Title != "newer opencode log" || all[0].ProjectID != pidB {
+		t.Fatalf("newest-first violated: %+v", all)
+	}
+	for _, n := range all {
+		if n.ProjectName == "" {
+			t.Errorf("project name not joined: %+v", n)
+		}
+	}
+
+	scoped, err := ListRecentLogNotes(database, pidA, 0)
+	if err != nil {
+		t.Fatalf("scoped list: %v", err)
+	}
+	if len(scoped) != 1 || scoped[0].Title != "older codex log" {
+		t.Fatalf("project scope broken: %+v", scoped)
+	}
+
+	capped, err := ListRecentLogNotes(database, 0, 1)
+	if err != nil {
+		t.Fatalf("capped list: %v", err)
+	}
+	if len(capped) != 1 {
+		t.Fatalf("limit ignored: got %d", len(capped))
+	}
+}
+
 func TestDeleteNoteRemovesEmbedding(t *testing.T) {
 	database := setupTestDB(t)
 	defer database.Close()

@@ -498,6 +498,17 @@ func upgradeSchema(db *sql.DB) error {
 		// ranking query is a single GROUP BY; no backfill, no change to existing
 		// content. Feedback is human-only and never edits the evidence itself.
 		{id: 34, fn: EnsureAnswerFeedback},
+		// v35: clean the legacy session-log rows the pre-2026-10-21 codex
+		// importer wrote before it learned to strip the injected envelope
+		// chain. Their bodies carry the full <environment_context> sandbox
+		// XML tree inside "## 首次指令", and 41 of them carry
+		// "<environment_context> · <id8>" as their TITLE — pure boilerplate
+		// on the notes grid. The promised "next import renames them" never
+		// fired (the rollout files are archived or gone), so the repair is a
+		// migration: strip the envelope section, rename junk titles to the
+		// current formula's shape, let the FTS/embed triggers re-index. See
+		// migrate_v35.go for the full contract; idempotent by predicate.
+		{id: 35, fn: migrateV35CleanLegacySessionLogs},
 	}
 
 	for _, m := range migrations {

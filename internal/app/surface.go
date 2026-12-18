@@ -232,6 +232,7 @@ var bindingSurfaces = map[string]BindingSurface{
 	"ListRecentHandoffs":         {SurfaceDesktopOnly, "", "memory-ring chrome: content-free entries, reading a handoff stays behind notes_read"},
 	"LatestHandoff":              {SurfaceDesktopOnly, "", "IDE status chrome: timestamp/title only by design, the body belongs to the knowledge reader"},
 	"ListHandoffTimeline":        {SurfaceDesktopOnly, "", "knowledge page's timeline view over handoffs; a reader over notes the agent already reaches via notes_list/notes_read, so it adds no agent capability"},
+	"ListSessionLogTimeline":     {SurfaceDesktopOnly, "", "knowledge page's timeline view over imported session logs (kind=log); the same reader shape as ListHandoffTimeline and no agent capability either"},
 	"RebuildEmbeddings":          {SurfaceDesktopOnly, "", "bulk sends note text to a configured endpoint; the gate lives in settings, not in an agent call"},
 
 	// ---- AI ------------------------------------------------------------------

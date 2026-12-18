@@ -238,7 +238,7 @@ func parseRolloutFile(path string) (parsed, error) {
 			case "user":
 				// Keep the first user message that still has real prompt text
 				// after the injected envelopes are stripped (see
-				// stripBoilerplate). Codex opens most sessions with
+				// StripBoilerplate). Codex opens most sessions with
 				// <environment_context> and AGENTS.md blocks; taking the first
 				// message verbatim put "<environment_context> · 019f7f28" as the
 				// note title and a full sandbox-permission XML tree as its body
@@ -247,7 +247,7 @@ func parseRolloutFile(path string) (parsed, error) {
 					p.firstUserRaw = txt
 				}
 				if p.firstUser == "" {
-					if txt = stripBoilerplate(txt); txt != "" {
+					if txt = StripBoilerplate(txt); txt != "" {
 						p.firstUser = txt
 					}
 				}
@@ -279,10 +279,16 @@ var agentsMdHeadingRe = regexp.MustCompile(`(?m)^#\s*AGENTS\.md instructions[^\n
 // in code.
 var leadingTagOpenRe = regexp.MustCompile(`\A\s*<([a-zA-Z_]+)>`)
 
-// stripBoilerplate removes the injected envelope chain from a user message and
-// returns what is left, empty when the message carried nothing else. An
+// StripBoilerplate removes the injected envelope chain from a user message
+// and returns what is left, empty when the message carried nothing else. An
 // unclosed envelope is left alone: stripping half of it would fabricate text.
-func stripBoilerplate(s string) string {
+//
+// Exported for the service layer's session-timeline excerpts, which must
+// display the same cleaned first prompt this importer cleans at import —
+// one strip implementation, two consumers. internal/db cannot join that
+// consumer list (it cannot import this package), so its v35 migration
+// carries a behaviourally identical private copy.
+func StripBoilerplate(s string) string {
 	for {
 		if loc := agentsMdHeadingRe.FindStringIndex(s); loc != nil && loc[0] == 0 {
 			s = s[loc[1]:]

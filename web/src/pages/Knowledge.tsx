@@ -11,6 +11,7 @@ import TabStrip, { type TabItem } from '../components/TabStrip'
 import { useKnowledgePage } from '../hooks/useKnowledgePage'
 import WikiPagesView from './Wiki'
 import HandoffTimelineBody from '../components/HandoffTimeline'
+import SessionLogTimelineBody from '../components/SessionLogTimeline'
 import NoteDelegate from '../components/notes/NoteDelegate'
 import { getConfig, getNoteInsights, getProjects, type Project } from '../api/client'
 import { useApiData } from '../hooks/useApiData'
@@ -46,7 +47,7 @@ import s from './Knowledge.module.css'
 // 预留钩子类：`knowledge`、`knowledge-section`、`large` —— 目前全站没有对应样式定义（P35 复核确认），
 // 保留在 markup 里作为将来挂样式的锚点，删留都不影响行为。
 
-type KnowledgeView = 'notes' | 'pages' | 'handoffs'
+type KnowledgeView = 'notes' | 'pages' | 'handoffs' | 'logs'
 
 /**
  * The notes drawer's own two views (ADR-0039 decision 3): the list itself,
@@ -59,7 +60,7 @@ type KnowledgeSub = 'notes' | 'organize'
 
 /** The deep-link surface: ?view= / ?q= / ?project= are shareable. */
 function readView(raw: string | null): KnowledgeView {
-  return raw === 'pages' ? 'pages' : raw === 'handoffs' ? 'handoffs' : 'notes'
+  return raw === 'pages' ? 'pages' : raw === 'handoffs' ? 'handoffs' : raw === 'logs' ? 'logs' : 'notes'
 }
 
 /**
@@ -272,6 +273,15 @@ export default function Knowledge() {
               >
                 {t('knowledge.viewHandoffs', { defaultValue: 'Handoff 时间轴' })}
               </button>
+              <button
+                type="button"
+                className={`${s.viewTab} ${view === 'logs' ? s.viewTabActive : ''}`}
+                aria-pressed={view === 'logs'}
+                data-view="logs"
+                onClick={() => switchView('logs')}
+              >
+                {t('knowledge.viewSessions', { defaultValue: '会话' })}
+              </button>
             </div>
 
             {/* One field, two views — but the placeholder says what is actually
@@ -285,9 +295,11 @@ export default function Knowledge() {
                 onChange={e => setQuery(e.target.value)}
                 placeholder={view === 'handoffs'
                   ? t('knowledge.timelineSearchPlaceholder', { defaultValue: '搜索 Handoff…' })
-                  : view === 'pages'
-                    ? t('wiki.searchPlaceholder')
-                    : t('knowledge.searchPlaceholder')}
+                  : view === 'logs'
+                    ? t('knowledge.sessionSearchPlaceholder', { defaultValue: '搜索会话日志…' })
+                    : view === 'pages'
+                      ? t('wiki.searchPlaceholder')
+                      : t('knowledge.searchPlaceholder')}
                 aria-label={view === 'pages' ? t('wiki.searchAria') : t('knowledge.searchAria')}
                 className={s.searchInput}
                 autoFocus
@@ -416,6 +428,16 @@ export default function Knowledge() {
           onCount={view === 'handoffs' ? handleCount : noop}
           onError={view === 'handoffs' ? handleError : noop}
           onLoading={view === 'handoffs' ? handleLoading : noop}
+        />
+      </div>
+      <div hidden={view !== 'logs'}>
+        <SessionLogTimelineBody
+          scope={scope}
+          query={query}
+          projects={projects}
+          onCount={view === 'logs' ? handleCount : noop}
+          onError={view === 'logs' ? handleError : noop}
+          onLoading={view === 'logs' ? handleLoading : noop}
         />
       </div>
     </PageShell>

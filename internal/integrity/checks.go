@@ -77,7 +77,12 @@ const schemaVersionKey = "schema_version"
 // summary + keywords row per note, keyed by note id with an ON DELETE CASCADE
 // and a content hash so an edited note's summary is reported stale instead of
 // silently quoted as current. Purely additive.
-const ExpectedSchemaVersion = 34
+// v35 is the first DATA migration since v13 (migrate_v35.go): it rewrites the
+// pre-2026-10-21 codex log rows in place — peels the injected
+// <environment_context> chain out of their "## 首次指令" section and renames
+// the junk titles ("<environment_context> · <id8>") to the current formula's
+// shape — so search and semantic recall stop surfacing boilerplate.
+const ExpectedSchemaVersion = 35
 
 // StaleAfterDays is the age at which the repo_meta knowledge cache is reported
 // as stale. The cache feeds generated knowledge (tech stack, readme excerpt,

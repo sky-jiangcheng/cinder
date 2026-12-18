@@ -147,8 +147,8 @@ func TestStripBoilerplate(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := stripBoilerplate(tc.in); got != tc.want {
-				t.Errorf("stripBoilerplate = %q, want %q", got, tc.want)
+			if got := StripBoilerplate(tc.in); got != tc.want {
+				t.Errorf("StripBoilerplate = %q, want %q", got, tc.want)
 			}
 		})
 	}

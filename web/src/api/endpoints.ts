@@ -27,6 +27,7 @@ import type {
   IntegrityReport,
   HandoffResult,
   HandoffTimelineEntry,
+  SessionLogTimelineEntry,
   KnowledgeSyncStatus,
   MergeCandidateReport,
   WikiLinkSuggestion,
@@ -895,6 +896,15 @@ export function listAllNotes(): Promise<NoteWithProject[]> {
  */
 export function listHandoffTimeline(limit: number): Promise<HandoffTimelineEntry[]> {
   return call<HandoffTimelineEntry[]>({ method: 'ListHandoffTimeline', args: [limit] }).then(d => d ?? [])
+}
+
+/**
+ * listSessionLogTimeline reads every imported session log (kind=log) across
+ * projects, newest first, as the knowledge page's session timeline cards.
+ * Same window discipline as listHandoffTimeline.
+ */
+export function listSessionLogTimeline(limit: number): Promise<SessionLogTimelineEntry[]> {
+  return call<SessionLogTimelineEntry[]>({ method: 'ListSessionLogTimeline', args: [limit] }).then(d => d ?? [])
 }
 
 export function listAllTags(): Promise<string[]> {

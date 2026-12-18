@@ -374,6 +374,24 @@ export interface HandoffTimelineEntry {
   auto_captured: boolean
 }
 
+/**
+ * One card of the knowledge page's session timeline: the reader view over
+ * every imported session log (kind=log), newest first. `source` is the
+ * importer that produced the transcript (codex / opencode / codebuddy /
+ * cursor / hermes) — the one provenance bit a log card needs; the excerpt is
+ * the cleaned first-prompt line, never the envelope or metadata preamble.
+ */
+export interface SessionLogTimelineEntry {
+  note_id: number
+  project_id: number
+  project_name: string
+  source: string
+  title: string
+  excerpt: string
+  created_at: string
+  updated_at: string
+}
+
 export interface NoteVersion {
   id: number
   note_id: number
