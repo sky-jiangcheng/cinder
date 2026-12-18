@@ -6,8 +6,14 @@
 
 ## [Unreleased]
 
+## [2.56.0] - 2026-12-18
+
+### 新增
+- **会话日志抽离出自己的时间轴（Handoff 时间轴的同形状收口）**：导入的会话转录（codex 46 / opencode 31 / codebuddy 15 / cursor 1，占全部笔记 42%）一直是笔记网格的溺水源——其中 41 条 codex 遗留行的标题就是 `<environment_context> · 019dxxxx`，正文带完整的沙箱权限 XML 信封，读起来毫无意义。它们全部是 2026-10-21 信封剥离修复**之前**导入的行，CHANGELOG 里"等下一次导入改名"的承诺从未兑现（rollout 文件已归档/删除，重导入救不了）。处置两层：① **知识库页新增「会话」视图**——按天分组的时间轴（`SessionLogTimeline`，复刻 HandoffTimeline 骨架：50 条增量加载、卡片带来源徽标 codex/opencode/…、摘要取剥离信封后的首条提问、点击内联详情 + 次级「在笔记中打开」），后端 `ListSessionLogTimeline`（DesktopOnly，谓词 `kind='log'`，与 ListHandoffTimeline 同契约）；笔记网格同步排除整个 `kind=log` 家族（不止信封标题——opencode/codebuddy 的干净标题流水账同样不是知识，编译 triage 早已全归 transcript，展示层口径一致）。② **一次性数据迁移 v35**（`migrateV35CleanLegacySessionLogs`）：对 46 条带信封的 codex 日志原地剥离「首次指令」段的信封链（纯信封段整段删除）、把垃圾标题改名为现行公式的形状（清洗后首行 60 字 + 旧 id8 后缀——后缀刻意沿用旧的 UUIDv7 时间戳头，codex.legacyCandidates 里恰好列了这个形状，rollout 文件回来时重导入仍能找到这行改名而非插重复行；同名冲突回落 `Codex 会话 · id8` + `#N`）。UPDATE 触发 FTS 与嵌入脏队列（搜索/向量从此不再命中信封噪声——"hello 案"里那两条信封日志正是靠正文里的字面 hello 混进证据的），`updated_at` 刻意不动以免改写会话历史。信封剥离逻辑与 codex.StripBoilerplate 行为逐字一致（db 包不能反向 import importers，私有副本 + 双侧测试钉住）；活库实测 0 条"信封在前标题在后"的形状，46 条全部落在「首次指令」段内，剥离覆盖完整。`ExpectedSchemaVersion` 34→35。测试：迁移三种形状 + 幂等重开 + FTS 断言 + 干净行/knowledge 行字节不动；service 摘要四条路径（剥信封优先/纯信封回落回复段/codebuddy 段名/无结构回落全文）；db 查询镜像 handoff 的钉子用例；web 组件 8 用例。Go 全量、tsc、eslint、web 606、i18n 双守卫全绿。
+
 ### 修复
 - **发版不再静默漏填 Homebrew / Scoop 摘要**：`fill-sha256` 这个 job 在 v2.52.0 到 v2.55.0 的每一次发布里都被跳过——`create-release` 是 success、它自己是 `skipped`、0 个 step，`release.yml` 从 v2.50.1 到 v2.55.0 逐字节相同，所以不是配置改坏了，而是 job 级 `if` 只写了 `startsWith(github.ref, 'refs/tags/v')`：这种情况不构成对「依赖被跳过就跟着跳过」这条级联的显式豁免。后果是 tap / bucket 一直带着上一版的摘要，v2.54.0 与 v2.55.0 两次靠手工 `chore(packaging): fill sha256 for vX` 补。改法是按 `create-release` 早就用过的同一套写法显式豁免：`fill-sha256` 改成 `${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' }}`，`sync-packaging` 改成依赖 `needs.fill-sha256.result == 'success'`（推给 tap 的前提本来就是摘要已填好，写成图上的事实比写成注释可靠）。另加 `release-audit` job 兜底：发布后 checkout master，用同一个脚本、同一个 API 再填一遍，**要求一份 diff 都没有**，否则整条流水线 red 并打印修复命令——发布成功从此等于「master 的清单带的是这一版的摘要」，而不只是「产物传上去了」。`scripts/update-manifests.sh --from-api` 同时支持 `GITHUB_TOKEN`（匿名读共享每 IP 60 次/小时，CI 上会被跑干）。
+- **对话台只展示真正引用的知识卡，不再把检索候选整批冒充引用**：用户反馈「对话明显引用和相关项目跟实际不符」——回答面板与右侧上下文栏两处都中招。根因是服务端 `evidence.items` 是检索候选全集（预算内最多 12 条 + 交接记录），前端 `onDone` 把它整批赋给 `knowledgeCards`，从没按回答正文里真正出现的 `[P#]/[N#]` 引用标号筛选；回答可能只引用一两条、甚至一条不引（统计类工具查数），卡片却全列出来。改为 `citedEvidenceItems()` 只保留正文引用到的项：编造的 ref 匹配不到本次检索的位置标号、自然丢弃，尾部 `Sources:` 清单按服务端同一规则剥离，`[p1]` 大小写归一；一条都没引用就返回空集（诚实：没有引用）。`loadDialogue` 读历史快照时用 `reconcileCitedCards()` 按同一规则收敛，旧版本写进 localStorage 的全量卡片刷新后自动纠正（幂等、本地回退消息不动）。另修 `matchProjects` 用裸子串匹配项目名、把 JavaScript / TypeScript 里的 `script` 命中成 Script 项目卡的问题，改为词边界匹配。补 10 条守卫测试（引用筛选 / Sources 剥离 / 编造 ref / 幂等 / 词边界），web 615 例、tsc、eslint、build 全绿。
 
 ## [2.55.0] - 2026-12-16
 
