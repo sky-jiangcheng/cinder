@@ -234,7 +234,10 @@ function App() {
             <div className="conn-banner" role="alert" aria-live="polite">{connBanner}</div>
           )}
           <a className={s.skipLink} href="#main-content" onClick={skipToContent}>{t('common.skipToContent', { defaultValue: 'Skip to main content' })}</a>
-          <div className={`${s.shell} ${MAC_DESKTOP ? s.shellWithControls : ''}`}>
+          <div
+            className={`${s.shell} ${MAC_DESKTOP ? s.shellWithControls : ''}`}
+            data-inspector-collapsed={contextCollapsed || undefined}
+          >
             <SideRail />
             <div className={s.mainColumn}>
               <TopBar

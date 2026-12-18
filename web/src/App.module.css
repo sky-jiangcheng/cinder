@@ -38,19 +38,27 @@
      webview。左栏与右栏用这个内缩量把内容让到按钮下方；中栏顶栏贴到
      最上、靠左侧 padding 让位按钮（见 TopBar 的 [data-controls]）。 */
   --window-controls-inset: 0px;
+  /* Width the right inspector currently occupies in the flex row. The top-bar
+     rule stops here so it never crosses the inspector's own border/handle. */
+  --inspector-now: var(--inspector-width);
 }
 
-/* The top bar's rule is ONE line drawn across the whole shell — the bar of
-   the T. It never lives in the rail or the top bar as two pieces that have to
-   be lined up (that拼凑 always left a seam where they met). The rail's own
+.shell[data-inspector-collapsed] {
+  --inspector-now: var(--inspector-collapsed-width);
+}
+
+/* The top bar's rule is ONE line — the bar of the T — spanning the left rail
+   and centre column only. It stops at the inspector's left edge (right:
+   --inspector-now), so it never slices through the right rail's collapse
+   handle (an earlier right:0 drew straight over that icon). The rail's own
    ::after is the stem of the T, dropping from this line. z-index sits above
-   the three columns' backgrounds but below their controls/tooltips. */
+   the columns' backgrounds but below their controls/tooltips. */
 .shell::before {
   content: '';
   position: absolute;
   top: var(--topbar-height);
   left: 0;
-  right: 0;
+  right: var(--inspector-now);
   height: 1px;
   background: var(--border-subtle);
   z-index: 35;
@@ -96,6 +104,15 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+}
+
+/* Below the inspector's overlay breakpoint the right rail is position:fixed
+   and no longer takes flex width; only its 28px collapsed handle sits in the
+   row. Keep the rule clear of that handle in both states. */
+@media (max-width: 1024px) {
+  .shell {
+    --inspector-now: var(--inspector-collapsed-width);
+  }
 }
 
 @media (max-width: 768px) {

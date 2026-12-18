@@ -167,15 +167,23 @@ describe('folded rail chrome', () => {
     const proc = (await import(/* @vite-ignore */ procName)) as unknown as NodeProcess
     const dir = path.resolve(proc.cwd(), 'src')
     const app = fs.readFileSync(path.join(dir, 'App.module.css'), 'utf8')
+    const appTsx = fs.readFileSync(path.join(dir, 'App.tsx'), 'utf8')
     const topbar = fs.readFileSync(path.join(dir, 'components/TopBar.module.css'), 'utf8')
     const rail = await readCss()
-    // T-shape: the BAR (horizontal) is a single element on .shell spanning the
-    // full width; the rail and top bar must NOT each draw half of it.
+    // App must actually publish the collapsed state the CSS variable keys off.
+    expect(appTsx).toMatch(/data-inspector-collapsed=\{contextCollapsed \|\| undefined\}/)
+    // T-shape: the BAR (horizontal) is a single element on .shell spanning
+    // left rail + centre, stopping at the inspector's left edge — NOT right:0,
+    // which sliced through the right rail's collapse handle. The rail and top
+    // bar must NOT each draw half of it.
     const shellRule = app.slice(app.indexOf('.shell::before'))
     const shellBlock = shellRule.slice(0, shellRule.indexOf('}'))
     expect(shellBlock).toMatch(/top: var\(--topbar-height\)/)
     expect(shellBlock).toMatch(/left: 0/)
-    expect(shellBlock).toMatch(/right: 0/)
+    expect(shellBlock).toMatch(/right: var\(--inspector-now\)/)
+    // The inspector width tracks its collapsed state (and overlay breakpoint).
+    expect(app).toMatch(/\.shell\[data-inspector-collapsed\] \{\s*--inspector-now: var\(--inspector-collapsed-width\)/)
+    expect(app).toMatch(/@media \(max-width: 1024px\)["\s\S]*?--inspector-now: var\(--inspector-collapsed-width\)/)
     // rail has only the STEM (::after); no ::before horizontal half.
     expect(rail).not.toMatch(/\.rail::before \{/)
     // top bar has no border-bottom half.
