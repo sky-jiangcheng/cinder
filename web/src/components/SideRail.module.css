@@ -20,16 +20,22 @@
   display: flex;
   flex-direction: column;
   padding: calc(10px + var(--window-controls-inset, 0px)) 12px 10px;
-  background: var(--bg-secondary);
-  /* Two chrome lines, both drawn by pseudo-elements so they can meet the
-     top bar's border-bottom exactly:
-       - ::before is a HORIZONTAL rule at --topbar-height, spanning the full
-         rail width. It completes the top bar's bottom border across the left
-         corner (the bar itself only covers the centre column). Without it the
-         rail looked like a slab wedged between the traffic lights and the
-         title row. The solid brand mark sits on top of this line and masks it.
-       - ::after is the vertical divider, starting at that same rule rather
-         than at the button row, so no line rises into the native buttons.
+  /* The top --topbar-height band shares the top bar's --bg-primary so the
+     native button row sees one unbroken white across rail and bar — no
+     vertical colour seam climbing into the traffic lights. Below the rule the
+     rail returns to --bg-secondary; that hard-stop colour change IS the
+     horizontal rule's counterpart on the rail side. */
+  background: linear-gradient(
+    to bottom,
+    var(--bg-primary) 0,
+    var(--bg-primary) var(--topbar-height),
+    var(--bg-secondary) var(--topbar-height),
+    var(--bg-secondary) 100%
+  );
+  /* ::before completes the top bar's bottom border across the left corner;
+     ::after is the vertical divider starting at that same rule, never at the
+     button row. The brand mark sits ABOVE ::before (its own z-index) so the
+     solid seal masks the line it straddles instead of being pierced by it.
      The tooltip and menus live outside the rail's box, so do not clip it. */
   overflow: visible;
   position: relative;
@@ -44,9 +50,7 @@
   right: 0;
   height: 1px;
   background: var(--border-subtle);
-  /* Below the content: the solid brand mark straddles this rule and masks
-     it, so the line appears to run up to the mark and out the other side. */
-  z-index: -1;
+  z-index: 0;
   pointer-events: none;
 }
 
@@ -73,6 +77,11 @@
   align-items: center;
   gap: 9px;
   padding: 2px 6px 14px;
+  /* The solid seal straddles the top-bar rule (z-index 0 on ::before); lift
+     the mark above it so the ink field masks that 1px instead of being drawn
+     through. Being positioned also keeps its own children in this layer. */
+  position: relative;
+  z-index: 1;
   /* The brand mark is a link, so it must not act as a drag handle. */
   --wails-draggable: none;
 }

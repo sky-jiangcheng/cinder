@@ -161,16 +161,35 @@ describe('folded rail chrome', () => {
     expect(divider.slice(0, divider.indexOf('}'))).toMatch(/top: var\(--topbar-height\)/)
   })
 
-  it('runs the top bar rule across the left rail, behind the brand mark', async () => {
+  it('runs the top bar rule across the left rail, BELOW the brand mark', async () => {
     const css = await readCss()
     // The horizontal border-bottom only covers the centre column; ::before
-    // completes it across the rail so no line rises into the traffic lights.
+    // completes it across the rail. A negative z-index here made WebKit paint
+    // the line OVER the seal (piercing the logo), so the rule sits at z-index 0
+    // and .brand is lifted to 1 to mask it.
     const rule = css.slice(css.indexOf('.rail::before'))
     const block = rule.slice(0, rule.indexOf('}'))
     expect(block).toMatch(/top: var\(--topbar-height\)/)
     expect(block).toMatch(/left: 0/)
     expect(block).toMatch(/right: 0/)
-    expect(block).toMatch(/z-index: -1/)
+    expect(block).toMatch(/z-index: 0/)
+    const brand = css.slice(css.indexOf('.brand {'))
+    const brandBlock = brand.slice(0, brand.indexOf('}'))
+    expect(brandBlock).toMatch(/position: relative/)
+    expect(brandBlock).toMatch(/z-index: 1/)
+  })
+
+  it('keeps the native button band the top bar colour, with no vertical seam', async () => {
+    const css = await readCss()
+    // The rail's background is a hard-stop gradient: --bg-primary down to the
+    // top-bar rule, --bg-secondary below. Otherwise the two near-white tokens
+    // meet as a vertical seam rising into the traffic lights.
+    const rail = css.slice(css.indexOf('.rail {'))
+    const railBlock = rail.slice(0, rail.indexOf('}'))
+    expect(railBlock).toMatch(/background: linear-gradient/)
+    expect(railBlock).toMatch(/var\(--bg-primary\) 0/)
+    expect(railBlock).toMatch(/var\(--bg-primary\) var\(--topbar-height\)/)
+    expect(railBlock).toMatch(/var\(--bg-secondary\) var\(--topbar-height\)/)
   })
 
   it('renders the folded tooltip as a floating chip with a pointer and shadow', async () => {
