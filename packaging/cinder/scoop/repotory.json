@@ -4,7 +4,7 @@
   "homepage": "https://github.com/sky-jiangcheng/cinder",
   "license": "MIT",
   "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.56.3/Cinder-2.56.3-windows-amd64.zip",
-  "hash": "sha256:0644431e150dbebbe20c0019887d9b98d8ab025bb0a3904f58d21302bc8f5323",
+  "hash": "sha256:7b272656647c516fafda4ea1cc673d512b1121d9be39bcc225d7e0af3064b9cc",
   "bin": ["cinder.exe", ["cinder.exe", "repotory"]],
   "checkver": {
     "url": "https://api.github.com/repos/sky-jiangcheng/cinder/releases/latest",
