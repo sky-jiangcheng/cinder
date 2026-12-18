@@ -9,9 +9,10 @@
 //   - the fold is remembered per machine.
 
 import { describe, expect, it, vi, beforeEach, beforeAll } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, act } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import i18n from '../i18n'
+import { setRailCollapsed } from '../hooks/railLayout'
 
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>()
@@ -52,6 +53,9 @@ beforeAll(async () => {
 
 beforeEach(() => {
   localStorage.clear()
+  // The fold state is a module store (shared with the top bar's panel switch),
+  // not per-mount state — reset it explicitly between cases.
+  setRailCollapsed(false)
 })
 
 describe('SideRail', () => {
@@ -72,8 +76,10 @@ describe('SideRail', () => {
   })
 
   it('folds to icons, moving the names into the accessible name', () => {
+    // The panel switch lives in the top bar now; here we drive the shared
+    // store and assert the rail's folded rendering.
+    setRailCollapsed(true)
     renderRail()
-    fireEvent.click(screen.getByText('收起导航栏'))
 
     const nav = screen.getByRole('navigation')
     expect(nav.hasAttribute('data-collapsed')).toBe(true)
@@ -84,15 +90,16 @@ describe('SideRail', () => {
   })
 
   it('starts folded when the machine left it folded', () => {
-    localStorage.setItem('repotory:rail-collapsed', '1')
+    setRailCollapsed(true)
     renderRail()
     expect(screen.getByRole('navigation').hasAttribute('data-collapsed')).toBe(true)
   })
 
   it('unfolds again and forgets nothing else', () => {
-    localStorage.setItem('repotory:rail-collapsed', '1')
+    setRailCollapsed(true)
     renderRail()
-    fireEvent.click(screen.getByRole('button', { name: '展开导航栏' }))
+    // Toggling the shared store must re-render subscribers.
+    act(() => setRailCollapsed(false))
     expect(screen.getByRole('navigation').hasAttribute('data-collapsed')).toBe(false)
     expect(localStorage.getItem('repotory:rail-collapsed')).toBe('0')
     expect(screen.getByText('仪表盘')).toBeTruthy()

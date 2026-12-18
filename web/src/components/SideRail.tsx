@@ -25,37 +25,17 @@ import { getUpdateState, subscribeUpdateState } from '../api/updateStatus'
 import { reviewNotifyCount } from '../api/client'
 import { isDigestUnread, loadDigest, onDigestChange, readDigestConfig } from '../api/digest'
 import { getCurrentLanguage, setLanguage } from '../i18n'
+import { useRailCollapsed } from '../hooks/railLayout'
 import s from './SideRail.module.css'
-
-const RAIL_KEY = 'repotory:rail-collapsed'
-
-function readCollapsed(): boolean {
-  try {
-    return localStorage.getItem(RAIL_KEY) === '1'
-  } catch {
-    return false
-  }
-}
 
 export default function SideRail() {
   const { t } = useTranslation()
   const { pathname } = useLocation()
-  const [collapsed, setCollapsed] = useState(readCollapsed)
+  // Fold state is shared with the window bar's panel switch via the store.
+  const collapsed = useRailCollapsed()
   const [langOpen, setLangOpen] = useState(false)
   const langRef = useRef<HTMLDivElement>(null)
   const currentLang = getCurrentLanguage()
-
-  const toggleCollapsed = () => {
-    setCollapsed(prev => {
-      const next = !prev
-      try {
-        localStorage.setItem(RAIL_KEY, next ? '1' : '0')
-      } catch {
-        // A rail that forgets its state is not worth an error.
-      }
-      return next
-    })
-  }
 
   // A newer release exists -> a dot on the Settings icon. The dot is a
   // pointer, not a nag: the Settings → Updates tab carries the detail.
@@ -197,17 +177,6 @@ export default function SideRail() {
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          className={s.item}
-          onClick={toggleCollapsed}
-          aria-label={collapsed ? t('nav.railExpand') : undefined}
-          data-tip={collapsed ? t('nav.railExpand') : t('nav.railCollapse')}
-        >
-          <Icon name="panel-left" size={16} />
-          <span className={s.itemLabel}>{t('nav.railCollapse')}</span>
-        </button>
       </div>
     </nav>
   )

@@ -24,6 +24,60 @@
   --wails-draggable: drag;
 }
 
+/* On macOS the native traffic lights are painted at fixed window coordinates
+   (roughly x=12..72 within the top ~28px). This row now sits flush at the very
+   top — the old 28px empty drag strip was removed — so start the tools after
+   the buttons instead of under them. Non-macOS shells have no such buttons. */
+.bar[data-controls] {
+  padding-left: 80px;
+}
+
+/* Compact navigation tools sharing the title's baseline (qoder-style):
+   panel switch, back, forward. The arrow glyphs are up-arrows rotated into
+   left/right so no new icon has to be registered. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.toolBtn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-tertiary);
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast);
+  --wails-draggable: none;
+}
+
+.toolBtn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.toolSep {
+  width: 1px;
+  height: 16px;
+  margin: 0 4px;
+  background: var(--border-subtle);
+}
+
+.arrowLeft {
+  transform: rotate(-90deg);
+}
+
+.arrowRight {
+  transform: rotate(90deg);
+}
+
 .title {
   display: flex;
   align-items: center;

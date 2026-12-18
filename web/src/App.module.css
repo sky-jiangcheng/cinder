@@ -34,8 +34,8 @@
   min-height: 0;
   min-width: 0;
   /* macOS 隐藏标题栏后，窗口顶部 28px 是原生标题栏的地带：那里点不到
-     webview。整壳共用一个内缩量，把三栏的内容都让到这条带子下面，
-     只有中栏那条空带子保留为 CSS 拖拽面。 */
+     webview。左栏与右栏用这个内缩量把内容让到按钮下方；中栏顶栏贴到
+     最上、靠左侧 padding 让位按钮（见 TopBar 的 [data-controls]）。 */
   --window-controls-inset: 0px;
 }
 
@@ -43,22 +43,14 @@
   --window-controls-inset: 28px;
 }
 
-/* 中栏：顶部一条拖拽带 + 顶栏 + 下面滚动的内容。 */
+/* 中栏：顶栏 + 下面滚动的内容。顶栏自己就是窗口拖拽面（见 TopBar），
+   macOS 下它顶到窗口最上、左侧让出原生按钮的位置，那条曾经空白的
+   28px 拖拽带已并入顶栏。 */
 .mainColumn {
   flex: 1;
   min-width: 0;
   display: flex;
   flex-direction: column;
-}
-
-/* 窗口的拖拽面。macOS 隐藏标题栏后，窗口顶部 28px 要么由系统原生标题栏
-   接管拖拽、要么由这里的 CSS 拖拽带接管——两种情况下用户都从同一条带子
-   拖动窗口，而这条带子不与左栏的交通灯重叠。带子高度与原生标题栏一致，
-   所以两种情形下观感相同；没有窗口按钮的平台这条带子高度为 0。 */
-.titleStrip {
-  flex: none;
-  height: var(--window-controls-inset, 0px);
-  --wails-draggable: drag;
 }
 
 .persistentPage {

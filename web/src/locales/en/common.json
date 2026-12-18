@@ -8,6 +8,8 @@
     "searchPlaceholder": "Search or ask…",
     "railCollapse": "Collapse rail",
     "railExpand": "Expand rail",
+    "goBack": "Go back",
+    "goForward": "Go forward",
     "groups": {
       "workspace": "Workspace",
       "review": "Review",

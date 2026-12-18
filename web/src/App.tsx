@@ -5,7 +5,6 @@ import CommandPalette from './components/CommandPalette'
 import ToastHost, { type ToastItem } from './components/Toast'
 import { listenImportCompleted } from './api/transport'
 import { applyDensity, applyPalette, applyTheme, getStoredDensity, getStoredPalette, getStoredTheme, listenSystemTheme } from './utils/theme'
-import { stripDoubleClick, stripMouseDown } from './utils/windowTitlebar'
 import ErrorBoundary from './components/ErrorBoundary'
 import { getConnectionKind, subscribeConnection, startHealthPoll, isDesktopRuntime } from './api/transport'
 import { startUpdateCheck } from './api/updateStatus'
@@ -238,16 +237,11 @@ function App() {
           <div className={`${s.shell} ${MAC_DESKTOP ? s.shellWithControls : ''}`}>
             <SideRail />
             <div className={s.mainColumn}>
-              <div
-                className={s.titleStrip}
-                aria-hidden="true"
-                onMouseDown={stripMouseDown}
-                onDoubleClick={stripDoubleClick}
-              />
               <TopBar
                 onOpenPalette={() => setPaletteOpen(true)}
                 inspectorCollapsed={contextCollapsed}
                 onToggleInspector={() => toggleContextRail(!contextCollapsed)}
+                windowControls={MAC_DESKTOP}
               />
               <main id="main-content" className={s.mainContent} tabIndex={-1}>
                 <RoutedApp />

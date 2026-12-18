@@ -8,6 +8,8 @@
     "searchPlaceholder": "搜索或提问…",
     "railCollapse": "收起导航栏",
     "railExpand": "展开导航栏",
+    "goBack": "后退",
+    "goForward": "前进",
     "groups": {
       "workspace": "工作区",
       "review": "审查",

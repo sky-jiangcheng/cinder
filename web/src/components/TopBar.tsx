@@ -17,10 +17,11 @@
 // 仪表盘" while the record's own name sat below it — two headings, one of them
 // useless. The bar names the section once; the page names the record.
 
-import { useLocation } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Icon from './Icon'
 import { NAV_GROUPS, entryForPath } from './navEntries'
+import { toggleRailCollapsed, useRailCollapsed } from '../hooks/railLayout'
 import { stripDoubleClick, stripMouseDown } from '../utils/windowTitlebar'
 import s from './TopBar.module.css'
 
@@ -29,11 +30,16 @@ interface Props {
   /** True when the inspector is folded to its handle. */
   inspectorCollapsed: boolean
   onToggleInspector: () => void
+  /** macOS hides the native title bar; the traffic lights sit over the bar's
+      left corner, so the tool row must start after them. */
+  windowControls?: boolean
 }
 
-export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInspector }: Props) {
+export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInspector, windowControls = false }: Props) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const railCollapsed = useRailCollapsed()
   const entry = entryForPath(pathname)
   const title = t(entry.titleKey ?? entry.labelKey)
   const group = NAV_GROUPS.find(g => g.key === entry.group)
@@ -42,9 +48,45 @@ export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInsp
   return (
     <header
       className={s.bar}
+      data-controls={windowControls || undefined}
       onMouseDown={stripMouseDown}
       onDoubleClick={stripDoubleClick}
     >
+      {/* The compact tool row (qoder-style): the native traffic lights are
+          painted at fixed window coordinates on the left, so the tools start
+          after a left inset that keeps clear of them. Everything here shares
+          one baseline with the title. Strips stay draggable; buttons opt out. */}
+      <div className={s.tools}>
+        <button
+          type="button"
+          className={s.toolBtn}
+          onClick={toggleRailCollapsed}
+          aria-label={t(railCollapsed ? 'nav.railExpand' : 'nav.railCollapse')}
+          title={t(railCollapsed ? 'nav.railExpand' : 'nav.railCollapse')}
+        >
+          <Icon name="panel-left" size={16} />
+        </button>
+        <span className={s.toolSep} aria-hidden="true" />
+        <button
+          type="button"
+          className={s.toolBtn}
+          onClick={() => navigate(-1)}
+          aria-label={t('nav.goBack')}
+          title={t('nav.goBack')}
+        >
+          <Icon name="arrow-up" size={16} className={s.arrowLeft} />
+        </button>
+        <button
+          type="button"
+          className={s.toolBtn}
+          onClick={() => navigate(1)}
+          aria-label={t('nav.goForward')}
+          title={t('nav.goForward')}
+        >
+          <Icon name="arrow-up" size={16} className={s.arrowRight} />
+        </button>
+      </div>
+
       <div className={s.title} title={title}>
         <span>{title}</span>
         {group ? <span className={s.titleBadge}>{t(group.labelKey)}</span> : null}

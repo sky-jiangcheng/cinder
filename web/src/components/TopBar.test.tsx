@@ -7,14 +7,15 @@
 // the window's right edge is the way back and the bar draws nothing, so the
 // same panel icon never appears twice on one line.
 
-import { describe, expect, it, vi, beforeAll } from 'vitest'
+import { describe, expect, it, vi, beforeAll, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import i18n from '../i18n'
 
 import TopBar from './TopBar'
+import { setRailCollapsed } from '../hooks/railLayout'
 
-const renderBar = (pathname: string, inspectorCollapsed = true) => {
+const renderBar = (pathname: string, inspectorCollapsed = true, windowControls = false) => {
   const onOpenPalette = vi.fn()
   const onToggleInspector = vi.fn()
   render(
@@ -23,6 +24,7 @@ const renderBar = (pathname: string, inspectorCollapsed = true) => {
         onOpenPalette={onOpenPalette}
         inspectorCollapsed={inspectorCollapsed}
         onToggleInspector={onToggleInspector}
+        windowControls={windowControls}
       />
     </MemoryRouter>,
   )
@@ -31,6 +33,11 @@ const renderBar = (pathname: string, inspectorCollapsed = true) => {
 
 beforeAll(async () => {
   await i18n.changeLanguage('zh-CN')
+})
+
+beforeEach(() => {
+  // The panel switch reads the shared fold store; reset it between cases.
+  setRailCollapsed(false)
 })
 
 describe('TopBar', () => {
@@ -69,5 +76,29 @@ describe('TopBar', () => {
     expect(btn.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(btn)
     expect(onToggleInspector).toHaveBeenCalledTimes(1)
+  })
+
+  it('carries the panel switch and back/forward tools on one row', () => {
+    renderBar('/')
+    // The left rail's fold switch moved here from the rail's own footer.
+    expect(screen.getByRole('button', { name: '收起导航栏' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '后退' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: '前进' })).toBeTruthy()
+  })
+
+  it('marks the bar to inset past the native window buttons on macOS', () => {
+    render(
+      <MemoryRouter>
+        <TopBar
+          onOpenPalette={() => {}}
+          inspectorCollapsed
+          onToggleInspector={() => {}}
+          windowControls
+        />
+      </MemoryRouter>,
+    )
+    // A <header> is exposed as the banner landmark; the data attribute lets
+    // CSS inset the tools past the traffic lights on macOS.
+    expect(screen.getByRole('banner').hasAttribute('data-controls')).toBe(true)
   })
 })
