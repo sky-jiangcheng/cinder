@@ -33,10 +33,28 @@
   align-items: stretch;
   min-height: 0;
   min-width: 0;
+  position: relative;
   /* macOS 隐藏标题栏后，窗口顶部 28px 是原生标题栏的地带：那里点不到
      webview。左栏与右栏用这个内缩量把内容让到按钮下方；中栏顶栏贴到
      最上、靠左侧 padding 让位按钮（见 TopBar 的 [data-controls]）。 */
   --window-controls-inset: 0px;
+}
+
+/* The top bar's rule is ONE line drawn across the whole shell — the bar of
+   the T. It never lives in the rail or the top bar as two pieces that have to
+   be lined up (that拼凑 always left a seam where they met). The rail's own
+   ::after is the stem of the T, dropping from this line. z-index sits above
+   the three columns' backgrounds but below their controls/tooltips. */
+.shell::before {
+  content: '';
+  position: absolute;
+  top: var(--topbar-height);
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border-subtle);
+  z-index: 35;
+  pointer-events: none;
 }
 
 .shellWithControls {

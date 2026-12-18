@@ -20,31 +20,19 @@
   display: flex;
   flex-direction: column;
   /* Start the brand mark 8px BELOW the top-bar rule (--topbar-height), so it
-     never straddles or breaks that line. Expressed off --topbar-height, NOT
-     --window-controls-inset: the latter resolved inconsistently in the Wails
-     webview and left the mark sitting on the line. 56px also clears the
-     ~28px native button band on macOS. */
+     never straddles that line. The rail keeps its own --bg-secondary: the
+     horizontal rule is now ONE element on the shell, and the rail's ::after
+     is the stem of the T — together they frame the work area. The rail need
+     not share the work area's colour. */
   padding: calc(var(--topbar-height) + 8px) 12px 10px;
-  background: var(--bg-primary);
-  /* ::before completes the top bar's bottom border across the left corner as
-     one continuous line; ::after is the vertical divider starting at that same
-     rule, never at the button row. The mark now sits below the line (see the
-     padding above), so no z-index layering is needed. The tooltip and menus
-     live outside the rail's box, so do not clip it. */
+  background: var(--bg-secondary);
+  /* ::after is the stem of the T, dropping from the shell's horizontal rule.
+     No ::before here — that used to be half of a two-piece line stitched to
+     the top bar's border-bottom, which always risked a seam. The tooltip and
+     menus live outside the rail's box, so do not clip it. */
   overflow: visible;
   position: relative;
   z-index: 30;
-}
-
-.rail::before {
-  content: '';
-  position: absolute;
-  top: var(--topbar-height);
-  left: 0;
-  right: 0;
-  height: 1px;
-  background: var(--border-subtle);
-  pointer-events: none;
 }
 
 .rail::after {

@@ -114,7 +114,7 @@ const fsName = 'node:' + 'fs'
 const pathName = 'node:' + 'path'
 const procName = 'node:' + 'process'
 interface NodeFs { readFileSync(p: string, enc: string): string }
-interface NodePath { resolve(...p: string[]): string }
+interface NodePath { resolve(...p: string[]): string; join(...p: string[]): string }
 interface NodeProcess { cwd(): string }
 
 async function readCss(): Promise<string> {
@@ -161,21 +161,26 @@ describe('folded rail chrome', () => {
     expect(divider.slice(0, divider.indexOf('}'))).toMatch(/top: var\(--topbar-height\)/)
   })
 
-  it('runs the top bar rule across the left rail as one unbroken line', async () => {
-    const css = await readCss()
-    // The horizontal border-bottom only covers the centre column; ::before
-    // completes it across the rail. The mark now sits BELOW the line (padding),
-    // so no z-index layering is needed — straddling + masking made the line
-    // look broken and the seal look pierced. Pin: no z-index on either.
-    const rule = css.slice(css.indexOf('.rail::before'))
-    const block = rule.slice(0, rule.indexOf('}'))
-    expect(block).toMatch(/top: var\(--topbar-height\)/)
-    expect(block).toMatch(/left: 0/)
-    expect(block).toMatch(/right: 0/)
-    expect(block).not.toMatch(/z-index:/)
-    const brand = css.slice(css.indexOf('.brand {'))
-    const brandBlock = brand.slice(0, brand.indexOf('}'))
-    expect(brandBlock).not.toMatch(/z-index:/)
+  it('draws the horizontal rule ONCE on the shell — one line, no stitching', async () => {
+    const fs = (await import(/* @vite-ignore */ fsName)) as unknown as NodeFs
+    const path = (await import(/* @vite-ignore */ pathName)) as unknown as NodePath
+    const proc = (await import(/* @vite-ignore */ procName)) as unknown as NodeProcess
+    const dir = path.resolve(proc.cwd(), 'src')
+    const app = fs.readFileSync(path.join(dir, 'App.module.css'), 'utf8')
+    const topbar = fs.readFileSync(path.join(dir, 'components/TopBar.module.css'), 'utf8')
+    const rail = await readCss()
+    // T-shape: the BAR (horizontal) is a single element on .shell spanning the
+    // full width; the rail and top bar must NOT each draw half of it.
+    const shellRule = app.slice(app.indexOf('.shell::before'))
+    const shellBlock = shellRule.slice(0, shellRule.indexOf('}'))
+    expect(shellBlock).toMatch(/top: var\(--topbar-height\)/)
+    expect(shellBlock).toMatch(/left: 0/)
+    expect(shellBlock).toMatch(/right: 0/)
+    // rail has only the STEM (::after); no ::before horizontal half.
+    expect(rail).not.toMatch(/\.rail::before \{/)
+    // top bar has no border-bottom half.
+    const barBlock = topbar.slice(topbar.indexOf('.bar {'), topbar.indexOf('\n}', topbar.indexOf('.bar {')))
+    expect(barBlock).not.toMatch(/border-bottom:/)
   })
 
   it('drops the brand mark below the rule with breathing room', async () => {
@@ -201,17 +206,16 @@ describe('folded rail chrome', () => {
     expect(rule).toMatch(/margin-top: 16px/)
   })
 
-  it('uses one background so the top-bar rule reads as one straight line', async () => {
+  it('keeps the rail its own colour — the T lines, not a colour match, frame the work area', async () => {
     const css = await readCss()
-    // The rail must be the SAME --bg-primary as the top bar and main content,
-    // top to bottom. A two-tone gradient (bg-primary above the rule, secondary
-    // below) made the horizontal rule read as two different whites — "not
-    // straight". The vertical divider alone marks the rail/content boundary.
+    // The rail need not match the work area's bg-primary. With the horizontal
+    // rule drawn once on the shell and the rail's ::after as the stem, the T
+    // frames the work area; a two-tone rail gradient was an earlier failed
+    // attempt to fake that with colour and is gone.
     const rail = css.slice(css.indexOf('.rail {'))
     const railBlock = rail.slice(0, rail.indexOf('}'))
-    expect(railBlock).toMatch(/background: var\(--bg-primary\)/)
+    expect(railBlock).toMatch(/background: var\(--bg-secondary\)/)
     expect(railBlock).not.toMatch(/background: linear-gradient/)
-    expect(railBlock).not.toMatch(/--bg-secondary/)
   })
 
   it('renders the folded tooltip as a floating chip with a pointer and shadow', async () => {

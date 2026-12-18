@@ -18,7 +18,10 @@
   height: var(--topbar-height);
   padding: 0 14px 0 20px;
   background: var(--bg-primary);
-  border-bottom: 1px solid var(--border-subtle);
+  /* No border-bottom here: the rule under this bar is the T's horizontal bar,
+     drawn once across the whole shell (see App.module.css .shell::before).
+     A border on this bar was the other half of a two-piece line that could
+     drift out of line with the rail's half. */
   /* The title bar is hidden on macOS, so this row doubles as the window's
      drag handle. Every control below opts back out. */
   --wails-draggable: drag;
