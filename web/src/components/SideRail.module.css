@@ -20,21 +20,14 @@
   display: flex;
   flex-direction: column;
   /* 28px over the button inset puts the brand mark fully BELOW the top-bar
-     rule (--topbar-height) with breathing room. Straddling the line made the
-     rule look broken and the mark look pierced — one line, mark underneath.
-     The top --topbar-height band shares the top bar's --bg-primary so the
-     native button row sees one unbroken white across rail and bar — no
-     vertical colour seam climbing into the traffic lights. Below the rule the
-     rail returns to --bg-secondary; that hard-stop change IS the line's
-     counterpart on the rail side. */
+     rule (--topbar-height) with breathing room.
+     Background is the SAME --bg-primary as the top bar and the main content,
+     all the way down — a two-tone rail (old gradient: bg-primary above the
+     rule, bg-secondary below) made the horizontal rule read as two segments
+     of different white, i.e. "not straight". The vertical divider (::after)
+     is now the only rail/content boundary. */
   padding: calc(28px + var(--window-controls-inset, 0px)) 12px 10px;
-  background: linear-gradient(
-    to bottom,
-    var(--bg-primary) 0,
-    var(--bg-primary) var(--topbar-height),
-    var(--bg-secondary) var(--topbar-height),
-    var(--bg-secondary) 100%
-  );
+  background: var(--bg-primary);
   /* ::before completes the top bar's bottom border across the left corner as
      one continuous line; ::after is the vertical divider starting at that same
      rule, never at the button row. The mark now sits below the line (see the

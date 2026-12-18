@@ -188,17 +188,17 @@ describe('folded rail chrome', () => {
     expect(railBlock).toMatch(/padding: calc\(28px \+ var\(--window-controls-inset, 0px\)\)/)
   })
 
-  it('keeps the native button band the top bar colour, with no vertical seam', async () => {
+  it('uses one background so the top-bar rule reads as one straight line', async () => {
     const css = await readCss()
-    // The rail's background is a hard-stop gradient: --bg-primary down to the
-    // top-bar rule, --bg-secondary below. Otherwise the two near-white tokens
-    // meet as a vertical seam rising into the traffic lights.
+    // The rail must be the SAME --bg-primary as the top bar and main content,
+    // top to bottom. A two-tone gradient (bg-primary above the rule, secondary
+    // below) made the horizontal rule read as two different whites — "not
+    // straight". The vertical divider alone marks the rail/content boundary.
     const rail = css.slice(css.indexOf('.rail {'))
     const railBlock = rail.slice(0, rail.indexOf('}'))
-    expect(railBlock).toMatch(/background: linear-gradient/)
-    expect(railBlock).toMatch(/var\(--bg-primary\) 0/)
-    expect(railBlock).toMatch(/var\(--bg-primary\) var\(--topbar-height\)/)
-    expect(railBlock).toMatch(/var\(--bg-secondary\) var\(--topbar-height\)/)
+    expect(railBlock).toMatch(/background: var\(--bg-primary\)/)
+    expect(railBlock).not.toMatch(/background: linear-gradient/)
+    expect(railBlock).not.toMatch(/--bg-secondary/)
   })
 
   it('renders the folded tooltip as a floating chip with a pointer and shadow', async () => {
