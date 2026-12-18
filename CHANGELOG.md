@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [2.56.4] - 2026-12-18
+
+### 修复
+- **顶栏横线切穿右侧边栏的折叠 handle**：2.56.3 把 T 字形的横线做成 `.shell::before` 时用了 `right:0`，横线贯穿整个 shell、一路画到右侧 ContextRail，正好从折叠态那个 ⊞ 面板切换图标中部穿过、把它切成上下两半。横线本该是顶栏底边、止于右栏左缘：改为 `right: var(--inspector-now)`，由 App 的 `contextCollapsed` 经 `data-inspector-collapsed` 驱动——展开时 320px、折叠时 28px（正好停在 handle 左缘），右栏自己的 `border-left` 竖线接上；窄屏（≤1024px）右栏变 fixed overlay，横线只避开 28px handle。真机确认 ⊞ 图标完整、横线在竖线处干净终止。守卫测试钉死「横线不越界到右栏 + 状态驱动变量」；全量 631 例、tsc、eslint、品牌/i18n/版本门全绿。
+
 ## [2.56.3] - 2026-12-18
 
 ### 改进
