@@ -151,15 +151,26 @@ describe('folded brand mark', () => {
 })
 
 describe('folded rail chrome', () => {
-  // Two CSS invariants that jsdom cannot compute, pinned against the source.
-  it('starts the right divider below the native window buttons', async () => {
+  // CSS invariants jsdom cannot compute, pinned against the source.
+  it('starts the right divider at the top bar rule, clear of the buttons', async () => {
     const css = await readCss()
     // No border-right from y=0 (it cut through the green traffic light folded);
-    // the divider is a pseudo-element beginning at --window-controls-inset.
-    // Match the declaration form (with colon); the explanatory comment says
-    // "border-right running from y=0" without one and must not trip this.
+    // the divider is a pseudo-element beginning at the top bar's bottom rule.
     expect(css).not.toMatch(/^\.rail \{[^}]*border-right:/m)
-    expect(css).toMatch(/\.rail::after \{[\s\S]*?top: var\(--window-controls-inset, 0px\)/)
+    const divider = css.slice(css.indexOf('.rail::after'))
+    expect(divider.slice(0, divider.indexOf('}'))).toMatch(/top: var\(--topbar-height\)/)
+  })
+
+  it('runs the top bar rule across the left rail, behind the brand mark', async () => {
+    const css = await readCss()
+    // The horizontal border-bottom only covers the centre column; ::before
+    // completes it across the rail so no line rises into the traffic lights.
+    const rule = css.slice(css.indexOf('.rail::before'))
+    const block = rule.slice(0, rule.indexOf('}'))
+    expect(block).toMatch(/top: var\(--topbar-height\)/)
+    expect(block).toMatch(/left: 0/)
+    expect(block).toMatch(/right: 0/)
+    expect(block).toMatch(/z-index: -1/)
   })
 
   it('renders the folded tooltip as a floating chip with a pointer and shadow', async () => {

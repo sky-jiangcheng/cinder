@@ -21,22 +21,39 @@
   flex-direction: column;
   padding: calc(10px + var(--window-controls-inset, 0px)) 12px 10px;
   background: var(--bg-secondary);
-  /* The right divider is drawn by ::after starting BELOW the native window
-     buttons. On macOS the traffic lights are painted at fixed window
-     coordinates; folded, the third (green) button lands right on x=rail width,
-     so a border-right running from y=0 cut straight through it. Beginning the
-     line at --window-controls-inset keeps the whole button row clear of it. */
-  /* The tooltip and the two menus live outside the rail's box, so the rail
-     itself must not clip them. */
+  /* Two chrome lines, both drawn by pseudo-elements so they can meet the
+     top bar's border-bottom exactly:
+       - ::before is a HORIZONTAL rule at --topbar-height, spanning the full
+         rail width. It completes the top bar's bottom border across the left
+         corner (the bar itself only covers the centre column). Without it the
+         rail looked like a slab wedged between the traffic lights and the
+         title row. The solid brand mark sits on top of this line and masks it.
+       - ::after is the vertical divider, starting at that same rule rather
+         than at the button row, so no line rises into the native buttons.
+     The tooltip and menus live outside the rail's box, so do not clip it. */
   overflow: visible;
   position: relative;
   z-index: 30;
 }
 
+.rail::before {
+  content: '';
+  position: absolute;
+  top: var(--topbar-height);
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: var(--border-subtle);
+  /* Below the content: the solid brand mark straddles this rule and masks
+     it, so the line appears to run up to the mark and out the other side. */
+  z-index: -1;
+  pointer-events: none;
+}
+
 .rail::after {
   content: '';
   position: absolute;
-  top: var(--window-controls-inset, 0px);
+  top: var(--topbar-height);
   bottom: 0;
   right: 0;
   width: 1px;
