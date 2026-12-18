@@ -14,13 +14,13 @@ class RepotoryMcp < Formula
 
   if OS.mac? && Hardware::CPU.arm?
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-mcp-#{version}-darwin-arm64.tar.gz"
-    sha256 "c37ac4200bf2ca6ccec0c88932fb5f613abc1586590266a077539d759897c2b7"
+    sha256 "cda4c86e69897681d3753ed41ec0ab68563828fbe32b6f1144933268f05e157c"
   elsif OS.mac? && Hardware::CPU.is_64_bit?
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-mcp-#{version}-darwin-amd64.tar.gz"
-    sha256 "e7e7c9ac7b1bf1f44a86b28835815fdf68a1a889cdf1b1ddc4575fb8ef949ff2"
+    sha256 "5572add8e8101f7977d658b310bc4eaaf035259a7314198dc5ff685c8ec37d44"
   else
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-mcp-#{version}-linux-amd64.tar.gz"
-    sha256 "380e49210c482652d3be07a0f1c778c2300fd81ad7dd91ac3d11707c770a07cb"
+    sha256 "c9136c9c33af946aaa193097af5f5642da1eb83a9aeb25930b039b44e9c847a4"
   end
 
   def install

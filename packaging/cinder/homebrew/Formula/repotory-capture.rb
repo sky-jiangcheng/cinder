@@ -15,13 +15,13 @@ class RepotoryCapture < Formula
 
   if OS.mac? && Hardware::CPU.arm?
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-capture-#{version}-darwin-arm64.tar.gz"
-    sha256 "ffae91eac003902e311372aabea918a970dd59f75d328dd62cec7c887c427d77"
+    sha256 "d2288953ac7ef7f325124aaaab1c52aaf2b7ef4f6fb6c10ba31692b5f0e4bc38"
   elsif OS.mac? && Hardware::CPU.is_64_bit?
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-capture-#{version}-darwin-amd64.tar.gz"
-    sha256 "dd420f24a00207d860a890df6a1b19180a1ba1007fc19efd9df0b8957bba2b8d"
+    sha256 "c0220b77f15bce9ce7b17cf7c449d55b18beca465e78c1279649d14a9fe86dff"
   else
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-capture-#{version}-linux-amd64.tar.gz"
-    sha256 "33eb78dc822127fd76e01baeabe662f69d0ca1dfae27f061525136913ae59278"
+    sha256 "6f3e41ca020741dfa1e4a7b6f061378ffa2dd8b3963b27fe92db3b3cb052ac14"
   end
 
   def install
