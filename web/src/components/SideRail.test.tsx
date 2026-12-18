@@ -161,22 +161,31 @@ describe('folded rail chrome', () => {
     expect(divider.slice(0, divider.indexOf('}'))).toMatch(/top: var\(--topbar-height\)/)
   })
 
-  it('runs the top bar rule across the left rail, BELOW the brand mark', async () => {
+  it('runs the top bar rule across the left rail as one unbroken line', async () => {
     const css = await readCss()
     // The horizontal border-bottom only covers the centre column; ::before
-    // completes it across the rail. A negative z-index here made WebKit paint
-    // the line OVER the seal (piercing the logo), so the rule sits at z-index 0
-    // and .brand is lifted to 1 to mask it.
+    // completes it across the rail. The mark now sits BELOW the line (padding),
+    // so no z-index layering is needed — straddling + masking made the line
+    // look broken and the seal look pierced. Pin: no z-index on either.
     const rule = css.slice(css.indexOf('.rail::before'))
     const block = rule.slice(0, rule.indexOf('}'))
     expect(block).toMatch(/top: var\(--topbar-height\)/)
     expect(block).toMatch(/left: 0/)
     expect(block).toMatch(/right: 0/)
-    expect(block).toMatch(/z-index: 0/)
+    expect(block).not.toMatch(/z-index:/)
     const brand = css.slice(css.indexOf('.brand {'))
     const brandBlock = brand.slice(0, brand.indexOf('}'))
-    expect(brandBlock).toMatch(/position: relative/)
-    expect(brandBlock).toMatch(/z-index: 1/)
+    expect(brandBlock).not.toMatch(/z-index:/)
+  })
+
+  it('drops the brand mark below the rule with breathing room', async () => {
+    const css = await readCss()
+    // rail padding-top = 28px + window-controls-inset. With the topbar rule at
+    // --topbar-height (48px) and the inset at 28px, the mark's top lands at
+    // 28+28 = 56px — 8px below the line, no overlap. Straddling was the bug.
+    const rail = css.slice(css.indexOf('.rail {'))
+    const railBlock = rail.slice(0, rail.indexOf('}'))
+    expect(railBlock).toMatch(/padding: calc\(28px \+ var\(--window-controls-inset, 0px\)\)/)
   })
 
   it('keeps the native button band the top bar colour, with no vertical seam', async () => {

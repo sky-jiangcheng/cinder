@@ -9,7 +9,7 @@
 ## [2.56.3] - 2026-12-18
 
 ### 改进
-- **顶部改成 qoder 式紧凑工具行**：用户反馈「知识库对话台」标题上方那条 28px 空白拖拽带又高又空。 macOS 隐藏标题栏后，红黄绿按钮由系统画在窗口左上角固定坐标、webview 那块点不到——原先为此单空一条 `.titleStrip`，再把 48px 标题栏压在它下面，两叠共 76px。现在删掉空带、标题栏顶到窗口最上，`[data-controls]` 下左侧 padding 让出按钮位置，把「面板切换（折叠左栏）+ 后退 + 前进 + 标题 + ⌘K」收进同一条基线，顶部净省 28px。左栏折叠状态由新 `hooks/railLayout` store 与顶栏面板开关共享（localStorage 键不变），左栏底部那个重复的折叠按钮随之移除。前进/后退用路由 `navigate(±1)`，箭头由 up 图标 CSS 旋转得到、不新增图标。随后按用户反馈再把顶栏那条 `border-bottom` 横线向左贯通到窗口最左：左栏用 `.rail::before` 在 `--topbar-height` 处补一段同色横线，右缘竖线 `.rail::after` 起点从按钮下方下移到这条横线——整条顶栏底边连贯，左栏不再像插进三个按钮中间。真机又暴露两处：横线打穿 logo、左栏 bg-secondary 与顶栏 bg-primary 两种白在按钮行形成竖色块缝。改为左栏背景用硬停止渐变让按钮行那段与顶栏同为 bg-primary（缝消失、与横线以下的 bg-secondary 分界正好落在线上），横线用 `z-index:0` 且 `.brand` 抬到 `z-index:1` 让实心印章盖住线——不用负层级（WebKit 下负 z-index 反把线画到 logo 上方）。i18n 中英补齐；全量 629 例、tsc、eslint、品牌/i18n/版本门全绿。
+- **顶部改成 qoder 式紧凑工具行**：用户反馈「知识库对话台」标题上方那条 28px 空白拖拽带又高又空。 macOS 隐藏标题栏后，红黄绿按钮由系统画在窗口左上角固定坐标、webview 那块点不到——原先为此单空一条 `.titleStrip`，再把 48px 标题栏压在它下面，两叠共 76px。现在删掉空带、标题栏顶到窗口最上，`[data-controls]` 下左侧 padding 让出按钮位置，把「面板切换（折叠左栏）+ 后退 + 前进 + 标题 + ⌘K」收进同一条基线，顶部净省 28px。左栏折叠状态由新 `hooks/railLayout` store 与顶栏面板开关共享（localStorage 键不变），左栏底部那个重复的折叠按钮随之移除。前进/后退用路由 `navigate(±1)`，箭头由 up 图标 CSS 旋转得到、不新增图标。随后按用户反馈再把顶栏那条 `border-bottom` 横线向左贯通到窗口最左：左栏用 `.rail::before` 在 `--topbar-height` 处补一段同色横线，右缘竖线 `.rail::after` 起点从按钮下方下移到这条横线——整条顶栏底边连贯，左栏不再像插进三个按钮中间。真机又暴露两处：横线打穿 logo、左栏 bg-secondary 与顶栏 bg-primary 两种白在按钮行形成竖色块缝。左栏背景改用硬停止渐变让按钮行那段与顶栏同为 bg-primary（缝消失、与横线以下的 bg-secondary 分界正好落在线上）。logo 与横线的关系反复调了几次才对：一开始让 logo 骑在线上再用 z-index 盖/垫，结果线看着断、logo 像被穿；最终正解是**不重叠**——rail padding-top 提到 `28px + inset`，让 logo 完整落在横线（--topbar-height）下方 8px，横线则一条贯通不打断，z-index 那套全删。i18n 中英补齐；全量 630 例、tsc、eslint、品牌/i18n/版本门全绿。
 
 ## [2.56.2] - 2026-12-18
 
