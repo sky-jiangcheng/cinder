@@ -12,6 +12,7 @@ vi.mock('../../api/client', async (importOriginal) => {
     reassignLandingNotes: vi.fn(),
     deleteLandingProject: vi.fn(),
     getProjects: vi.fn(),
+    listNotes: vi.fn(),
   }
 })
 
@@ -33,8 +34,8 @@ vi.mock('../../hooks/useToast', () => ({
 }))
 
 import {
-  listOrganizeGroups, reassignLandingNotes, deleteLandingProject, getProjects,
-  type OrganizeGroup,
+  listOrganizeGroups, reassignLandingNotes, deleteLandingProject, getProjects, listNotes,
+  type OrganizeGroup, type Note,
 } from '../../api/client'
 import KnowledgeOrganize, { nestingParent } from './KnowledgeOrganize'
 
@@ -42,6 +43,24 @@ const mockListGroups = vi.mocked(listOrganizeGroups)
 const mockReassign = vi.mocked(reassignLandingNotes)
 const mockDelete = vi.mocked(deleteLandingProject)
 const mockGetProjects = vi.mocked(getProjects)
+const mockListNotes = vi.mocked(listNotes)
+
+const note = (over: Partial<Note> = {}): Note => ({
+  id: 7,
+  project_id: 1,
+  title: '重试策略',
+  content: '## 背景\n\n上游 503 时退避重试三次。',
+  tags: '',
+  kind: 'knowledge',
+  pinned: false,
+  source: 'import:codex',
+  topic_id: 0,
+  sort_order: 0,
+  created_at: '',
+  updated_at: '',
+  version: 1,
+  ...over,
+} as Note)
 
 const group = (over: Partial<OrganizeGroup> = {}): OrganizeGroup => ({
   project_id: 1,
@@ -179,5 +198,54 @@ describe('KnowledgeOrganize', () => {
     const toastArg = mockToast.mock.calls[0][0]
     expect(toastArg.title).toContain('CodeStat')
     expect(toastArg.message).toContain('11')
+  })
+
+  it('expands a bucket into a note list, each entry deep-linking to /note/:id', async () => {
+    mockListGroups.mockResolvedValue([
+      group({ project_id: 1, name: 'CodeStat', note_count: 2 }),
+    ])
+    mockListNotes.mockResolvedValue([
+      note({ id: 7, title: '重试策略', content: '## 背景\n\n上游 503 退避重试。' }),
+      note({ id: 8, title: '网关设计', kind: 'log', content: 'session log body' }),
+    ])
+
+    renderReady(<KnowledgeOrganize />)
+
+    const view = await screen.findByText('查看笔记')
+    view.click()
+
+    // The binding is called with the bucket id; the list renders titles and a
+    // plain-text snippet (markdown heading stripped), and each row links out.
+    await waitFor(() => expect(mockListNotes).toHaveBeenCalledWith(1))
+    expect(await screen.findByText('重试策略')).toBeTruthy()
+    expect(screen.getByText('网关设计')).toBeTruthy()
+    expect(screen.queryByText(/## 背景/)).toBeNull()
+    const links = screen.getAllByRole('link') as HTMLAnchorElement[]
+    expect(links.map(a => a.getAttribute('href')).sort()).toEqual(['/note/7', '/note/8'])
+    // kind=log rows get a provenance badge so the user knows what they are.
+    expect(screen.getByText('会话日志')).toBeTruthy()
+  })
+
+  it('collapses on second click without re-fetching', async () => {
+    mockListGroups.mockResolvedValue([group({ project_id: 1, note_count: 1 })])
+    mockListNotes.mockResolvedValue([note()])
+
+    renderReady(<KnowledgeOrganize />)
+    ;(await screen.findByText('查看笔记')).click()
+    await screen.findByText('重试策略')
+    ;(await screen.findByText('收起笔记')).click()
+
+    expect(mockListNotes).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(screen.queryByText('重试策略')).toBeNull())
+  })
+
+  it('shows an empty hint when the bucket holds no readable notes', async () => {
+    mockListGroups.mockResolvedValue([group({ project_id: 1, note_count: 1 })])
+    mockListNotes.mockResolvedValue([])
+
+    renderReady(<KnowledgeOrganize />)
+    ;(await screen.findByText('查看笔记')).click()
+
+    expect(await screen.findByText('这个占位里没有笔记。')).toBeTruthy()
   })
 })

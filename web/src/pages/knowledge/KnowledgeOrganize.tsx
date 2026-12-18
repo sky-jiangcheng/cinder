@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import {
-  listOrganizeGroups, reassignLandingNotes, deleteLandingProject, getProjects,
-  type OrganizeGroup, type Project,
+  listOrganizeGroups, reassignLandingNotes, deleteLandingProject, getProjects, listNotes,
+  type OrganizeGroup, type Project, type Note,
 } from '../../api/client'
 import { useConfirmClick } from '../../hooks/useConfirmClick'
 import { useToast } from '../../hooks/useToast'
+import { stripMarkdown, parseTags } from '../../utils/markdown'
 import ErrorBanner from '../../components/ErrorBanner'
 import Icon from '../../components/Icon'
 import s from './KnowledgeOrganize.module.css'
@@ -47,6 +49,36 @@ function KnowledgeOrganize({ onPendingChange }: { onPendingChange?: (n: number) 
   const [busy, setBusy] = useState<number | null>(null)
   // Per-group chosen reassign target; 0 = none selected.
   const [targets, setTargets] = useState<Record<number, number>>({})
+  // The one expanded bucket and the notes lazily read for it. A person decides
+  // what to do with a bucket only after seeing WHAT is inside — a bare "11 notes"
+  // count gives them nothing to judge by. listNotes(projectId) is never kind-
+  // filtered (that happens in the knowledge grid's view layer), so session logs
+  // and handoffs parked here show up too; every row deep-links to /note/:id.
+  const [expanded, setExpanded] = useState<number | null>(null)
+  const [notes, setNotes] = useState<Note[]>([])
+  const [notesLoading, setNotesLoading] = useState(false)
+  const [notesError, setNotesError] = useState('')
+
+  const collapseNotes = useCallback(() => {
+    setExpanded(null)
+    setNotes([])
+    setNotesError('')
+  }, [])
+
+  const toggleNotes = useCallback((g: OrganizeGroup) => {
+    if (expanded === g.project_id) {
+      collapseNotes()
+      return
+    }
+    setExpanded(g.project_id)
+    setNotes([])
+    setNotesError('')
+    setNotesLoading(true)
+    listNotes(g.project_id)
+      .then(setNotes)
+      .catch(e => setNotesError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setNotesLoading(false))
+  }, [expanded, collapseNotes])
 
   const load = useCallback(() => {
     // State changes happen only in the promise callbacks, never synchronously in
@@ -101,6 +133,7 @@ function KnowledgeOrganize({ onPendingChange }: { onPendingChange?: (n: number) 
     setBusy(g.project_id)
     try {
       const moved = await reassignLandingNotes(g.project_id, target)
+      if (expanded === g.project_id) collapseNotes()
       await load()
       // Silence looked like a no-op: the row stayed, only its count changed, and
       // the user had no way to tell the move happened (2026-10-21 smoke test).
@@ -146,6 +179,7 @@ function KnowledgeOrganize({ onPendingChange }: { onPendingChange?: (n: number) 
       // an emptied placeholder is dropped without the flag.
       const hadNotes = g.note_count > 0
       await deleteLandingProject(g.project_id, hadNotes)
+      if (expanded === g.project_id) collapseNotes()
       await load()
       toast({
         kind: 'success',
@@ -190,6 +224,11 @@ function KnowledgeOrganize({ onPendingChange }: { onPendingChange?: (n: number) 
               onPickTarget={id => setTargets(prev => ({ ...prev, [g.project_id]: id }))}
               onReassign={() => void doReassign(g)}
               onDelete={() => void doDelete(g)}
+              expanded={expanded === g.project_id}
+              notes={expanded === g.project_id ? notes : []}
+              notesLoading={expanded === g.project_id && notesLoading}
+              notesError={expanded === g.project_id ? notesError : ''}
+              onToggleNotes={() => toggleNotes(g)}
               t={t}
             />
           ))}
@@ -200,7 +239,8 @@ function KnowledgeOrganize({ onPendingChange }: { onPendingChange?: (n: number) 
 }
 
 function OrganizeRow({
-  group, parent, options, target, busy, onPickTarget, onReassign, onDelete, t,
+  group, parent, options, target, busy, onPickTarget, onReassign, onDelete,
+  expanded, notes, notesLoading, notesError, onToggleNotes, t,
 }: {
   group: OrganizeGroup
   parent?: OrganizeGroup
@@ -210,6 +250,11 @@ function OrganizeRow({
   onPickTarget: (id: number) => void
   onReassign: () => void
   onDelete: () => void
+  expanded: boolean
+  notes: Note[]
+  notesLoading: boolean
+  notesError: string
+  onToggleNotes: () => void
   t: (key: string, opts?: Record<string, unknown>) => string
 }) {
   const isDefault = group.kind === 'default'
@@ -243,6 +288,19 @@ function OrganizeRow({
       </div>
 
       <div className={s.rowActions}>
+        {group.note_count > 0 && (
+          <button
+            type="button"
+            className={`btn btn-sm ${expanded ? 'btn-primary' : ''}`}
+            aria-expanded={expanded}
+            onClick={onToggleNotes}
+          >
+            <Icon name={expanded ? 'arrow-up' : 'arrow-down'} size={13} />
+            {expanded
+              ? t('knowledge.organizeHideNotes', { defaultValue: '收起笔记' })
+              : t('knowledge.organizeViewNotes', { defaultValue: '查看笔记' })}
+          </button>
+        )}
         {group.note_count > 0 && (
           <>
             <select
@@ -278,6 +336,35 @@ function OrganizeRow({
           </button>
         )}
       </div>
+
+      {expanded && (
+        <div className={s.notesPanel}>
+          {notesLoading ? (
+            <p className={s.notesHint}>{t('knowledge.organizeNotesLoading', { defaultValue: '正在读取笔记…' })}</p>
+          ) : notesError ? (
+            <p className={s.notesError}>{notesError}</p>
+          ) : notes.length === 0 ? (
+            <p className={s.notesHint}>{t('knowledge.organizeNotesEmpty', { defaultValue: '这个占位里没有笔记。' })}</p>
+          ) : (
+            <ul className={s.notesList}>
+              {notes.map(n => (
+                <li key={n.id} className={s.noteItem}>
+                  <Link to={`/note/${n.id}`} className={s.noteLink}>
+                    <span className={s.noteTitle}>{n.title || t('home.conversationTitle', { defaultValue: '无标题笔记' })}</span>
+                    {n.kind === 'log' && (
+                      <span className={`badge ${s.noteKind}`}>{t('knowledge.organizeNoteKindLog', { defaultValue: '会话日志' })}</span>
+                    )}
+                    {(n.kind === 'handoff' || parseTags(n.tags).includes('handoff')) && (
+                      <span className={`badge ${s.noteKind}`}>{t('knowledge.organizeNoteKindHandoff', { defaultValue: '会话交接' })}</span>
+                    )}
+                    <span className={s.noteSnippet}>{stripMarkdown(n.content, 100)}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -76,3 +76,82 @@
 .badgePlaceholder.badgePlaceholder { background: var(--info-soft); color: var(--info); }
 .badgeDefault.badgeDefault { background: var(--bg-secondary); color: var(--text-secondary); border: 1px solid var(--border-subtle); }
 .badgeGone.badgeGone { background: var(--warning-soft); color: var(--warning); }
+
+/* Inline note list — a bucket is only actionable once a person can SEE what is
+   inside it. Sits on its own line under the row (the row is a wrapping flex).
+   Every entry deep-links to the note's own page (ADR-0078). */
+.notesPanel {
+  flex-basis: 100%;
+  margin-top: 4px;
+  padding: 8px 4px 2px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.notesHint {
+  color: var(--text-muted);
+  font-size: 12px;
+  margin: 2px 0;
+}
+
+.notesError {
+  color: var(--text-danger);
+  font-size: 12px;
+  margin: 2px 0;
+}
+
+.notesList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.noteItem {
+  min-width: 0;
+}
+
+.noteLink {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  text-decoration: none;
+  color: inherit;
+}
+
+.noteLink:hover {
+  background: var(--bg-secondary);
+}
+
+.noteTitle {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.noteKind.noteKind {
+  font-size: 10px;
+  padding: 0 5px;
+  background: var(--bg-secondary);
+  color: var(--text-secondary);
+}
+
+.noteSnippet {
+  flex-basis: 100%;
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
