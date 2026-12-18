@@ -6,6 +6,13 @@
 
 ## [Unreleased]
 
+## [2.56.2] - 2026-12-18
+
+### 修复
+- **对话台代码块在浅色主题下几乎看不清**：用户反馈回答里的代码文字发白、注释融进背景。根因是 `markdown.ts` 无差别 import 了 `github.css` 与 `github-dark.css`，后者的暗色字色整批覆盖前者，而代码块背景是 `transparent`——浅底配浅字。移除两个第三方主题 import，改为在 `markdown.css` 用 `--code-*` 语义变量给 hljs token 上色，明暗两套随 `data-theme` 切换；hljs 只产出 span 类，颜色归我们。新增守卫钉死「不再 import 主题 CSS + 明暗 token 齐全」。
+- **收起导航栏后底部多出一条横向滚动条**：`.groups` 只写 `overflow-y:auto`，浏览器把 `overflow-x` 也计算成 `auto`，折叠态 tooltip 的 `::after`（`left:calc(100% + 10px)`）撑宽滚动区，画出一条横向滚动条；那条「移动才出现」的纵向滚动条也随之而来。折叠态本就只有九个图标、无需滚动，改为 `overflow:visible` 去掉滚动容器——横竖两条一起消失，tooltip 也不再被裁（`clip/hidden` 在 `overflow-y:auto` 下会被强制成 `hidden`、切掉 tooltip，故不用）。展开态保留滚动以适配矮窗口。
+- **收起态左上角的深色 logo 方块显得突兀**：折叠后的图标轨道里，22px 实心印章紧贴原生窗口按钮下方，视觉重量过重、与线性导航图标不搭。折叠态把 `BrandMark` 降到 16px——进入其既有的 glyph-only 档，只画绳结、用 accent 墨色作低调品牌锚点；展开态保留完整印章。不改动收起按钮位置。参考 qoder 收起态「克制的统一图标轨道」观感。
+
 ## [2.56.1] - 2026-12-18
 
 ### 修复
