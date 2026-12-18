@@ -131,14 +131,34 @@ describe('folded rail scroll containers', () => {
 })
 
 describe('folded brand mark', () => {
-  // BrandMark already pins 16px = glyph-only knot, 22px = solid seal. Pin the
-  // wiring here: folded drops to 16 so the rail is a calm icon track, not a
-  // heavy block under the native window buttons.
-  it('switches the mark to the 16px glyph when collapsed', async () => {
+  // BrandMark pins 16px = glyph-only knot (too faint folded, user report),
+  // anything above = solid seal. Pin the wiring: folded uses a 20px seal —
+  // present as a brand anchor, a step under the unfolded 22px.
+  it('uses a 20px solid seal folded, 22px unfolded', async () => {
     const fs = (await import(/* @vite-ignore */ fsName)) as unknown as NodeFs
     const path = (await import(/* @vite-ignore */ pathName)) as unknown as NodePath
     const proc = (await import(/* @vite-ignore */ procName)) as unknown as NodeProcess
     const src = fs.readFileSync(path.resolve(proc.cwd(), 'src/components/SideRail.tsx'), 'utf8')
-    expect(src).toMatch(/size=\{collapsed \? 16 : 22\}/)
+    expect(src).toMatch(/size=\{collapsed \? 20 : 22\}/)
+  })
+})
+
+describe('folded rail chrome', () => {
+  // Two CSS invariants that jsdom cannot compute, pinned against the source.
+  it('starts the right divider below the native window buttons', async () => {
+    const css = await readCss()
+    // No border-right from y=0 (it cut through the green traffic light folded);
+    // the divider is a pseudo-element beginning at --window-controls-inset.
+    // Match the declaration form (with colon); the explanatory comment says
+    // "border-right running from y=0" without one and must not trip this.
+    expect(css).not.toMatch(/^\.rail \{[^}]*border-right:/m)
+    expect(css).toMatch(/\.rail::after \{[\s\S]*?top: var\(--window-controls-inset, 0px\)/)
+  })
+
+  it('renders the folded tooltip as a floating chip with a pointer and shadow', async () => {
+    const css = await readCss()
+    const tip = css.slice(css.indexOf('.rail[data-collapsed] .item::after'))
+    expect(tip).toMatch(/box-shadow: var\(--shadow-md\)/)
+    expect(css).toMatch(/\.rail\[data-collapsed\] \.item::before \{[\s\S]*?clip-path: polygon/)
   })
 })

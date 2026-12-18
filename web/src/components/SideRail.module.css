@@ -21,12 +21,27 @@
   flex-direction: column;
   padding: calc(10px + var(--window-controls-inset, 0px)) 12px 10px;
   background: var(--bg-secondary);
-  border-right: 1px solid var(--border-subtle);
+  /* The right divider is drawn by ::after starting BELOW the native window
+     buttons. On macOS the traffic lights are painted at fixed window
+     coordinates; folded, the third (green) button lands right on x=rail width,
+     so a border-right running from y=0 cut straight through it. Beginning the
+     line at --window-controls-inset keeps the whole button row clear of it. */
   /* The tooltip and the two menus live outside the rail's box, so the rail
      itself must not clip them. */
   overflow: visible;
   position: relative;
   z-index: 30;
+}
+
+.rail::after {
+  content: '';
+  position: absolute;
+  top: var(--window-controls-inset, 0px);
+  bottom: 0;
+  right: 0;
+  width: 1px;
+  background: var(--border-subtle);
+  pointer-events: none;
 }
 
 .rail[data-collapsed] {
@@ -67,13 +82,6 @@
 
 .rail[data-collapsed] .brandName {
   display: none;
-}
-
-/* Folded, the mark is the glyph-only knot (16px), which takes currentColor.
-   Accent ink makes it a quiet brand anchor against the line icons without
-   the heavy solid seal the 22px size would draw under the window buttons. */
-.rail[data-collapsed] .brandMark {
-  color: var(--accent);
 }
 
 .groups {
@@ -186,20 +194,44 @@
 }
 
 /* Hover label, folded only. Unfolded the name is already on screen, and a
-   tooltip repeating it is noise. */
+   tooltip repeating it is noise.
+   Shaped like a small floating tip (qoder-style): a dark rounded chip with a
+   soft shadow and a little pointer aimed at the icon, hugging the rail edge.
+   The old version floated 10px out with no shadow or arrow and sat under the
+   page title, so it read as a stray grey button in the main content rather
+   than a tooltip. */
 .rail[data-collapsed] .item::after {
   content: attr(data-tip);
   position: absolute;
-  left: calc(100% + 10px);
+  left: calc(100% + 8px);
   top: 50%;
-  transform: translateY(-50%) translateX(-4px);
-  padding: 4px 9px;
-  border-radius: var(--radius-sm);
-  background: var(--text-primary);
-  color: var(--bg-primary);
+  transform: translateY(-50%) translateX(-3px);
+  padding: 5px 10px;
+  border-radius: var(--radius-md);
+  background: #2b2926;
+  color: #f7f4ee;
   font-size: 12px;
   line-height: 1.4;
   white-space: nowrap;
+  box-shadow: var(--shadow-md);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--transition-fast), transform var(--transition-fast);
+  z-index: 60;
+}
+
+/* The pointer: a small triangle on the chip's left edge, aimed at the icon.
+   Painted with a clip-path so it needs no border-colour juggling. */
+.rail[data-collapsed] .item::before {
+  content: '';
+  position: absolute;
+  left: calc(100% + 3px);
+  top: 50%;
+  width: 7px;
+  height: 10px;
+  transform: translateY(-50%) translateX(-3px);
+  background: #2b2926;
+  clip-path: polygon(100% 0, 100% 100%, 0 50%);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--transition-fast), transform var(--transition-fast);
@@ -207,7 +239,9 @@
 }
 
 .rail[data-collapsed] .item:hover::after,
-.rail[data-collapsed] .item:focus-visible::after {
+.rail[data-collapsed] .item:focus-visible::after,
+.rail[data-collapsed] .item:hover::before,
+.rail[data-collapsed] .item:focus-visible::before {
   opacity: 1;
   transform: translateY(-50%) translateX(0);
 }
