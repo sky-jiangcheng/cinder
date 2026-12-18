@@ -7,8 +7,13 @@ import DOMPurify from 'dompurify'
 import hljs from 'highlight.js/lib/common'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import 'highlight.js/styles/github.css'
-import 'highlight.js/styles/github-dark.css'
+// No highlight.js theme stylesheet here on purpose. Both github.css and
+// github-dark.css were imported unconditionally; the dark one loaded last and
+// overwrote every token colour with its light-on-dark palette. Our code block
+// background is transparent (see markdown.css), so on the light theme those
+// pale token colours landed on a pale background and the code was unreadable.
+// Token colours now live in markdown.css as --code-* variables that follow
+// [data-theme]; hljs only supplies the span classes.
 import { iconMarkup, type IconName } from '../components/Icon'
 
 // Mermaid is by far the heaviest dependency (its diagram engines are several

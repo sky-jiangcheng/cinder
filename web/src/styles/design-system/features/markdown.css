@@ -38,7 +38,73 @@
 .markdown-body .callout-content { font-size: 0.9em; }
 .markdown-body .callout-content p { margin: 0.3em 0; }
 
-/* Code highlighting */
+/* Code highlighting.
+   Token colours are OUR variables, not a bundled highlight.js theme: importing
+   github.css + github-dark.css unconditionally let the dark palette overwrite
+   the light one, so pale tokens sat on our transparent (pale) code background
+   and became unreadable. hljs still emits the span classes; we only paint them,
+   and the values follow [data-theme] just like every other ink token. */
+.markdown-body {
+  --code-keyword: #d73a49;   /* keywords, doctags, template vars */
+  --code-entity: #6f42c1;    /* titles, class/function names */
+  --code-constant: #005cc5;  /* attrs, numbers, operators, variables */
+  --code-string: #032f62;    /* strings & regexps */
+  --code-builtin: #e36209;   /* built-ins, symbols */
+  --code-comment: #6a737d;   /* comments, code, formulas */
+  --code-tag: #22863a;       /* tag names, quotes, selectors */
+  --code-subst: #24292e;     /* plain substitution / default ink */
+}
+[data-theme="dark"] .markdown-body {
+  --code-keyword: #ff7b72;
+  --code-entity: #d2a8ff;
+  --code-constant: #79c0ff;
+  --code-string: #a5d6ff;
+  --code-builtin: #ffa657;
+  --code-comment: #8b949e;
+  --code-tag: #7ee787;
+  --code-subst: #c9d1d9;
+}
+.markdown-body .hljs-doctag,
+.markdown-body .hljs-keyword,
+.markdown-body .hljs-meta .hljs-keyword,
+.markdown-body .hljs-template-tag,
+.markdown-body .hljs-template-variable,
+.markdown-body .hljs-type,
+.markdown-body .hljs-variable.language_ { color: var(--code-keyword); }
+.markdown-body .hljs-title,
+.markdown-body .hljs-title.class_,
+.markdown-body .hljs-title.class_.inherited__,
+.markdown-body .hljs-title.function_ { color: var(--code-entity); }
+.markdown-body .hljs-attr,
+.markdown-body .hljs-attribute,
+.markdown-body .hljs-literal,
+.markdown-body .hljs-meta,
+.markdown-body .hljs-number,
+.markdown-body .hljs-operator,
+.markdown-body .hljs-variable,
+.markdown-body .hljs-selector-attr,
+.markdown-body .hljs-selector-class,
+.markdown-body .hljs-selector-id { color: var(--code-constant); }
+.markdown-body .hljs-regexp,
+.markdown-body .hljs-string,
+.markdown-body .hljs-meta .hljs-string { color: var(--code-string); }
+.markdown-body .hljs-built_in,
+.markdown-body .hljs-symbol { color: var(--code-builtin); }
+.markdown-body .hljs-comment,
+.markdown-body .hljs-code,
+.markdown-body .hljs-formula { color: var(--code-comment); }
+.markdown-body .hljs-name,
+.markdown-body .hljs-quote,
+.markdown-body .hljs-selector-tag,
+.markdown-body .hljs-selector-pseudo { color: var(--code-tag); }
+.markdown-body .hljs-subst { color: var(--code-subst); }
+.markdown-body .hljs-section { color: var(--code-constant); font-weight: bold; }
+.markdown-body .hljs-bullet { color: var(--code-builtin); }
+.markdown-body .hljs-emphasis { font-style: italic; }
+.markdown-body .hljs-strong { font-weight: bold; }
+.markdown-body .hljs-addition { color: var(--code-tag); background-color: rgba(40, 167, 69, 0.12); }
+.markdown-body .hljs-deletion { color: var(--code-keyword); background-color: rgba(179, 29, 40, 0.10); }
+
 .markdown-body pre {
   position: relative;
   border-radius: var(--radius-md);
@@ -49,7 +115,7 @@
   overflow-x: auto;
   padding: 16px;
   background: transparent !important;
-  color: inherit;
+  color: var(--code-subst);
 }
 .markdown-body pre code.hljs::before {
   content: attr(data-language, 'code');

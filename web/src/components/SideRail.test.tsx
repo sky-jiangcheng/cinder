@@ -97,4 +97,48 @@ describe('SideRail', () => {
     expect(localStorage.getItem('repotory:rail-collapsed')).toBe('0')
     expect(screen.getByText('仪表盘')).toBeTruthy()
   })
+
+})
+
+// Read CSS through a runtime-assembled dynamic import so tsc needs no
+// @types/node (this project does not depend on it). Same pattern as
+// styles/semanticInk.test.ts.
+const fsName = 'node:' + 'fs'
+const pathName = 'node:' + 'path'
+const procName = 'node:' + 'process'
+interface NodeFs { readFileSync(p: string, enc: string): string }
+interface NodePath { resolve(...p: string[]): string }
+interface NodeProcess { cwd(): string }
+
+async function readCss(): Promise<string> {
+  const fs = (await import(/* @vite-ignore */ fsName)) as unknown as NodeFs
+  const path = (await import(/* @vite-ignore */ pathName)) as unknown as NodePath
+  const proc = (await import(/* @vite-ignore */ procName)) as unknown as NodeProcess
+  return fs.readFileSync(path.resolve(proc.cwd(), 'src/components/SideRail.module.css'), 'utf8')
+}
+
+describe('folded rail scroll containers', () => {
+  // jsdom does not resolve the CSS cascade for computed overflow, so this
+  // invariant is pinned against the stylesheet text. With overflow-y:auto the
+  // browser computes overflow-x:auto too, and the folded tooltip's ::after
+  // widened the scroll area into a stray horizontal bar; clip/hidden is not an
+  // option (it cuts the tooltip). The fix drops the scroll container in the
+  // folded state entirely.
+  it('drops the .groups scroller when folded instead of clipping the tooltip', async () => {
+    const css = await readCss()
+    expect(css).toMatch(/\.rail\[data-collapsed\] \.groups \{[\s\S]*?overflow: visible/)
+  })
+})
+
+describe('folded brand mark', () => {
+  // BrandMark already pins 16px = glyph-only knot, 22px = solid seal. Pin the
+  // wiring here: folded drops to 16 so the rail is a calm icon track, not a
+  // heavy block under the native window buttons.
+  it('switches the mark to the 16px glyph when collapsed', async () => {
+    const fs = (await import(/* @vite-ignore */ fsName)) as unknown as NodeFs
+    const path = (await import(/* @vite-ignore */ pathName)) as unknown as NodePath
+    const proc = (await import(/* @vite-ignore */ procName)) as unknown as NodeProcess
+    const src = fs.readFileSync(path.resolve(proc.cwd(), 'src/components/SideRail.tsx'), 'utf8')
+    expect(src).toMatch(/size=\{collapsed \? 16 : 22\}/)
+  })
 })

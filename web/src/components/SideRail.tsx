@@ -113,7 +113,12 @@ export default function SideRail() {
           surface is the strip above the centre column, so the corner that
           holds the native window buttons stays free of webview handles. */}
       <Link to="/" className={s.brand} aria-label={t('nav.home')}>
-        <BrandMark size={22} className={s.brandMark} />
+        {/* Folded, the rail is a calm icon track. A 22px solid ink seal sits
+            heavy right under the native window buttons and reads as a block
+            next to the line icons. At 16px BrandMark draws the knot alone
+            (its glyph-only regime) — same shape language as the nav icons, a
+            quiet brand anchor instead of a slab. Unfolded, keep the full seal. */}
+        <BrandMark size={collapsed ? 16 : 22} className={s.brandMark} />
         <span className={s.brandName}>Cinder</span>
       </Link>
 

@@ -69,6 +69,13 @@
   display: none;
 }
 
+/* Folded, the mark is the glyph-only knot (16px), which takes currentColor.
+   Accent ink makes it a quiet brand anchor against the line icons without
+   the heavy solid seal the 22px size would draw under the window buttons. */
+.rail[data-collapsed] .brandMark {
+  color: var(--accent);
+}
+
 .groups {
   display: flex;
   flex-direction: column;
@@ -76,6 +83,20 @@
   width: 100%;
   min-height: 0;
   overflow-y: auto;
+}
+
+/* Folded, the rail holds nine icons and two hairlines — it never needs to
+   scroll. But `overflow-y:auto` makes the browser compute `overflow-x:auto`
+   too, and the folded tooltip (an ::after sitting at left:calc(100% + 10px))
+   widens the scroll area, producing a stray horizontal scrollbar under the
+   gear icon. Setting overflow-x to clip/hidden here is not an option: with
+   overflow-y:auto the browser coerces clip→hidden and the tooltip gets cut.
+   Dropping the scroll container entirely in the folded state removes both
+   the horizontal bar and the macOS overlay vertical bar, and lets the tooltip
+   escape the rail (the rail itself is overflow:visible). Unfolded, keep the
+   scroller — a short window with seven labelled rows can still overflow. */
+.rail[data-collapsed] .groups {
+  overflow: visible;
 }
 
 .group {
