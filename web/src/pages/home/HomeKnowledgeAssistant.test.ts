@@ -3,6 +3,8 @@ import {
   cardFromSearchHit,
   knowledgeHref,
   matchProjects,
+  citedEvidenceItems,
+  reconcileCitedCards,
   serializeDialogue,
   loadDialogue,
   type DialogueMessage,
@@ -37,6 +39,69 @@ describe('matchProjects', () => {
 
   it('keeps the scoped project even when the question names another', () => {
     expect(matchProjects('Midplatform 呢', '', projects, 9).map(p => p.id)).toEqual([9])
+  })
+
+  it('does not match a project name that is only part of a longer word', () => {
+    // "JavaScript" / "typescript" contain "script" — a bare substring test
+    // would surface the Script project on a question that never meant it.
+    expect(matchProjects('为什么 JavaScript 这样写', '', projects, 0).map(p => p.id)).toEqual([])
+    expect(matchProjects('typescript 类型体操', '', projects, 0).map(p => p.id)).toEqual([])
+    // A real, standalone mention still matches (space / CJK boundary).
+    expect(matchProjects('Script 仓库的构建', '', [project(9, 'Script')], 0).map(p => p.id)).toEqual([9])
+    expect(matchProjects('讲讲Script项目', '', [project(9, 'Script')], 0).map(p => p.id)).toEqual([9])
+  })
+})
+
+describe('citedEvidenceItems — the answer cites, not the whole retrieval pool', () => {
+  const pool = [
+    item({ ref: 'N1', id: 1, title: '重试策略' }),
+    item({ ref: 'N2', id: 2, title: '退避算法' }),
+    item({ ref: 'P1', type: 'page', id: 3, title: '网关设计' }),
+    item({ ref: 'N4', id: 4, title: '无关的超时配置' }),
+  ]
+
+  it('keeps only the items the answer actually cites, by ref', () => {
+    expect(citedEvidenceItems('根据退避 [N2] 与网关 [P1] 的结论', pool).map(x => x.id)).toEqual([2, 3])
+  })
+
+  it('returns empty when the answer cites nothing — the pool is not the citation', () => {
+    // A fact answered straight from a stats tool carries no evidence refs.
+    // Showing all four candidates would be exactly the "引用与实际不符" bug.
+    expect(citedEvidenceItems('昨日提交量是 26 次。', pool)).toEqual([])
+  })
+
+  it('ignores fabricated refs that are not in this retrieval', () => {
+    expect(citedEvidenceItems('见 [N99] 的说明', pool)).toEqual([])
+  })
+
+  it('is case-insensitive on the label', () => {
+    expect(citedEvidenceItems('见 [p1] 与 [n1]', pool).map(x => x.id)).toEqual([1, 3])
+  })
+
+  it('drops a trailing Sources manifest so it cannot resurrect the whole pool', () => {
+    const answer = '退避见 [N2]。\n\nSources:\n[N1] 重试策略\n[N2] 退避算法\n[P1] 网关设计\n[N4] 无关的超时配置'
+    expect(citedEvidenceItems(answer, pool).map(x => x.id)).toEqual([2])
+  })
+})
+
+describe('reconcileCitedCards — old snapshots converge on load', () => {
+  const pool = [item({ ref: 'N1', id: 1 }), item({ ref: 'N2', id: 2 })]
+  const evidence = { items: pool, dropped: 0, elapsed_ms: 0, truncated: false }
+
+  it('narrows an answered message that stored the whole candidate pool', () => {
+    const stale = msg({ id: 'a', role: 'assistant', content: '看 [N1]。', evidence, knowledgeCards: pool, kind: 'ask' })
+    expect(reconcileCitedCards(stale).knowledgeCards?.map(x => x.id)).toEqual([1])
+  })
+
+  it('leaves a local-fallback message (no evidence) untouched — its cards are the hit list', () => {
+    const fallback = msg({ id: 'a', role: 'assistant', content: '本地检索结果', knowledgeCards: pool, localFallback: true })
+    expect(reconcileCitedCards(fallback).knowledgeCards?.map(x => x.id)).toEqual([1, 2])
+  })
+
+  it('is idempotent', () => {
+    const stale = msg({ id: 'a', role: 'assistant', content: '看 [N2]。', evidence, knowledgeCards: pool, kind: 'ask' })
+    const once = reconcileCitedCards(stale)
+    expect(reconcileCitedCards(once)).toEqual(once)
   })
 })
 

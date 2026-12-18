@@ -135,7 +135,7 @@ export function loadDialogue(): DialogueMessage[] {
         // 搜索消息在旧版本里存在过。首页不再画命中列表，留着它们只会渲染成
         // 一个个空回答——读历史时顺手丢掉，不必等用户清一次对话。
         m.kind !== 'search',
-    )
+    ).map(reconcileCitedCards)
   } catch {
     return []
   }
@@ -218,10 +218,33 @@ export function knowledgeHref(item: EvidenceItem, fallbackProjectId: number): st
 }
 
 /**
+ * 项目名是否在文本里被「作为一个词」提到，而不是作为更长单词的一段。
+ * 无边界的 includes 会把名叫 Script 的项目在 JavaScript / TypeScript 里
+ * 命中，把 Go 命中 Google——用户看到的「相关项目」就凭空多出一个。项目名
+ * 含中文时前后多是中文字符，本就不在 [a-z0-9] 里，照常命中；ASCII 名
+ * 前后是字母或数字时判为词内片段，不算提及。
+ */
+function mentionsProject(haystack: string, name: string): boolean {
+  let from = 0
+  for (;;) {
+    const at = haystack.indexOf(name, from)
+    if (at < 0) return false
+    const before = at === 0 ? '' : haystack[at - 1]
+    const end = at + name.length
+    const after = end >= haystack.length ? '' : haystack[end]
+    if (!/[a-z0-9]/.test(before) && !/[a-z0-9]/.test(after)) return true
+    from = at + 1
+  }
+}
+
+/**
  * 把一条问答归到「涉及项目」：只看用户主动选的 scope，以及问题/答案里
  * 明确写出的项目名。刻意不从 evidence 命中的 project_id 反推——一篇讲
  * Midplatform 的笔记若归在 Script 项目下，用户问 Midplatform 就会看到
  * 无关的 Script 项目卡。证据所属项目已写在知识卡片角标上，不再冒充。
+ *
+ * 匹配走词边界而不是裸子串：项目名 Script 不该被 JavaScript / TypeScript
+ * 里的子串命中，否则答案里提一句 JavaScript 就冒出一张 Script 项目卡。
  */
 export function matchProjects(
   qText: string,
@@ -238,11 +261,53 @@ export function matchProjects(
   const ansLower = ansText.toLowerCase()
   for (const p of projects) {
     const name = p.name.toLowerCase()
-    if (name.length >= 2 && (qLower.includes(name) || ansLower.includes(name))) {
+    if (name.length >= 2 && (mentionsProject(qLower, name) || mentionsProject(ansLower, name))) {
       matched.set(p.id, p)
     }
   }
   return Array.from(matched.values()).slice(0, 6)
+}
+
+/**
+ * 回答正文里真正出现的引用标号，对应的 evidence 项才算「本次引用」。
+ *
+ * res.evidence.items 是检索候选全集（预算允许时可达 12 条 + 交接记录），
+ * 喂给模型是让它从中挑选；模型最终只引用其中一部分，甚至一条不引
+ * （工具查数型回答）。把候选整批渲染成「引用知识卡片」，用户就会看到
+ * 回答根本没用到的知识——这是「引用与实际不符」的直接来源。只认正文里
+ * 的 [P#]/[N#] 标号：它们由生成这次回答的检索分配，模型编造的 ref 在
+ * items 里找不到，自然丢弃；一条都没引用就返回空集（诚实：没有引用）。
+ *
+ * 标号大小写归一；本地检索回退（localFallback）的答案本身是命中列表、
+ * 没有引用标号，那条路径不调本函数，卡片按命中列表原样展示。
+ */
+// The citation form the server asks the model for (wiki_evidence.go Render):
+// [P#] a wiki page, [N#] a note. [T#] is the local no-AI fallback's todo ref.
+const CITATION_RE = /\[([PNT][0-9]+)\]/gi
+
+export function citedEvidenceItems(reply: string, items: EvidenceItem[]): EvidenceItem[] {
+  // A model may append a "Sources:" manifest listing EVERY ref it was shown.
+  // Those are not in-line citations — counting them would resurrect the whole
+  // candidate pool. The server strips the same trailing block before resending
+  // an answer as history (stripSourcesSection); do the same here.
+  const body = reply.split(/\n\nSources:\n/i)[0]
+  const refs = new Set<string>()
+  for (const match of body.matchAll(CITATION_RE)) refs.add(match[1].toUpperCase())
+  if (refs.size === 0) return []
+  return items.filter(it => refs.has(String(it.ref || '').toUpperCase()))
+}
+
+/**
+ * 读历史快照时把一条消息的知识卡收敛到它正文真正引用的那些。
+ *
+ * 旧版本把整池候选写进了 localStorage，直接用会让老对话刷新后依旧显示
+ * 「全量引用」。本地回退消息没有 evidence（卡片本身就是检索命中列表、不是
+ * 引用），保持原样。有 evidence 的助手消息才按引用标号重算，且与 onDone 的
+ * 写入规则完全一致——同一条消息读两次结果相同（幂等）。
+ */
+export function reconcileCitedCards(msg: DialogueMessage): DialogueMessage {
+  if (msg.role !== 'assistant' || !msg.evidence) return msg
+  return { ...msg, knowledgeCards: citedEvidenceItems(msg.content, msg.knowledgeCards ?? []) }
 }
 
 /** 一条检索命中的落点：笔记直接到它自己的详情页（ADR-0078），待办落到待办页签。 */
@@ -548,6 +613,12 @@ export default function HomeKnowledgeAssistant({
           })
 
           const matchedProjs = matchProjects(promptText, res.reply || '', projects, scopeProjectId)
+          // Only the sources the answer actually cited become "引用知识卡片".
+          // evidence.items is the retrieval's candidate pool (up to 12 + handoffs);
+          // showing all of it renders knowledge the answer never used, which reads
+          // as "引用跟实际不符". refs are positional labels from THIS retrieval,
+          // so a fabricated [P9] resolves to nothing and is dropped.
+          const citedItems = citedEvidenceItems(res.reply || '', enrichedItems)
 
           setMessages(prev =>
             prev.map(m =>
@@ -559,7 +630,7 @@ export default function HomeKnowledgeAssistant({
                     truncated: res.truncated ?? false,
                     evidence: res.evidence,
                     projectCards: matchedProjs,
-                    knowledgeCards: enrichedItems,
+                    knowledgeCards: citedItems,
                   }
                 : m,
             ),
