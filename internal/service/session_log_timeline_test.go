@@ -74,7 +74,7 @@ func TestSessionLogExcerptPrefersStrippedPrompt(t *testing.T) {
 // An envelope-only first message (the shape that produced the junk titles)
 // has no prompt to preview — fall through to the reply section.
 func TestSessionLogExcerptFallsBackToReplyWhenPromptIsEnvelopeOnly(t *testing.T) {
-	body := "> 由 Repotory 从 Codex 会话记录自动导入（source: codex）\n\n" +
+	body := "> 由 Cinder 从 Codex 会话记录自动导入（source: codex）\n\n" +
 		"**工作目录**：`/code/x`\n\n**日期**：2026-03-19\n\n" +
 		"## 首次指令\n\n" +
 		"<environment_context>\n  <cwd>/code/x</cwd>\n</environment_context>\n\n" +

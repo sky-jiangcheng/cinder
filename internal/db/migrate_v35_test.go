@@ -28,7 +28,7 @@ func TestInitDB_V35CleansLegacySessionLogs(t *testing.T) {
 
 	// Legacy shape 1: envelope-only first message — the row whose TITLE is
 	// the envelope and whose prompt section has nothing readable behind it.
-	envOnly := "> 由 Repotory 从 Codex 会话记录自动导入（source: codex）\n\n" +
+	envOnly := "> 由 Cinder 从 Codex 会话记录自动导入（source: codex）\n\n" +
 		"**工作目录**：`/code/x`\n\n**日期**：2026-03-19\n\n" +
 		"## 首次指令\n\n<environment_context>\n  <cwd>/code/x</cwd>\n</environment_context>\n\n" +
 		"## 最近回复\n\n真实的回复。\n"
@@ -36,7 +36,7 @@ func TestInitDB_V35CleansLegacySessionLogs(t *testing.T) {
 
 	// Legacy shape 2: envelope chained ahead of a real prompt — the row the
 	// current formula would have titled from the prompt line.
-	prompted := "> 由 Repotory 从 Codex 会话记录自动导入（source: codex）\n\n" +
+	prompted := "> 由 Cinder 从 Codex 会话记录自动导入（source: codex）\n\n" +
 		"**工作目录**：`/code/y`\n\n**日期**：2026-03-19\n\n" +
 		"## 首次指令\n\n<environment_context>\n  <cwd>/code/y</cwd>\n</environment_context>\n" +
 		"给 BookStore 的 /signals 接口补一个前端 DTO。\n\n" +
@@ -46,7 +46,7 @@ func TestInitDB_V35CleansLegacySessionLogs(t *testing.T) {
 	// Legacy shape 3: AGENTS.md snapshot title — the chain order the live
 	// rows carry: heading first, then <INSTRUCTIONS>, then the environment
 	// envelope, then (maybe) the prompt.
-	agents := "> 由 Repotory 从 Codex 会话记录自动导入（source: codex）\n\n" +
+	agents := "> 由 Cinder 从 Codex 会话记录自动导入（source: codex）\n\n" +
 		"**工作目录**：`/code/z`\n\n**日期**：2026-03-19\n\n" +
 		"## 首次指令\n\n# AGENTS.md instructions for /code/z\n\n" +
 		"<INSTRUCTIONS>\n总是用中文回复。\n</INSTRUCTIONS>\n" +
