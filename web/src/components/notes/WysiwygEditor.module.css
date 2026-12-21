@@ -1,0 +1,128 @@
+/* WysiwygEditor — single-column "edit what you see" Markdown surface. */
+
+/* WysiwygEditor — single-column "edit what you see" Markdown surface.
+   Typora's idea: the block you edit looks like the block you read. Editing and
+   rendered states share ONE typographic box (font, size, leading, measure,
+   padding); only a faint cue marks which block is live. */
+
+.editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: 100%;
+  min-width: 0;
+}
+
+/* Every block occupies the same box. Padding lives here, not on the children,
+   so switching states never shifts the text. */
+.block {
+  position: relative;
+  padding: 8px 14px;
+  margin: 0 -14px;
+  border-radius: var(--radius-md);
+  border-left: 2px solid transparent;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+/* Calm invitation to click, same footprint as the resting state. */
+.block:not(.blockReadonly):not(.blockEditing):hover {
+  background: var(--bg-tertiary);
+}
+
+/* The live block: a quiet tinted band with a thin accent edge — NOT a full
+   outline. Typora marks the current line, it does not box it in. */
+.blockEditing {
+  background: var(--bg-tertiary);
+  border-left-color: var(--accent);
+}
+
+/* Both states share the prose typography and the same comfortable measure. */
+.blockRendered {
+  max-width: 72ch;
+  font-family: var(--font-display);
+  font-size: var(--text-prose);
+  line-height: var(--leading-prose);
+  cursor: text;
+}
+
+.blockRendered :first-child { margin-top: 0; }
+.blockRendered :last-child { margin-bottom: 0; }
+
+/* The textarea is disguised as prose: same font/size/leading/measure, no
+   input chrome. It grows to fit content (rows), so no inner scrollbar. */
+.blockInput.blockInput {
+  display: block;
+  width: 100%;
+  max-width: 72ch;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  resize: none;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--text-prose);
+  line-height: var(--leading-prose);
+  letter-spacing: inherit;
+  color: var(--text-primary);
+}
+
+.blockInput.blockInput:focus {
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+
+/* Read-only blocks in append mode never take the edit affordance. */
+.blockReadonly { cursor: default; }
+
+.addBlock {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 5px 12px;
+  border: 1px dashed var(--border-default);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-tertiary);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.addBlock:hover { border-color: var(--accent); color: var(--accent); }
+
+/* Append zone: a clearly NEW writing area under the frozen original. */
+.appendZone {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-md);
+  background: var(--bg-tertiary);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.appendLabel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.appendInput {
+  width: 100%;
+  max-width: 72ch;
+  min-height: 160px;
+  resize: vertical;
+  font-family: var(--font-display);
+  font-size: var(--text-prose);
+  line-height: var(--leading-prose);
+  padding: 10px 12px;
+  background: var(--bg-primary);
+}

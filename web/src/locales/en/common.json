@@ -1572,5 +1572,16 @@
     "runFinished": "Review finished",
     "runFinishedDetail": "{{count}} candidates",
     "runFailed": "Review failed"
+  },
+  "wysiwyg": {
+    "newParagraph": "New paragraph",
+    "mdEdit": "Block editor",
+    "append": "Append",
+    "appendTitle": "Add to the end of the note without changing existing text",
+    "appendHint": "The text below is appended to the end; existing content stays unchanged:",
+    "appendHintShort": "Only appends to the end; original text is unchanged",
+    "appendPlaceholder": "Type content to append…",
+    "appendCommit": "Append to end",
+    "appendSave": "Save append"
   }
 }

@@ -15,6 +15,24 @@
   width: 100%;
 }
 
+/* Editing is a working canvas, not prose: a side-by-side editor + preview
+   needs room. Widen to near-full width so neither pane is squeezed; the
+   read-only view keeps the 820px measure above. */
+.page[data-editing] {
+  max-width: 1140px;
+}
+
+/* In edit mode the header is compact — the big 26px title and its metadata
+   eat vertical space the editor needs. Keep the identity line but tighten it. */
+.page[data-editing] .head {
+  margin-bottom: 14px;
+}
+
+.page[data-editing] .title {
+  font-size: 20px;
+  margin-bottom: 6px;
+}
+
 .back {
   display: inline-flex;
   align-items: center;

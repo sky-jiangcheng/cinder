@@ -1571,5 +1571,16 @@
     "runFinished": "审查完成",
     "runFinishedDetail": "{{count}} 条候选",
     "runFailed": "审查失败"
+  },
+  "wysiwyg": {
+    "newParagraph": "新段落",
+    "mdEdit": "块编辑",
+    "append": "追加",
+    "appendTitle": "在笔记末尾追加内容，不改动原文",
+    "appendHint": "以下内容会追加到笔记末尾，原文保持不变：",
+    "appendHintShort": "仅追加到末尾，原文不变",
+    "appendPlaceholder": "输入要追加的内容…",
+    "appendCommit": "追加到末尾",
+    "appendSave": "保存追加"
   }
 }

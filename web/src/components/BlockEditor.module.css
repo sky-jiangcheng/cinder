@@ -17,16 +17,29 @@
 .blockItem {
   position: relative;
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: flex-start;
-  border: 1px solid transparent;
-  border-radius: var(--radius-md);
-  padding: 4px;
+  padding: 2px 0;
+  border-left: 2px solid transparent;
+  border-radius: 0;
 }
 
-.blockItem:hover {
-  border-color: var(--border-default);
+/* No card chrome: a focused block gets a quiet left edge and tinted band,
+   like the current line in a writing app, not a bordered box. */
+.blockItem:focus-within {
+  border-left-color: var(--accent);
   background: var(--bg-tertiary);
+}
+
+.blockItem:hover .blockGutter,
+.blockItem:focus-within .blockGutter {
+  opacity: 1;
+}
+
+.blockItem:hover .blockActions,
+.blockItem:focus-within .blockActions {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .blockItemDragging {
@@ -39,9 +52,11 @@
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding-top: 8px;
-  width: 72px;
+  padding-top: 10px;
+  width: 24px;
   flex-shrink: 0;
+  /* Slim gutter. Both the drag handle and the action buttons stay hidden until
+     hover/focus; the type hint is a tiny grey dot-label, not a chrome badge. */
 }
 
 .blockDragHandle {
@@ -51,6 +66,13 @@
   line-height: 1;
   user-select: none;
   padding: 2px 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
+}
+
+.blockItem:hover .blockDragHandle,
+.blockItem:focus-within .blockDragHandle {
+  opacity: 1;
 }
 
 .blockDragHandle:hover {
@@ -62,18 +84,33 @@
 }
 
 .blockType {
-  font-size: 11px;
-  color: var(--text-muted);
-  background: var(--bg-secondary);
-  border: 1px solid var(--border-default);
-  border-radius: 4px;
-  padding: 0 5px;
+  font-size: 10px;
+  color: var(--text-tertiary);
   white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s ease;
 }
 
+.blockItem:hover .blockType,
+.blockItem:focus-within .blockType {
+  opacity: 0.8;
+}
+
+/* Controls float at the block's right edge on hover/focus — out of the text
+   flow and out of the narrow gutter. */
 .blockActions {
+  position: absolute;
+  top: 2px;
+  right: 0;
   display: flex;
   gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
 }
 
 .blockBtn {
@@ -106,13 +143,32 @@
   color: var(--danger);
 }
 
-.blockInput {
+/* Write in the note's reading typography — same as the rendered note. No
+   input box: just prose with a quiet focus cue. Rows fit content (blockRows),
+   so a long paragraph flows openly instead of hiding behind a scrollbar. */
+.blockInput.blockInput {
   flex: 1;
   min-width: 0;
-  resize: vertical;
-  font-family: var(--font-mono);
-  font-size: 13px;
-  line-height: 1.6;
+  min-height: 0;
+  max-width: 72ch;
+  resize: none;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: var(--text-prose);
+  line-height: var(--leading-prose);
+  padding: 8px 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  outline: none;
+  color: var(--text-primary);
+}
+
+.blockInput.blockInput:focus {
+  border: none;
+  outline: none;
+  box-shadow: none;
 }
 
 .blockAdd {

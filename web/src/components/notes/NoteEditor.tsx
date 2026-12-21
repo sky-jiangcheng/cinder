@@ -1,9 +1,9 @@
 import { useTranslation } from 'react-i18next'
 import { useEffect, useState } from 'react'
-import { renderMarkdownAsync } from '../../utils/markdown'
 import { suggestWikiLinks } from '../../api/endpoints'
 import type { WikiLinkSuggestion, NoteTopic } from '../../api/types'
 import BlockEditor from '../BlockEditor'
+import WysiwygEditor from './WysiwygEditor'
 import s from './NoteEditor.module.css'
 
 /** The editable fields of a note draft. */
@@ -39,6 +39,10 @@ interface Props {
    * the draft and applies it on save.
    */
   onTopicChange?: (topicId: number) => void
+  /** Append mode: existing content is frozen, input only adds to the end. */
+  appendOnly?: boolean
+  /** Called to leave append mode without saving. */
+  onExitAppend?: () => void
 }
 
 const KINDS = [
@@ -56,23 +60,13 @@ const KINDS = [
 export default function NoteEditor({
   value, onChange, onSave, onCancel, saving,
   showPinned = false, projects, currentProjectId, onMoveProject,
-  topics, topicId, onTopicChange,
+  topics, topicId, onTopicChange, appendOnly = false, onExitAppend,
 }: Props) {
   const { t } = useTranslation()
-  const [showPreview, setShowPreview] = useState(true)
-  const [mode, setMode] = useState<'markdown' | 'block'>('markdown')
-  const [previewHtml, setPreviewHtml] = useState('')
+  // wysiwyg is the default: each block renders as you write. 'block' is the
+  // structured fallback. Append mode never shows the mode switch.
+  const [mode, setMode] = useState<'wysiwyg' | 'block'>('wysiwyg')
   const [suggestions, setSuggestions] = useState<WikiLinkSuggestion[]>([])
-
-  // Async preview: renderMarkdownAsync supports mermaid diagrams.
-  useEffect(() => {
-    if (!showPreview || !value.content) { setPreviewHtml(''); return } // eslint-disable-line react-hooks/set-state-in-effect
-    let cancelled = false
-    renderMarkdownAsync(value.content)
-      .then(html => { if (!cancelled) setPreviewHtml(html) })
-      .catch(() => { if (!cancelled) setPreviewHtml('') })
-    return () => { cancelled = true }
-  }, [value.content, showPreview])
 
   // Scan content for potential [[wikilink]] candidates
   useEffect(() => {
@@ -185,43 +179,47 @@ export default function NoteEditor({
         </div>
       )}
       <div className={s.noteEditorSplit}>
-        {mode === 'block' ? (
+        {appendOnly ? (
+          <WysiwygEditor
+            value={value.content}
+            onChange={v => onChange({ ...value, content: v })}
+            appendOnly
+          />
+        ) : mode === 'block' ? (
           <BlockEditor value={value.content} onChange={v => onChange({ ...value, content: v })} />
         ) : (
-          <textarea
+          <WysiwygEditor
             value={value.content}
-            onChange={e => onChange({ ...value, content: e.target.value })}
+            onChange={v => onChange({ ...value, content: v })}
             placeholder={t('project.contentPlaceholder')}
-            className={`form-input note-textarea ${s.noteTextarea}`}
-            rows={10}
           />
-        )}
-        {showPreview && (
-          <div className={`${s.notePreview} markdown-body`}>
-            {previewHtml
-              ? <div dangerouslySetInnerHTML={{ __html: previewHtml }} />
-              : value.content
-                ? <span className={s.draftHint}>{t('project.rendering')}</span>
-                : null}
-          </div>
         )}
       </div>
       <div className={s.noteEditorActions}>
-        <button className="btn btn-primary btn-sm" onClick={onSave} disabled={saving || !value.content.trim()}>
-          {t('project.save')}
-        </button>
-        <button className="btn btn-sm" onClick={() => setShowPreview(v => !v)}>
-          {showPreview ? t('project.hidePreview') : t('project.preview')}
-        </button>
-        <button
-          className="btn btn-sm"
-          onClick={() => setMode(m => m === 'markdown' ? 'block' : 'markdown')}
-          title={t('project.switchMode')}
-        >
-          {mode === 'markdown' ? t('project.blockEdit') : t('project.mdEdit')}
-        </button>
-        <button className="btn btn-sm" onClick={onCancel}>{t('project.cancel')}</button>
-        {value.content && <span className={s.draftHint}>{t('project.draftSaved')}</span>}
+        {appendOnly ? (
+          <>
+            <button className="btn btn-primary btn-sm" onClick={onSave} disabled={saving}>
+              {t('wysiwyg.appendSave')}
+            </button>
+            <button className="btn btn-sm" onClick={onExitAppend ?? onCancel}>{t('project.cancel')}</button>
+            <span className={s.draftHint}>{t('wysiwyg.appendHintShort')}</span>
+          </>
+        ) : (
+          <>
+            <button className="btn btn-primary btn-sm" onClick={onSave} disabled={saving || !value.content.trim()}>
+              {t('project.save')}
+            </button>
+            <button
+              className="btn btn-sm"
+              onClick={() => setMode(m => m === 'wysiwyg' ? 'block' : 'wysiwyg')}
+              title={t('project.switchMode')}
+            >
+              {mode === 'wysiwyg' ? t('project.blockEdit') : t('wysiwyg.mdEdit')}
+            </button>
+            <button className="btn btn-sm" onClick={onCancel}>{t('project.cancel')}</button>
+            {value.content && <span className={s.draftHint}>{t('project.draftSaved')}</span>}
+          </>
+        )}
       </div>
     </div>
   )

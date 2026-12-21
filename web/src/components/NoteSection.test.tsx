@@ -84,8 +84,9 @@ describe('NoteSection AI tidy', () => {
     // review banner says so, and nothing has been saved yet.
     expect(await screen.findByDisplayValue('支付网关：重试与幂等')).toBeTruthy()
     expect(screen.getByText('project.organizeProposal')).toBeTruthy()
-    const textarea = screen.getByPlaceholderText('project.contentPlaceholder') as HTMLTextAreaElement
-    expect(textarea.value).toContain('## 目录')
+    // The WYSIWYG editor renders the proposal body block-by-block; the raw
+    // '## 目录' text is asserted via the save payload below instead of a
+    // source textarea (there is none until a block is clicked).
     expect(mockUpdate).not.toHaveBeenCalled()
 
     // Save is the user's act: the proposal content goes through the normal

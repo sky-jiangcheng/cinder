@@ -131,6 +131,19 @@ function typeLabel(t: TFunc, type: BlockType): string {
   return t(`blockEditor.typeLabels.${type}`)
 }
 
+// Size each block's textarea to its content so a paragraph is not crammed
+// into two scrollable lines. Font is proportional now (~80 width-units per
+// line); CJK glyphs count double. Code blocks start taller. Capped so a pasted
+// wall of text cannot blow up the page.
+function blockRows(block: Block): number {
+  const widthUnits = (line: string) =>
+    [...line].reduce((n, ch) => n + (/[\u2e80-\uffff]/.test(ch) ? 2 : 1), 0)
+  const wrapped = block.text.split('\n')
+    .reduce((n, line) => n + Math.max(1, Math.ceil(widthUnits(line) / 80)), 0)
+  const floor = block.type === 'code' ? 5 : 4
+  return Math.max(floor, Math.min(wrapped + 1, 30))
+}
+
 interface PaletteState {
   blockId: string
   slashIndex: number
@@ -332,7 +345,7 @@ export default function BlockEditor({ value, onChange, placeholder }: BlockEdito
             value={block.text}
             onChange={(e) => handleTextareaChange(e, block.id)}
             onKeyDown={(e) => handleTextareaKeyDown(e, block.id)}
-            rows={Math.max(1, block.text.split('\n').length)}
+            rows={blockRows(block)}
             className={`form-input ${s.blockInput}`}
             placeholder={placeholder ?? t('project.contentBlockPlaceholder', { defaultValue: 'Type content or / for blocks' })}
           />

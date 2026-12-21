@@ -59,26 +59,12 @@
   margin-bottom: 10px;
 }
 
+/* Single writing surface. The WYSIWYG editor renders each block in place, so
+   there is no side-by-side preview pane any more — the note IS the preview. */
 .noteEditorSplit {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  display: block;
+  min-height: 420px;
   margin-bottom: 8px;
-}
-
-@media (max-width: 640px) {
-  .noteEditorSplit {
-    grid-template-columns: 1fr;
-  }
-}
-
-.noteEditorSplit .noteTextarea {
-  margin-bottom: 0;
-}
-
-.noteEditorSplit .notePreview {
-  max-height: 240px;
-  overflow-y: auto;
 }
 
 .notePreview {

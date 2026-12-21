@@ -59,6 +59,10 @@ export default function NoteDetail() {
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
   const [editing, setEditing] = useState(false)
+  // Append mode reuses the editor but freezes existing content: only new text
+  // lands at the end. Kept separate from `editing` so the dirty flag and the
+  // note body behave the same, while the editor renders its append surface.
+  const [appendMode, setAppendMode] = useState(false)
   const [draft, setDraft] = useState<NoteDraft | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -130,7 +134,7 @@ export default function NoteDetail() {
     return (pid: number) => m.get(pid) ?? `#${pid}`
   }, [projects])
 
-  const startEdit = () => {
+  const openEditor = (append: boolean) => {
     if (!note) return
     setDraft({
       content: note.content,
@@ -140,8 +144,12 @@ export default function NoteDetail() {
       pinned: note.pinned,
       topicId: note.topic_id,
     })
+    setAppendMode(append)
     setEditing(true)
   }
+
+  const startEdit = () => openEditor(false)
+  const startAppend = () => openEditor(true)
 
   const saveEdit = async () => {
     if (!note || !draft || !draft.content.trim()) return
@@ -160,6 +168,7 @@ export default function NoteDetail() {
         note.version ?? 0,
       )
       setEditing(false)
+      setAppendMode(false)
       setDraft(null)
       reload()
     }, t('project.saveFailed') + ': ')
@@ -232,7 +241,10 @@ export default function NoteDetail() {
   }
 
   return (
-    <div className={s.page}>
+    // Editing widens the surface: a side-by-side editor + preview cannot live
+    // in the 820px prose measure the reading view uses. Read-only keeps that
+    // comfortable measure; editing gets a near-full-width working canvas.
+    <div className={s.page} data-editing={editing || undefined}>
       <Link to={backTo} className={s.back}>
         <Icon name="arrow-up" size={14} className={s.backIcon} />
         {t('noteDetail.backToNotes')}
@@ -297,7 +309,7 @@ export default function NoteDetail() {
           value={draft}
           onChange={setDraft}
           onSave={saveEdit}
-          onCancel={() => { setEditing(false); setDraft(null) }}
+          onCancel={() => { setEditing(false); setAppendMode(false); setDraft(null) }}
           saving={saving}
           showPinned
           projects={projects}
@@ -306,6 +318,8 @@ export default function NoteDetail() {
           topics={topicState.topics}
           topicId={draft.topicId ?? note.topic_id}
           onTopicChange={handleSetTopic}
+          appendOnly={appendMode}
+          onExitAppend={() => { setEditing(false); setAppendMode(false); setDraft(null) }}
         />
       ) : (
         <>
@@ -321,6 +335,9 @@ export default function NoteDetail() {
           )}
           <div className={s.actions}>
             <button className="btn btn-sm btn-primary" onClick={startEdit}>{t('project.edit')}</button>
+            <button className="btn btn-sm" onClick={startAppend} title={t('wysiwyg.appendTitle')}>
+              {t('wysiwyg.append')}
+            </button>
             <button
               className="btn btn-sm"
               onClick={() => { void vh.openVersionHistory(note.id) }}
