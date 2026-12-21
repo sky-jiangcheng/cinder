@@ -16,12 +16,12 @@ cask "repotory-mcp" do
 
   on_arm do
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-mcp-#{version}-darwin-arm64.tar.gz"
-    sha256 "2ecbc6eaa3b0600e46e876fe80b777c981e97fb8caaa19999ed128fe64bdb4b9"
+    sha256 "76736211929a2a2b5501f23286eee4bbf1e14170c0731beec5ca7460113cba0a"
   end
 
   on_intel do
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-mcp-#{version}-darwin-amd64.tar.gz"
-    sha256 "7f81d436e708d0f358a8345fa7ec5d2c468527365eb3e70fef9556c84b4345e9"
+    sha256 "6c451d4bb6338799a365d3314bbead486c1ed7b93eafad1ae57d9b03eb9f5e5a"
   end
 
   # The tarball stages `cinder-mcp` plus a `repotory-mcp` symlink; `binary`
