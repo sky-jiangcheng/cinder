@@ -1274,12 +1274,21 @@ jobs:
   # the repair command in the log.
   #
   # `!cancelled()` instead of a plain tag check: this audit must run precisely
-  # when the job it audits did not.
+  # when the job it audits did not (fill-sha256 skipped by GitHub's cascade).
+  #
+  # But it must NOT run when there is no Release to audit against. On v2.56.4
+  # the macOS build jobs never acquired a runner, so create-release was skipped
+  # and no v2.56.4 Release existed; this audit still ran and `--from-api` got a
+  # 404, which crashed `json.load` with a misleading JSONDecodeError. Gate on
+  # create-release's RESULT: when the release was published, audit the digests
+  # (this still catches the original v2.52-v2.55 stale-manifest bug, where
+  # create-release succeeded but fill-sha256 was skipped); when it was not,
+  # skip quietly — the build failure is already red and is the real problem.
   release-audit:
     name: Audit manifests against the published release
-    needs: fill-sha256
+    needs: [create-release, fill-sha256]
     runs-on: ubuntu-latest
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' }}
     permissions:
       contents: read
     env:
