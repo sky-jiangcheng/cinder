@@ -1,0 +1,100 @@
+# 手动补发 JetBrains 插件到 Marketplace / Manual re-publish of the IDE plugin
+#
+# 为什么需要这个入口：插件的上传原本只挂在 release.yml 的 tag 上，而那个 job
+# 又受「相对上个 tag 是否有 ide/jetbrains 变更」的判断约束。2026-12-21 的实测
+# 结果是这条路径从 v2.50.1 之后就再没走通过（v2.51.0 … v2.56.5 全部 skipped），
+# 而市场公开版本停在 2.26.0，卡在审核里的恰好是修好之前的那一版。补发一个已
+# 存在的 tag 不需要重跑整条发布流水线（不打 GitHub Release、不重编桌面端），
+# 所以这里给它一个独立入口。
+#
+# 安全约束：tag 里 ide/jetbrains/build.gradle.kts 的 version 必须与 tag 自身
+# 一致，否则拒绝发布——防止把一次桌面端发布的版本号当成插件版本推上去。版本
+# 号由 scripts/bump-version.sh 统一维护，手工改 build.gradle.kts 不在这个流程里。
+name: Publish JetBrains plugin
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要补发的 tag（例：v2.56.5），必须已存在于本仓库'
+        required: true
+        type: string
+      dry_run:
+        description: '只构建不发布（验证 zip 能打出来，不上传）'
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: publish-jetbrains-plugin
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    name: Publish plugin for a released tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout the requested tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.tag }}
+
+      # 版本一致性：tag 说 v2.56.5，插件就得是 2.56.5。两者不一致时停下来比猜
+      # 一个版本号去覆盖市场要好——覆盖一个已发布的版本号是不可撤销的。
+      - name: Assert the plugin version matches the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          WANT="${TAG#v}"
+          GOT=$(grep -oE '^version[[:space:]]*=[[:space:]]*"[^"]+"' ide/jetbrains/build.gradle.kts \
+                | head -1 | sed -E 's/.*"([^"]+)"$/\1/')
+          echo "tag=$TAG plugin-version=$GOT"
+          if [ "$WANT" != "$GOT" ]; then
+            echo "::error::tag $TAG 与 ide/jetbrains/build.gradle.kts 的版本 $GOT 不一致，拒绝发布。"
+            exit 1
+          fi
+
+      - name: Setup JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          gradle-version: '8.10.2'
+
+      - name: Build and publish
+        working-directory: ide/jetbrains
+        env:
+          JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
+          CERTIFICATE_CHAIN: ${{ secrets.JETBRAINS_CERTIFICATE_CHAIN }}
+          PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
+          PRIVATE_KEY_PASSWORD: ${{ secrets.JETBRAINS_PRIVATE_KEY_PASSWORD }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          if [ -z "${JETBRAINS_MARKETPLACE_TOKEN:-}" ]; then
+            echo "::warning::JETBRAINS_MARKETPLACE_TOKEN 未配置——只构建不上传。请在仓库 Secrets 添加该永久 token（https://plugins.jetbrains.com/author/me/tokens）。"
+            gradle buildPlugin --console=plain
+            exit 0
+          fi
+          if [ -z "${CERTIFICATE_CHAIN:-}" ] || [ -z "${PRIVATE_KEY:-}" ] || [ -z "${PRIVATE_KEY_PASSWORD:-}" ]; then
+            echo "::notice::签名密钥未配置——以未签名方式发布（Marketplace 接受，但不带 verified vendor 标记）。"
+            unset CERTIFICATE_CHAIN PRIVATE_KEY PRIVATE_KEY_PASSWORD
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            echo "::notice::dry_run —— 只构建，不上传。"
+            gradle buildPlugin --console=plain
+            exit 0
+          fi
+          # publishPlugin 失败即红：版本重复、token 失效、网络问题都应当被看见，
+          # 而不是像上一条被跳过的流水线那样安静地什么都不做。
+          gradle publishPlugin --console=plain
+          echo "已上传 ide/jetbrains/build.gradle.kts 的版本；JetBrains 审核通过后才会出现在公开更新列表。"
