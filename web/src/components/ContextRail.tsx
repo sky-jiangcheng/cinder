@@ -55,6 +55,17 @@ function cardHref(item: EvidenceItem): string {
   return `/project/${pid}?tab=todos`
 }
 
+// Compact, useful meta under a project name in the rail: counts, not the raw
+// absolute path (which overflowed the rail and meant little at a glance). When
+// both counts are zero there is nothing informative to say, so render nothing
+// rather than a noisy "0 files · 0 repos" line.
+function ProjectBrief({ project, t }: { project: Project; t: (k: string, o?: Record<string, unknown>) => string }) {
+  const files = project.my_files || 0
+  const repos = project.repo_count || 0
+  if (!files && !repos) return null
+  return <span className={s.itemMeta}>{t('shell.projectBrief', { files, repos })}</span>
+}
+
 // The breakpoint where a pinned-open rail stops being layout and becomes an
 // overlay. Must match the @media rule in ContextRail.module.css.
 const OVERLAY_QUERY = '(max-width: 1024px)'
@@ -102,7 +113,6 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
   const routeMatch = useMatch('/project/:id')
   const routeProjectId = routeMatch ? Number(routeMatch.params.id) : 0
   const isConsole = location.pathname === '/'
-  const isDashboard = location.pathname === '/dashboard'
   // The knowledge page owns a ?project= scope; the rail must follow it or it
   // keeps showing the whole library while the page underneath is filtered.
   const queryProjectId = Number(searchParams.get('project') ?? '0') || 0
@@ -288,7 +298,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
                   <li key={p.id}>
                     <button type="button" className={s.item} onClick={() => navigate(`/project/${p.id}`)}>
                       <span className={s.itemTitle}>{p.name}</span>
-                      <span className={s.itemMeta}>{p.root_path}</span>
+                      <ProjectBrief project={p} t={t} />
                     </button>
                   </li>
                 ))}
@@ -320,28 +330,12 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
         </>
       ))}
 
-      {/* Dashboard has no conversation to cite; its context is the projects
-          it summarises. Starred ones first, then whatever else is present —
-          the block answers "where do I go from this overview" without adding
-          a fourth copy of the review queue. */}
-      {isDashboard && projects.length > 0 && (
-        <section role="group" aria-label={t('shell.projectOverview')} className={s.block} data-kind="projects">
-          <h3 className={s.blockTitle}>
-            <span>{t('shell.projectOverview')}</span>
-            <span className={s.count}>{Math.min(6, projects.length)}</span>
-          </h3>
-          <ul className={s.list}>
-            {[...projects].sort((a, b) => Number(b.is_starred) - Number(a.is_starred)).slice(0, 6).map(p => (
-              <li key={p.id}>
-                <button type="button" className={s.item} onClick={() => navigate(`/project/${p.id}`)}>
-                  <span className={s.itemTitle}>{p.name}</span>
-                  <span className={s.itemMeta}>{p.root_path}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      {/* No dashboard-only "projects at a glance" block here: the dashboard
+          already lists every starred project with its own link and stats in the
+          main column. A second copy in the rail was pure duplication (same
+          source, same destination) and pushed the rail's actual job — the
+          review queue and recent updates — down. The rail is context, not a
+          navigation surface. */}
 
       <section role="group" aria-label={t('shell.pendingTitle')} className={s.block} data-kind="review">
         {/* Same rule as the answer blocks: an empty queue is one muted line,

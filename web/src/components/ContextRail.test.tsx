@@ -208,7 +208,7 @@ describe('ContextRail follows the page it sits on', () => {
     my_added_7d: 0, is_workday: true, below_standard: false,
   }
 
-  it('hides the conversation cards on the dashboard and shows starred projects', async () => {
+  it('hides the conversation cards on the dashboard with no duplicated project glance', async () => {
     act(() => publishAssistantCards({
       projectCards: [project], knowledgeCards: [], messageId: 'ai-stale',
     }))
@@ -217,8 +217,13 @@ describe('ContextRail follows the page it sits on', () => {
 
     expect(screen.queryByText('本轮涉及项目')).toBeNull()
     expect(screen.queryByText('本轮引用知识')).toBeNull()
-    expect(await screen.findByText('项目速览')).toBeTruthy()
-    // The stale answer must not scope the dashboard's queues either.
+    // No "projects at a glance" block: the dashboard main column already
+    // lists every starred project with its own link and stats. The rail is
+    // context (review queue + recent), not a second navigation surface.
+    expect(screen.queryByText('项目速览')).toBeNull()
+    expect(screen.queryByText('0 文件 · 1 仓库')).toBeNull()
+    // The rail's own content still renders, and the stale answer must not
+    // scope the dashboard's queues either.
     await waitFor(() => expect(mockPending).toHaveBeenCalledWith(0))
   })
 
@@ -385,5 +390,33 @@ describe('ContextRail evidence hint — a settled answer opens the folded rail o
 
     fireEvent.click(screen.getByRole('button', { name: '收起上下文栏' }))
     expect(onToggle).toHaveBeenCalledWith(true)
+  })
+})
+
+describe('ContextRail layout — no horizontal scroller', () => {
+  // CSS geometry is invisible to jsdom; pin the two rules that keep a long
+  // meta string from widening the fixed-width rail.
+  const fsName = 'node:' + 'fs'
+  const pathName = 'node:' + 'path'
+  const procName = 'node:' + 'process'
+  interface NodeFs { readFileSync(p: string, enc: string): string }
+  interface NodePath { resolve(...p: string[]): string }
+  interface NodeProc { cwd(): string }
+  async function css(): Promise<string> {
+    const fs = (await import(/* @vite-ignore */ fsName)) as unknown as NodeFs
+    const path = (await import(/* @vite-ignore */ pathName)) as unknown as NodePath
+    const proc = (await import(/* @vite-ignore */ procName)) as unknown as NodeProc
+    return fs.readFileSync(path.resolve(proc.cwd(), 'src/components/ContextRail.module.css'), 'utf8')
+  }
+
+  it('ellipsises item meta and hides horizontal overflow on the rail', async () => {
+    const sheet = await css()
+    const meta = sheet.slice(sheet.indexOf('.itemMeta {'))
+    const metaBlock = meta.slice(0, meta.indexOf('}'))
+    expect(metaBlock).toMatch(/text-overflow: ellipsis/)
+    expect(metaBlock).toMatch(/white-space: nowrap/)
+    expect(metaBlock).toMatch(/overflow: hidden/)
+    const rail = sheet.slice(sheet.indexOf('.rail {'))
+    expect(rail.slice(0, rail.indexOf('}'))).toMatch(/overflow-x: hidden/)
   })
 })

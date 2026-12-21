@@ -38,7 +38,7 @@
     "contextNewEvidence": "新证据",
     "answerProjects": "本轮涉及项目",
     "answerKnowledge": "本轮引用知识",
-    "projectOverview": "项目速览",
+    "projectBrief": "{{files}} 文件 · {{repos}} 仓库",
     "answerEmpty": "暂无",
     "contextEmpty": "本轮对话还没有引用项目或知识页",
     "pendingNone": "待审核队列是空的",

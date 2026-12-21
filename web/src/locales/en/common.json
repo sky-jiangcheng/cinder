@@ -38,7 +38,7 @@
     "contextNewEvidence": "New evidence",
     "answerProjects": "Projects in this answer",
     "answerKnowledge": "Knowledge cited",
-    "projectOverview": "Projects at a glance",
+    "projectBrief": "{{files}} files · {{repos}} repos",
     "answerEmpty": "None yet",
     "contextEmpty": "Nothing referenced in this conversation yet",
     "pendingNone": "Nothing waiting for review",

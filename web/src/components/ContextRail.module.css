@@ -13,6 +13,9 @@
   background: var(--bg-secondary);
   border-left: 1px solid var(--border-subtle);
   overflow-y: auto;
+  /* Belt-and-braces: the item meta is now short and ellipsised, but no child
+     should ever be able to widen this fixed-width rail into a lateral scroll. */
+  overflow-x: hidden;
 }
 
 /* Collapsed: a slim strip on the right edge that brings the rail back. */
@@ -184,6 +187,11 @@
 .itemMeta {
   font-size: 11px;
   color: var(--text-muted);
+  /* Never let a long meta string widen the rail into a horizontal scroller. */
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A citation marker like [N1] — keep it compact so the title still fits. */
