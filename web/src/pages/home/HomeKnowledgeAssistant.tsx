@@ -73,6 +73,32 @@ export interface DialogueMessage {
 const HISTORY_KEY = 'repotory.home.dialogue.v1'
 const HISTORY_LIMIT = 50
 
+// The knowledge-scope selector remembers the project the author last asked
+// about. Default (no record yet) stays 0 = whole library; after that the
+// choice follows the user instead of snapping back to the widest scope every
+// time the console mounts. Kept separate from the dialogue snapshot so clearing
+// the chat does not also reset where they were looking.
+const SCOPE_KEY = 'repotory.home.scope.v1'
+
+export function loadScope(): number {
+  try {
+    const raw = localStorage.getItem(SCOPE_KEY)
+    if (raw === null) return 0
+    const id = Number(raw)
+    return Number.isInteger(id) && id >= 0 ? id : 0
+  } catch {
+    return 0
+  }
+}
+
+export function saveScope(projectId: number): void {
+  try {
+    localStorage.setItem(SCOPE_KEY, String(projectId))
+  } catch {
+    // Quota / private mode: the in-memory choice still works for this session.
+  }
+}
+
 /**
  * Answers sometimes arrive with a plain "⚠️ 注意:" paragraph. The renderer
  * already owns a callout surface for `> [!WARNING]`; converting that leading
@@ -418,7 +444,17 @@ export default function HomeKnowledgeAssistant({
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
 
-  const [scopeProjectId, setScopeProjectId] = useState<number>(0)
+  const [scopeProjectId, setScopeProjectId] = useState<number>(loadScope)
+  // A remembered project can disappear between sessions (deleted / re-scanned).
+  // Once projects land, drop a stale id back to the whole-library default so
+  // the selector never shows a value with no matching option.
+  useEffect(() => {
+    if (scopeProjectId === 0 || projects.length === 0) return
+    if (!projects.some(p => p.id === scopeProjectId)) {
+      setScopeProjectId(0)
+      saveScope(0)
+    }
+  }, [projects, scopeProjectId])
   const [input, setInput] = useState('')
   const [asking, setAsking] = useState(false)
   const [configured, setConfigured] = useState<boolean | null>(null)
@@ -944,7 +980,11 @@ export default function HomeKnowledgeAssistant({
           <select
             className={s.scopeSelect}
             value={scopeProjectId}
-            onChange={e => setScopeProjectId(Number(e.target.value))}
+            onChange={e => {
+              const next = Number(e.target.value)
+              setScopeProjectId(next)
+              saveScope(next)
+            }}
             aria-label={t('home.scopeSelectLabel', { defaultValue: '检索范围' })}
           >
             <option value={0}>{t('home.scopeAll', { defaultValue: '全库知识与全部项目' })}</option>

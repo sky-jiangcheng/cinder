@@ -86,6 +86,7 @@ const flush = async () => { await waitFor(() => {}) }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  localStorage.removeItem('repotory.home.scope.v1')
   mockGetProjects.mockResolvedValue([])
   mockGetConfig.mockResolvedValue({ config: {}, scan_roots: [] })
   mockListAllTags.mockResolvedValue([])
@@ -138,6 +139,18 @@ describe('Home console (ADR-0038 decision 2)', () => {
     })) as HTMLSelectElement
     fireEvent.change(select, { target: { value: '7' } })
     await waitFor(() => expect(select.value).toBe('7'))
+  })
+
+  it('restores the last chosen scope on remount instead of snapping to whole-library', async () => {
+    // ADR-0026: the console is a lazy route, so this is exactly the remount
+    // that used to reset the selector to 0 every time. The remembered choice
+    // must survive it — that is the whole point of narrowing the default.
+    localStorage.setItem('repotory.home.scope.v1', '7')
+    mockGetProjects.mockResolvedValue([project()])
+    await renderHome()
+    await screen.findByRole('option', { name: 'Alpha' })
+    const select = (await screen.findByRole('combobox', { name: '检索范围' })) as HTMLSelectElement
+    expect(select.value).toBe('7')
   })
 })
 

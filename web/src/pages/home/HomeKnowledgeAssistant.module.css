@@ -13,6 +13,14 @@
   flex: 1;
   min-height: 0;
   height: 100%;
+  /* A console reads like a document: cap it at the reading column instead of
+     letting assistant answers stretch across the full 1180px main area. The
+     App shell comment already promises reading pages narrow themselves to
+     --reading-max; this is the console honouring that contract. Centred so the
+     header rule, answers and docked input all share one comfortable measure. */
+  width: 100%;
+  max-width: var(--reading-max);
+  margin: 0 auto;
 }
 
 .consoleHeader {

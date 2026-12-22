@@ -7,6 +7,8 @@ import {
   reconcileCitedCards,
   serializeDialogue,
   loadDialogue,
+  loadScope,
+  saveScope,
   filedPageHref,
   type DialogueMessage,
 } from './HomeKnowledgeAssistant'
@@ -218,6 +220,32 @@ describe('knowledgeHref', () => {
   it('sends a page to its wiki entry, not to the project list', () => {
     expect(knowledgeHref(item({ type: 'page', project_id: 5 }), 9)).toBe('/wiki/7')
     expect(knowledgeHref(item({ type: 'page', project_id: 0 }), 9)).toBe('/wiki/7')
+  })
+})
+
+describe('knowledge-scope persistence — remember the last project', () => {
+  beforeEach(() => localStorage.clear())
+
+  it('defaults to the whole library when nothing was chosen yet', () => {
+    expect(loadScope()).toBe(0)
+  })
+
+  it('remembers a chosen project across a remount', () => {
+    saveScope(7)
+    expect(loadScope()).toBe(7)
+  })
+
+  it('lets the author go back to the whole library', () => {
+    saveScope(7)
+    saveScope(0)
+    expect(loadScope()).toBe(0)
+  })
+
+  it('falls back to whole library on corrupt or negative stored values', () => {
+    localStorage.setItem('repotory.home.scope.v1', 'not-a-number')
+    expect(loadScope()).toBe(0)
+    localStorage.setItem('repotory.home.scope.v1', '-3')
+    expect(loadScope()).toBe(0)
   })
 })
 
