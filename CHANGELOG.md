@@ -6,6 +6,17 @@
 
 ## [Unreleased]
 
+## [2.57.0] - 2026-12-22
+
+### 新增
+- **代码意图走服务端预取，问代码不再靠模型自觉调工具**：ADR-0079 造齐了读代码工具，但模型（尤其免费推理模型）不保证调用——真实提问「FaceIdController 里获取人脸核验 token 的逻辑」曾在笔记检索上空转、轮数耗尽后编出「另一个分支的工作副本」，而 `grep_code` 当场就能返回真实路径行号。新增 `ai_code_prefetch.go` 仿 stats 预取：代码意图信号 AND 符号 token 双门触发、抽 3 token（子串去重）、只对 `projectID>0` 逐仓库实时 grep 注入 `Live source hits` 权威块（每条带仓库名前缀）；拒绝索引保新鲜度（本机 codegraph 曾因 `sourceDir` 失效冻结两月）；3 token×8 命中×4KB 硬 cap。`wiki_evidence.go` 加 `prefetchBlock()` 合成 stats+code 一次计算，三调用点各换一处，toolHeader 提示直接读命中别重复调工具。补 ADR-0086（中英镜像）。真机连 live 库验证命中真实路径行号。MCP 工具面 / CoreVersion(2.6.0) / i18n 不变。
+
+### 改进
+- **对话台收窄到阅读列并记住检索范围**：`.console` 接上 `--reading-max`（820px）居中，回答不再铺满 1180px；作用域下拉记住上次选择（localStorage，首次仍全库，项目失效回退）。
+
+### 修复
+- **对话台归档知识页后跳到审核行并高亮**：归档进待审队列（ADR-0015）而非已批准 wiki，存完跳 `/review?pageId=<id>` 高亮/滚动目标卡片，消除「点了没反应」；navigate URL 抽成纯函数 `filedPageHref` 替换读源码正则的脆弱测试；深链 pageId 不在队列时显示原因提示而非静默落空。
+
 ## [2.56.5] - 2026-12-21
 
 ### 改进
