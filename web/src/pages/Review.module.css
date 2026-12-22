@@ -307,6 +307,23 @@
   border-color: var(--border-default);
 }
 
+/* A page just filed from the chat console (?pageId=): marked so the reviewer
+   spots the row they came to see, without changing its content. */
+.cardHighlight {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.justFiled {
+  align-self: flex-start;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+}
+
 /* A replaced result is visually de-emphasised but never removed: its whole
    purpose is to keep inbound links resolvable. */
 .cardRejected {

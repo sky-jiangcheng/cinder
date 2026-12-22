@@ -118,6 +118,11 @@ function ReviewPage() {
   // ---- Which tab is open (ADR-0039 decision 6: the tabs are addressable) ----
   const [searchParams, setSearchParams] = useSearchParams()
   const urlView = readView(searchParams.get('view'))
+  // A page filed from the chat console lands here with ?pageId=<id> so the
+  // reviewer can see exactly the row the answer just created. It highlights
+  // and scrolls that card into view; no separate detail route for pending
+  // pages (only approved pages have /wiki/:id).
+  const highlightId = Number(searchParams.get('pageId') ?? '0') || 0
   const [view, setView] = useState<ReviewView>(urlView)
   // What WE put into the URL. react-router may render an intermediate
   // location while our own write is in flight, and adopting that as an
@@ -172,6 +177,11 @@ function ReviewPage() {
   const [communityBusy, setCommunityBusy] = useState(false)
   const [queueErrors, setQueueErrors] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
+  // A deep link whose row is not in the loaded queue means the filed page was
+  // deduplicated (filed before) or already resolved — otherwise the author
+  // lands on an unhighlighted list and reads it as "nothing happened". Only
+  // judge once loading has settled, or the empty pre-fetch list would lie.
+  const filedMissing = highlightId > 0 && !loading && !pending.some(p => p.page.id === highlightId)
   const [busy, setBusy] = useState(false)
   const [reloadToken, setReloadToken] = useState(0)
   const reload = useCallback(() => setReloadToken(n => n + 1), [])
@@ -455,6 +465,11 @@ function ReviewPage() {
             aria-labelledby="review-tab-pending"
             className={s.panel}
           >
+            {filedMissing && (
+              <p role="status" className="empty-hint">
+                {t('review.filedNotInQueue', { id: highlightId })}
+              </p>
+            )}
             {pending.length === 0
               ? <div className="empty-state small">
                   <div className="empty-icon"><Icon name="file-text" size={32} /></div>
@@ -467,7 +482,8 @@ function ReviewPage() {
               : <ul className={s.cardList}>
                   {pending.map(p => (
                     <ReviewCard key={p.page.id} item={p} projectLabel={projectLabel}
-                      busy={busy} backTo={reviewBackTo} onApprove={onApprove} onReject={onReject} />
+                      busy={busy} backTo={reviewBackTo} onApprove={onApprove} onReject={onReject}
+                      highlight={p.page.id === highlightId} />
                   ))}
                 </ul>}
           </div>
@@ -812,7 +828,7 @@ function ScopeRow({
 }
 
 function ReviewCard({
-  item, projectLabel, busy, rejected = false, backTo, onApprove, onReject, onDelete,
+  item, projectLabel, busy, rejected = false, backTo, onApprove, onReject, onDelete, highlight = false,
 }: {
   item: WikiPendingPage
   projectLabel: (pid: number) => string
@@ -822,8 +838,13 @@ function ReviewCard({
   onApprove?: (id: number) => void
   onReject?: (id: number) => void
   onDelete?: (id: number) => void
+  highlight?: boolean
 }) {
   const { t } = useTranslation()
+  const cardRef = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (highlight) cardRef.current?.scrollIntoView({ block: 'center' })
+  }, [highlight])
   const p = item.page
   // Page version history (ADR-0021) is lazy and per-card: the list is a second
   // round trip nobody asked for until they opened the row, and one reviewer
@@ -871,7 +892,8 @@ function ReviewCard({
   }
 
   return (
-    <li className={`${s.card} ${rejected ? s.cardRejected : ''}`}>
+    <li ref={cardRef} className={`${s.card} ${rejected ? s.cardRejected : ''} ${highlight ? s.cardHighlight : ''}`}>
+      {highlight && <span className={s.justFiled}>{t('review.justFiled')}</span>}
       <div className={s.cardHead}>
         <span className={`${s.kindBadge} ${s['kindBadge_' + p.kind] ?? ''}`}>
           {t(`review.kind_${p.kind}`, p.kind)}

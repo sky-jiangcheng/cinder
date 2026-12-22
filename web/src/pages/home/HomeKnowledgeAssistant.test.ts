@@ -7,6 +7,7 @@ import {
   reconcileCitedCards,
   serializeDialogue,
   loadDialogue,
+  filedPageHref,
   type DialogueMessage,
 } from './HomeKnowledgeAssistant'
 import type { Project } from '../../api/types'
@@ -217,5 +218,24 @@ describe('knowledgeHref', () => {
   it('sends a page to its wiki entry, not to the project list', () => {
     expect(knowledgeHref(item({ type: 'page', project_id: 5 }), 9)).toBe('/wiki/7')
     expect(knowledgeHref(item({ type: 'page', project_id: 0 }), 9)).toBe('/wiki/7')
+  })
+})
+
+describe('filedPageHref — where a just-filed page sends its author', () => {
+  // The URL is the contract between the console that files the page and the
+  // Review page that highlights it (Review.tsx reads `pageId`). Test the pure
+  // function directly: an earlier version read the component source with
+  // readFileSync and regex-matched the navigate(...) string, which broke on
+  // any harmless rewrite (renaming, refactor, quote style) while proving very
+  // little about the actual behaviour.
+  it('deep-links the new page id into the review queue', () => {
+    expect(filedPageHref(42)).toBe('/review?pageId=42')
+  })
+
+  it('never leaves the pageId ambiguous', () => {
+    // No separate detail route exists for a pending page; the id must be in
+    // the URL or the reviewer has no way to find the row they just filed.
+    expect(filedPageHref(0)).toBe('/review?pageId=0')
+    expect(filedPageHref(11)).not.toContain('wiki')
   })
 })

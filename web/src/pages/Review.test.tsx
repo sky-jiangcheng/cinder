@@ -299,6 +299,25 @@ describe('Review tabs (ADR-0039 decision 2)', () => {
     expect(openPanelId()).toBe('review-panel-pending')
   })
 
+  it('marks the just-filed page deep-linked with ?pageId=', async () => {
+    mockListPending.mockResolvedValue([pendingPage()])
+    await renderReview('/review?pageId=11')
+    await screen.findByText('支付网关')
+    // The row the chat console just filed is flagged; an unrelated pageId is not.
+    expect(await screen.findByText('review.justFiled')).toBeTruthy()
+  })
+
+  it('explains a deep-linked page that is no longer in the queue', async () => {
+    // The filed page was deduplicated (filed before) or already resolved. The
+    // author must see a reason, not an unhighlighted list that reads as "nothing
+    // happened" — the very impression this deep link was added to remove.
+    mockListPending.mockResolvedValue([pendingPage()])
+    await renderReview('/review?pageId=999')
+    await screen.findByText('支付网关')
+    expect(await screen.findByRole('status')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toContain('review.filedNotInQueue')
+  })
+
   it('gives an empty queue no tab', async () => {
     // An empty tab is a click that leads nowhere. Only the two queues that
     // answer a question ("what is waiting?" / "did the scan find duplicates?")

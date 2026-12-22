@@ -217,6 +217,15 @@ export function knowledgeHref(item: EvidenceItem, fallbackProjectId: number): st
   return `/project/${pid}?tab=todos`
 }
 
+// Where a just-filed Q&A page sends its author. A filed page lands in the
+// review queue (ADR-0015), not the approved wiki — only approved pages have a
+// /wiki/:id detail route — so the deep link carries the new page id and the
+// Review page highlights that row. Kept as a pure function so the URL contract
+// between the two ends is testable without rendering the whole console.
+export function filedPageHref(pageId: number): string {
+  return `/review?pageId=${pageId}`
+}
+
 /**
  * 项目名是否在文本里被「作为一个词」提到，而不是作为更长单词的一段。
  * 无边界的 includes 会把名叫 Script 的项目在 JavaScript / TypeScript 里
@@ -819,9 +828,13 @@ export default function HomeKnowledgeAssistant({
       const pageId = await fileAnswerAsPage(targetPid, titleLine, msg.content, msg.evidence, citedRefs)
       onToast({
         kind: 'success',
-        title: t('ai.pageSaved', { defaultValue: '已归档为 Wiki 页面' }),
+        title: t('ai.pageSaved', { defaultValue: '已归档为待审核页面' }),
         message: t('ai.pageSavedDetail', { id: pageId, refs: citedRefs.length }),
       })
+      // AI-filed pages land in the review queue (ADR-0015), not the approved
+      // wiki view — take the author straight to the row they just created so
+      // "no reaction" is never the impression.
+      navigate(filedPageHref(pageId))
     } catch (err) {
       onToast({
         kind: 'error',
@@ -1213,10 +1226,11 @@ export default function HomeKnowledgeAssistant({
                               <button
                                 type="button"
                                 className={s.actionBtn}
+                                title={t('home.saveAsPageTip', { defaultValue: '归档为带引用的知识页，进入待审核队列' })}
                                 onClick={() => void handleFileAsPage(msg)}
                               >
                                 <Icon name="file-text" size={12} />
-                                <span>{t('home.saveAsPage', { defaultValue: '存为页面' })}</span>
+                                <span>{t('home.saveAsPage', { defaultValue: '存为知识页' })}</span>
                               </button>
                             )}
                           </div>

@@ -137,7 +137,7 @@
     "viewProjectDetail": "进入项目详情",
     "viewKnowledgeDetail": "查看知识详情",
     "saveAsNote": "存为知识笔记",
-    "saveAsPage": "存为 Wiki 页面",
+    "saveAsPage": "存为知识页",
     "feedbackUp": "有帮助",
     "feedbackDown": "没帮助",
     "feedbackSaved": "已记录反馈，后续检索会据此调整",
@@ -174,7 +174,8 @@
     "statusLocal": "本地检索",
     "fallbackHint": "未配置 AI 端点，当前使用本地索引检索。",
     "askInterrupted": "回答中断：{{error}}",
-    "retryAsk": "重试"
+    "retryAsk": "重试",
+    "saveAsPageTip": "归档为带引用的知识页，进入待审核队列后可去审查页查看"
   },
   "dashboard": {
     "title": "仪表盘",
@@ -1353,8 +1354,8 @@
     "evidenceDropped": "预算外另有 {{n}} 条未纳入",
     "saveAsPage": "存为页面",
     "saveAsPageHint": "把问答存成 query 页面，并链到答案引用的依据",
-    "pageSaved": "已存为页面",
-    "pageSavedDetail": "页面 #{{id}}，链到 {{refs}} 条引用",
+    "pageSaved": "已归档为待审核页面",
+    "pageSavedDetail": "页面 #{{id}}，链到 {{refs}} 条引用 · 已跳转到审查页",
     "pageSaveFailed": "存页失败",
     "toolCalling": {
       "title": "AI 正在调用工具",
@@ -1489,7 +1490,9 @@
     "scopeTarget": "目标项目",
     "scopePromoted": "已提升为全局页",
     "scopeAssigned": "已移回项目",
-    "scopeTruncated": "共 {{n}} 页，仅显示前 100 页"
+    "scopeTruncated": "共 {{n}} 页，仅显示前 100 页",
+    "justFiled": "刚归档",
+    "filedNotInQueue": "你刚归档的页面（{{id}}）已不在待审队列里——它可能此前已归档过，因此没有重复入库。"
   },
   "wiki": {
     "searchPlaceholder": "检索已批准的知识页…",

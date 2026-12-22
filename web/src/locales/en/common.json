@@ -137,7 +137,7 @@
     "viewProjectDetail": "View Project Details",
     "viewKnowledgeDetail": "View Knowledge Details",
     "saveAsNote": "Save as Note",
-    "saveAsPage": "Save as Wiki Page",
+    "saveAsPage": "Save as knowledge page",
     "feedbackUp": "Helpful",
     "feedbackDown": "Not helpful",
     "feedbackSaved": "Feedback saved — future retrieval will adjust",
@@ -174,7 +174,8 @@
     "statusLocal": "Local only",
     "fallbackHint": "No AI endpoint configured — using the local index.",
     "askInterrupted": "Answer interrupted: {{error}}",
-    "retryAsk": "Retry"
+    "retryAsk": "Retry",
+    "saveAsPageTip": "Archive as a cited knowledge page; it enters the review queue"
   },
   "dashboard": {
     "title": "Dashboard",
@@ -1354,8 +1355,8 @@
     "evidenceDropped": "{{n}} more excluded by budget",
     "saveAsPage": "File as page",
     "saveAsPageHint": "Store the Q&A as a query page linked to what the answer cited",
-    "pageSaved": "Filed as page",
-    "pageSavedDetail": "page #{{id}}, linked to {{refs}} citation(s)",
+    "pageSaved": "Filed for review",
+    "pageSavedDetail": "page #{{id}}, {{refs}} citation(s) · opened in review",
     "pageSaveFailed": "Could not file the page",
     "toolCalling": {
       "title": "AI is calling tools",
@@ -1490,7 +1491,9 @@
     "scopeTarget": "Target project",
     "scopePromoted": "Promoted to a global page",
     "scopeAssigned": "Moved back to a project",
-    "scopeTruncated": "{{n}} pages in total — showing the first 100"
+    "scopeTruncated": "{{n}} pages in total — showing the first 100",
+    "justFiled": "Just filed",
+    "filedNotInQueue": "The page you just filed ({{id}}) is no longer in the review queue — it may have been filed before, so it was not added again."
   },
   "wiki": {
     "searchPlaceholder": "Search approved knowledge pages…",
