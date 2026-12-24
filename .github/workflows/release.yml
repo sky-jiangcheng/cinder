@@ -664,13 +664,18 @@ jobs:
   # The JetBrains plugin was never built by any release job before this: the
   # plugin shipped only if somebody ran `gradle buildPlugin` by hand, so a tag
   # produced a VSIX but no .zip for the IDE plugin. Mirrors the
-  # vscode-extension job above; `verifyPlugin` stays a local check (see
-  # .github/workflows/ci.yml).
+  # vscode-extension job above.
+  #
+  # Unconditional on purpose: while this was gated on detect-ide-changes, the
+  # releases from v2.51.0 to v2.56.5 shipped no plugin zip at all — and the
+  # README tells the reader to install from disk with the zip attached to a
+  # GitHub Release. A skipped job is green, so every one of those releases
+  # silently dropped the offline install path.
   jetbrains-plugin:
     name: Package JetBrains plugin
-    needs: [build, detect-ide-changes]
+    needs: [build]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') && needs.detect-ide-changes.outputs.jetbrains_changed == 'true'
+    if: startsWith(github.ref, 'refs/tags/v')
 
     steps:
       - name: Checkout
@@ -812,9 +817,11 @@ jobs:
     name: Create GitHub Release
     needs: [build, vscode-extension, jetbrains-plugin, skill-package, release-notes, detect-ide-changes]
     runs-on: ubuntu-latest
-    # An IDE packaging job is skipped when that plugin has no changes. GitHub
-    # skips any job whose `needs` were skipped, so opt back in explicitly while
-    # still refusing to publish on a real build/notes/skill failure.
+    # The VS Code packaging job is skipped when that extension has no changes.
+    # GitHub skips any job whose `needs` were skipped, so opt back in explicitly
+    # while still refusing to publish on a real build/notes/skill failure. (The
+    # JetBrains packaging job is no longer gated — see jetbrains-plugin below —
+    # but it is kept in `needs` so a failure there still blocks the release.)
     if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.build.result == 'success' && needs.skill-package.result == 'success' && needs.release-notes.result == 'success' && needs.vscode-extension.result != 'failure' && needs.jetbrains-plugin.result != 'failure' }}
     permissions:
       contents: write
@@ -842,7 +849,6 @@ jobs:
       - name: Assert every expected asset is present
         env:
           VSCODE_CHANGED: ${{ needs.detect-ide-changes.outputs.vscode_changed }}
-          JETBRAINS_CHANGED: ${{ needs.detect-ide-changes.outputs.jetbrains_changed }}
         run: |
           set -euo pipefail
           VER="${GITHUB_REF#refs/tags/v}"
@@ -874,10 +880,15 @@ jobs:
               [ -f "$f" ] || missing+=("$f")
             done
           done
-          # IDE plugin archives are only expected when that plugin actually
-          # changed; an unchanged plugin is deliberately absent this release.
+          # The VS Code extension is only expected when it actually changed; an
+          # unchanged extension is deliberately absent this release.
           if [ "$VSCODE_CHANGED" = "true" ] && [ ! -f "cinder-vscode-${VER}.vsix" ]; then missing+=("cinder-vscode-${VER}.vsix"); fi
-          if [ "$JETBRAINS_CHANGED" = "true" ] && [ ! -f "cinder-jetbrains-${VER}.zip" ]; then missing+=("cinder-jetbrains-${VER}.zip"); fi
+          # The JetBrains plugin zip is NOT gated: its packaging runs on every
+          # tag (see jetbrains-plugin above), so the asset must always be here.
+          # Asserting it unconditionally is what makes a silently skipped
+          # packaging job impossible — v2.51.0 … v2.56.5 shipped without it and
+          # every one of those releases still passed this check.
+          [ -f "cinder-jetbrains-${VER}.zip" ] || missing+=("cinder-jetbrains-${VER}.zip")
           [ -f "cinder-${VER}.skill" ] || missing+=("cinder-${VER}.skill")
           if [ ${#missing[@]} -gt 0 ]; then
             echo "::error::release assets are missing: ${missing[*]}"
@@ -1053,11 +1064,25 @@ jobs:
   # Marketplace accepts — the signature only carries the verified-vendor badge.
   # Without the token this job skips with a warning and the zip stays on the
   # GitHub Release for manual install, mirroring publish-marketplace above.
+  #
+  # NO change-detection gate here, and that is a correction, not a simplification.
+  # This job used to require detect-ide-changes to report a diff under
+  # ide/jetbrains relative to the previous tag. Observed outcome on 2026-12-21:
+  # the only publish that succeeded was v2.50.1; every tag after it (v2.51.0 …
+  # v2.56.5) was skipped, so the fix for the PluginId.Companion
+  # NoSuchFieldError never reached the Marketplace and the public listing stayed
+  # at 2.26.0 for seven weeks — while the one build JetBrains was holding for
+  # review was exactly the broken 2.50.1. The gate has the wrong failure mode:
+  # a single mis-detected diff starves the plugin silently and forever (a
+  # skipped job is green), whereas publishing without it can only fail loudly.
+  # There is nothing to protect against either — scripts/bump-version.sh gives
+  # every release a distinct version, so a duplicate upload is impossible, and
+  # Marketplace would reject one explicitly rather than needing this guess.
   publish-jetbrains-marketplace:
     name: Publish to JetBrains Marketplace
-    needs: [create-release, detect-ide-changes]
+    needs: [create-release]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' && needs.detect-ide-changes.outputs.jetbrains_changed == 'true'
+    if: startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success'
 
     steps:
       - name: Checkout
@@ -1092,7 +1117,14 @@ jobs:
             unset CERTIFICATE_CHAIN PRIVATE_KEY PRIVATE_KEY_PASSWORD
           fi
           UPLOAD_START="$(date +%s)"
-          gradle publishPlugin --console=plain
+          # verifyPlugin runs BEFORE the upload, in the same invocation, so a
+          # failure aborts the publish. It is pinned to the declared floor
+          # (2024.2) in build.gradle.kts and fails the build on compatibility
+          # problems — an incompatible plugin must never reach the Marketplace.
+          # Publishing without it is exactly how 2.50.1 (NoSuchFieldError on
+          # 242/243/251) got uploaded in the first place. verifyPlugin downloads
+          # the floor IDE (~1 GB); that cost is deliberate, not accidental.
+          gradle verifyPlugin publishPlugin --console=plain
 
           # What "published" means, checked instead of claimed.
           #
