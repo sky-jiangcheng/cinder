@@ -26,6 +26,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   abortUpdateDownload,
+  dismissDownloadUI,
   ejectInstallerVolume,
   getDownloadSnapshot,
   getInstallInfo,
@@ -78,8 +79,11 @@ export default function UpdateDownloadUI() {
   const active = isDownloading(state)
   // The card shows while a download runs and the modal is minimized, and
   // stays for a finished download until the user dismisses it — a completed
-  // download with an "install" button must not vanish on its own.
-  const showCard = !snapshot.modalOpen && (active || state.phase === 'done' || state.phase === 'failed')
+  // download with an "install" button must not vanish on its own. The
+  // dismissal lives in the store (cardDismissed) so it survives across the
+  // subscribe cycles and is forgotten when the next attempt starts.
+  const showCard = !snapshot.modalOpen && !snapshot.cardDismissed
+    && (active || state.phase === 'done' || state.phase === 'failed')
   const showModal = snapshot.modalOpen && (active || state.phase === 'done' || state.phase === 'failed' || state.phase === 'canceled')
 
   const handleReveal = () => {
@@ -125,7 +129,7 @@ export default function UpdateDownloadUI() {
           onOpen={() => { void openDownloadedUpdate(state.path) }}
           onReveal={handleReveal}
           onEject={handleEject}
-          onDismiss={() => { void abortUpdateDownload() }}
+          onDismiss={() => { void dismissDownloadUI() }}
         />
       )}
       {showCard && (
@@ -133,6 +137,7 @@ export default function UpdateDownloadUI() {
           snapshot={snapshot}
           onExpand={handleExpand}
           onCancel={() => { void abortUpdateDownload() }}
+          onDismiss={() => { void dismissDownloadUI() }}
         />
       )}
     </>
@@ -262,10 +267,11 @@ interface CornerCardProps {
   snapshot: DownloadSnapshot
   onExpand: () => void
   onCancel: () => void
+  onDismiss: () => void
 }
 
 /** The minimized corner card. */
-function CornerCard({ snapshot, onExpand, onCancel }: CornerCardProps) {
+function CornerCard({ snapshot, onExpand, onCancel, onDismiss }: CornerCardProps) {
   const { t } = useTranslation()
   const state = snapshot.state
   const active = isDownloading(state)
@@ -284,7 +290,9 @@ function CornerCard({ snapshot, onExpand, onCancel }: CornerCardProps) {
           <span className={s.cornerTitle}>
             {state.phase === 'done'
               ? t('settings.updates.downloadDoneShort')
-              : t('settings.updates.downloadRunningShort')}
+              : state.phase === 'failed'
+                ? t('settings.updates.downloadFailed')
+                : t('settings.updates.downloadRunningShort')}
           </span>
           {active && (
             <span className={s.cornerMeta}>
@@ -306,11 +314,16 @@ function CornerCard({ snapshot, onExpand, onCancel }: CornerCardProps) {
       <div className={s.cornerTrack}>
         <div className={s.cornerFill} style={{ width: `${percent(state)}%` }} />
       </div>
-      {active && (
-        <button className={s.cornerCancel} onClick={onCancel} aria-label={t('settings.updates.downloadCancel')}>
-          <Icon name="close" size={12} />
-        </button>
-      )}
+      {/* While bytes are moving the X aborts the download; once the attempt
+          has ended it dismisses the card. A finished card previously had no
+          way out at all — it sat in the corner forever. */}
+      <button
+        className={s.cornerCancel}
+        onClick={active ? onCancel : onDismiss}
+        aria-label={active ? t('settings.updates.downloadCancel') : t('common.close')}
+      >
+        <Icon name="close" size={12} />
+      </button>
     </div>
   )
 }

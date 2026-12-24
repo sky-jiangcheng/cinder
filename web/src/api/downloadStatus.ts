@@ -29,6 +29,13 @@ export interface DownloadSnapshot {
   state: DownloadState
   /** Whether the modal progress dialog is showing. */
   modalOpen: boolean
+  /**
+   * Whether the user dismissed the corner card of a finished download.
+   * It only hides the card — the dismissal is forgotten as soon as the
+   * phase changes (a retry here, or a download started in another
+   * window), so the next attempt is visible again.
+   */
+  cardDismissed: boolean
 }
 
 const emptyState: DownloadState = {
@@ -45,7 +52,7 @@ const emptyState: DownloadState = {
   installer_ejected: false,
 }
 
-let snapshot: DownloadSnapshot = { state: emptyState, modalOpen: false }
+let snapshot: DownloadSnapshot = { state: emptyState, modalOpen: false, cardDismissed: false }
 const listeners = new Set<(s: DownloadSnapshot) => void>()
 
 function publish(next: DownloadSnapshot) {
@@ -91,9 +98,16 @@ export function minimizeDownloadModal() {
   publish({ ...snapshot, modalOpen: false })
 }
 
-/** Close the modal and hide the corner card (the download may still run). */
+/**
+ * Close the modal AND hide the corner card.
+ *
+ * This is the "close" action of a finished, failed, or canceled dialog:
+ * both surfaces go away. The dismissal is not sticky — the phase-change
+ * reset in refreshDownloadState brings the surfaces back for the next
+ * attempt, and beginUpdateDownload starts clean anyway.
+ */
 export function dismissDownloadUI() {
-  publish({ ...snapshot, modalOpen: false })
+  publish({ ...snapshot, modalOpen: false, cardDismissed: true })
 }
 
 // --- polling ------------------------------------------------------------------
@@ -127,7 +141,11 @@ async function refreshDownloadState(): Promise<DownloadState> {
   try {
     const state = await updateDownloadState()
     pollFailures = 0
-    publish({ ...snapshot, state })
+    // A phase change is a new attempt — a retry here, or a download started
+    // in another window. A previously dismissed card must come back for it,
+    // or the user would never see the next download at all.
+    const phaseChanged = state.phase !== snapshot.state.phase
+    publish({ ...snapshot, state, cardDismissed: phaseChanged ? false : snapshot.cardDismissed })
     if (!isDownloading(state)) stopPolling()
     return state
   } catch (e) {
@@ -138,6 +156,7 @@ async function refreshDownloadState(): Promise<DownloadState> {
       stopPolling()
       publish({
         ...snapshot,
+        cardDismissed: false,
         state: {
           ...snapshot.state,
           phase: 'failed',
@@ -164,6 +183,7 @@ export async function beginUpdateDownload(url: string, fileName: string, sha256:
   publish({
     state: { ...emptyState, phase: 'running', file_name: fileName, version },
     modalOpen: true,
+    cardDismissed: false,
   })
   await refreshDownloadState()
   startPolling()

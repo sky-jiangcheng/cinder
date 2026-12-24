@@ -9,6 +9,7 @@ vi.mock('../api/client', async (importOriginal) => {
   return {
     ...actual,
     abortUpdateDownload: vi.fn(),
+    dismissDownloadUI: vi.fn(),
     ejectInstallerVolume: vi.fn(),
     getInstallInfo: vi.fn(),
     openDownloadedUpdate: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('react-i18next', () => ({
 
 import {
   abortUpdateDownload,
+  dismissDownloadUI,
   ejectInstallerVolume,
   getInstallInfo,
   openDownloadedUpdate,
@@ -46,6 +48,7 @@ import UpdateDownloadUI, { formatBytes, formatDuration } from './UpdateDownloadU
 
 const running: DownloadSnapshot = {
   modalOpen: true,
+  cardDismissed: false,
   state: {
     phase: 'running',
     version: '2.13.1',
@@ -63,6 +66,7 @@ const running: DownloadSnapshot = {
 
 const done: DownloadSnapshot = {
   modalOpen: true,
+  cardDismissed: false,
   state: {
     ...running.state,
     phase: 'done',
@@ -73,8 +77,21 @@ const done: DownloadSnapshot = {
   },
 }
 
+const failed: DownloadSnapshot = {
+  modalOpen: true,
+  cardDismissed: false,
+  state: {
+    ...running.state,
+    phase: 'failed',
+    speed: 0,
+    remaining_seconds: -1,
+    error: 'stream error: stream ID 1; PROTOCOL_ERROR; received from peer',
+  },
+}
+
 const idle: DownloadSnapshot = {
   modalOpen: false,
+  cardDismissed: false,
   state: {
     phase: 'idle',
     version: '',
@@ -143,6 +160,46 @@ describe('UpdateDownloadUI', () => {
     render(<UpdateDownloadUI />)
     fireEvent.click(screen.getByRole('button', { name: 'settings.updates.downloadCancel' }))
     await waitFor(() => expect(abortUpdateDownload).toHaveBeenCalled())
+  })
+
+  // The failed dialog's close button used to call abortUpdateDownload, which
+  // is a backend no-op for a download that is no longer running — so the
+  // click changed nothing and the dialog sat there forever.
+  it('closes the failed dialog via dismiss, not abort', () => {
+    current = failed
+    render(<UpdateDownloadUI />)
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+    expect(dismissDownloadUI).toHaveBeenCalled()
+    expect(abortUpdateDownload).not.toHaveBeenCalled()
+  })
+
+  it('the "later" button on the finished dialog dismisses instead of aborting', () => {
+    current = done
+    render(<UpdateDownloadUI />)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.updates.downloadLater' }))
+    expect(dismissDownloadUI).toHaveBeenCalled()
+    expect(abortUpdateDownload).not.toHaveBeenCalled()
+  })
+
+  it('offers a close button on a finished corner card and dismisses with it', () => {
+    current = { ...failed, modalOpen: false }
+    render(<UpdateDownloadUI />)
+    fireEvent.click(screen.getByRole('button', { name: 'common.close' }))
+    expect(dismissDownloadUI).toHaveBeenCalled()
+  })
+
+  it('a dismissed card stays hidden until a new attempt starts', () => {
+    current = { ...failed, modalOpen: false, cardDismissed: true }
+    render(<UpdateDownloadUI />)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'settings.updates.downloadExpand' })).toBeNull()
+  })
+
+  it('names the failure on the corner card instead of saying it is still running', () => {
+    current = { ...failed, modalOpen: false }
+    render(<UpdateDownloadUI />)
+    expect(screen.getByText('settings.updates.downloadFailed')).toBeTruthy()
+    expect(screen.getByText('stream error: stream ID 1; PROTOCOL_ERROR; received from peer')).toBeTruthy()
   })
 
   it('offers to open the installer once the download is done and verified', () => {
