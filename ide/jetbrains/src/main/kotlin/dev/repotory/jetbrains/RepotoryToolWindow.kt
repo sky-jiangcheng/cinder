@@ -77,7 +77,7 @@ import com.intellij.openapi.ui.DialogWrapper
 import com.intellij.openapi.ui.Messages
 import com.intellij.openapi.wm.ToolWindow
 import com.intellij.openapi.wm.ToolWindowFactory
-import com.intellij.openapi.wm.ex.ToolWindowManagerEx
+import com.intellij.openapi.wm.ToolWindowManager
 import com.intellij.ui.JBColor
 import com.intellij.ui.components.JBList
 import com.intellij.ui.components.JBScrollPane
@@ -881,7 +881,7 @@ class RepotoryPanel(private val project: Project?) : JPanel(), Disposable {
     /** Bring the Cinder tool window forward, so a guidance action lands on it. */
     private fun activateToolWindow() {
         val project = project ?: return
-        ToolWindowManagerEx.getInstanceEx(project)
+        ToolWindowManager.getInstance(project)
             .getToolWindow("Cinder")?.activate(null)
     }
 
@@ -2059,8 +2059,8 @@ class OpenRepotoryAction : AnAction(), DumbAware {
 
     override fun actionPerformed(e: AnActionEvent) {
         val project = e.project ?: return
-        val toolWindow = ToolWindowManagerEx
-            .getInstanceEx(project)
+        val toolWindow = ToolWindowManager
+            .getInstance(project)
             .getToolWindow("Cinder") ?: return
         toolWindow.activate(null)
     }

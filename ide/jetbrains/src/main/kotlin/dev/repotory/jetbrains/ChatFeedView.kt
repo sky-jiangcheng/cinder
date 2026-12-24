@@ -16,6 +16,7 @@ import com.intellij.openapi.diagnostic.Logger
 import com.intellij.ui.JBColor
 import com.intellij.ui.jcef.JBCefApp
 import com.intellij.ui.jcef.JBCefBrowser
+import com.intellij.ui.jcef.JBCefBrowserBase
 import com.intellij.ui.jcef.JBCefJSQuery
 import com.intellij.util.ui.UIUtil
 import org.cef.browser.CefBrowser
@@ -78,7 +79,13 @@ internal class ChatFeedView(private val onLink: (String) -> Unit) {
             // page navigate: `repotory:` is not a scheme Chromium can load, and
             // an http(s) link must open in the SYSTEM browser, not inside the
             // panel (which is what a plain navigation would do).
-            val query = JBCefJSQuery.create(view)
+            // Bind the Base overload on purpose: create(JBCefBrowser) is
+            // @Deprecated(forRemoval = true), and Kotlin picks it by default
+            // because JBCefBrowser is the more specific parameter type.
+            // create(JBCefBrowserBase) is the supported entry point and exists
+            // unchanged in both 2024.2 and 2025.2 — verified, not assumed.
+            val browserBase: JBCefBrowserBase = view
+            val query = JBCefJSQuery.create(browserBase)
             query.addHandler { href ->
                 SwingUtilities.invokeLater { onLink(href) }
                 JBCefJSQuery.Response("ok")
