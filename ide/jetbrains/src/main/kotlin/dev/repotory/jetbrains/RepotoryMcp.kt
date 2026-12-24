@@ -325,12 +325,16 @@ class RepotoryMcp {
     }
 
     private fun pluginVersion(): String = try {
-        // Resolve the id from this class, not via PluginId.getId: the 252
-        // build emits a getstatic on PluginId.Companion, a class that does not
-        // exist in 242 — Plugin Verifier caught a real NoSuchFieldError here.
-        // getPluginByClassName + getPlugin are static in BOTH builds.
-        val core = com.intellij.ide.plugins.PluginManagerCore
-        core.getPlugin(core.getPluginByClassName(javaClass.name))?.version ?: "0.0.0"
+        // PluginManager.getPluginByClass(Class) is a static, non-deprecated
+        // entry point in BOTH 242 and 252. The alternatives all carry a trap:
+        // PluginId.getId compiles against 252 into a getstatic on
+        // PluginId.Companion, which does not exist in 242 (a real
+        // NoSuchFieldError caught by Plugin Verifier), and
+        // PluginManagerCore.getPluginByClassName is @Deprecated and scheduled
+        // for removal in 252. This call resolves the descriptor straight from
+        // the class, so no version-sensitive platform member ends up in the
+        // bytecode at all.
+        com.intellij.ide.plugins.PluginManager.getPluginByClass(javaClass)?.version ?: "0.0.0"
     } catch (_: Exception) {
         "0.0.0"
     }
