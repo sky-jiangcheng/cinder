@@ -246,9 +246,11 @@ type toolCallAcc struct {
 
 // AskStream runs a streaming model call with tool definitions, executing any
 // tool calls the model requests and feeding results back, repeating up to
-// MaxRounds times. Content deltas flow to onDelta as they arrive; tool
-// start/result flow to onToolCall/onToolResult. Returns the final assistant
-// reply and finish reason.
+// MaxRounds times. Content deltas flow to onDelta as they arrive; each tool
+// call flows to onToolCall with its raw argument JSON (what the UI's process
+// rows summarise), and its settled result — the exact content string the model
+// receives, error JSON included — flows to onToolResult. Returns the final
+// assistant reply and finish reason.
 func AskStream(
 	ctx context.Context,
 	p Provider,
@@ -256,8 +258,8 @@ func AskStream(
 	tools []aiclient.ToolDefinition,
 	reg Caller,
 	onDelta func(string),
-	onToolCall func(id, name string),
-	onToolResult func(id string, result any),
+	onToolCall func(id, name, args string),
+	onToolResult func(id, content string),
 	timeout time.Duration,
 ) (string, aiclient.FinishReasons, error) {
 	candidates := aiclient.CandidateURLs(p.BaseURL, "/chat/completions")
@@ -425,7 +427,7 @@ func AskStream(
 
 		for _, tc := range calls {
 			if onToolCall != nil {
-				onToolCall(tc.ID, tc.Name)
+				onToolCall(tc.ID, tc.Name, tc.Args.String())
 			}
 			result, err := reg.Call(ctx, tc.Name, tc.Args.String())
 			var content string
@@ -436,7 +438,10 @@ func AskStream(
 				content = string(b)
 			}
 			if onToolResult != nil {
-				onToolResult(tc.ID, result)
+				// The content string, not the raw result object: on a failed
+				// Call the object is nil, and the failure the model saw (the
+				// error JSON) would never reach the UI's process row.
+				onToolResult(tc.ID, content)
 			}
 			messages = append(messages, aiclient.Message{
 				Role:       "tool",

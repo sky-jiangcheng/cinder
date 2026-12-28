@@ -206,8 +206,8 @@ func TestAskAIWithEvidenceStreamSendsTheEarlierTurns(t *testing.T) {
 	_, err := svc.AskAIWithEvidenceStream(context.Background(), 0, "那 staging 呢？", EvidenceBudget{MaxItems: 1},
 		[]AskTurn{{Question: "为什么 503 要重试？", Answer: "因为采集器对上游限流做了退避 [P1]。"}},
 		func(delta string) { streamed.WriteString(delta) },
+		func(_, _, _ string) {},
 		func(_, _ string) {},
-		func(_ string, _ any) {},
 	)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)

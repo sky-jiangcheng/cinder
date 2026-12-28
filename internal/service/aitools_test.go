@@ -198,8 +198,8 @@ func TestStreamAskWithToolsReassemblesFragmentsAndEchoesThem(t *testing.T) {
 		svc.toolRegistry.Definitions(),
 		svc.toolRegistry,
 		func(delta string) { gotDeltas.WriteString(delta) },
-		func(id, name string) { gotCalls = append(gotCalls, [2]string{id, name}) },
-		func(id string, _ any) { gotResults = append(gotResults, id) },
+		func(id, name, _ string) { gotCalls = append(gotCalls, [2]string{id, name}) },
+		func(id, _ string) { gotResults = append(gotResults, id) },
 		5*time.Second,
 	)
 	if err != nil {
@@ -959,7 +959,7 @@ func TestStreamAskSuppressesInlineMarkupInDeltas(t *testing.T) {
 	reply, _, err := aitools.AskStream(context.Background(), cfg.provider(),
 		[]aiclient.Message{{Role: "user", Content: "how many projects?"}},
 		svc.toolRegistry.Definitions(), svc.toolRegistry,
-		func(d string) { deltas.WriteString(d) }, func(id, name string) { toolsFired++ }, func(id string, r any) {},
+		func(d string) { deltas.WriteString(d) }, func(id, name, _ string) { toolsFired++ }, func(id, _ string) {},
 		5*time.Second)
 	if err != nil {
 		t.Fatalf("AskStream: %v", err)
@@ -1042,7 +1042,7 @@ func TestStreamAskRetriesTransportDeathBeforeFirstByte(t *testing.T) {
 	reply, _, err := aitools.AskStream(context.Background(), cfg.provider(),
 		[]aiclient.Message{{Role: "user", Content: "q"}},
 		svc.toolRegistry.Definitions(), svc.toolRegistry,
-		func(d string) { deltas.WriteString(d) }, func(id, name string) { toolsFired++ }, func(id string, r any) {},
+		func(d string) { deltas.WriteString(d) }, func(id, name, _ string) { toolsFired++ }, func(id, _ string) {},
 		5*time.Second)
 	if err != nil {
 		t.Fatalf("AskStream must survive one transport death: %v", err)

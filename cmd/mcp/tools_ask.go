@@ -132,8 +132,8 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 				}
 				_ = mcpServer.SendNotificationToClient(ctx, "notifications/repotory/ask-delta", params)
 			},
-			func(id, name string) {},
-			func(id string, result any) {},
+			func(id, name, _ string) {},
+			func(id, _ string) {},
 		)
 		if err != nil {
 			if errors.Is(err, service.ErrAIChatNotConfigured) {

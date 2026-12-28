@@ -187,9 +187,9 @@ export interface AskHistoryTurn {
 export interface AskStreamHandlers {
   /** Called once per content fragment as it decodes. */
   onDelta: (delta: string) => void
-  /** The model requested a tool call — id + name (e.g. "query_daily_stats"). */
-  onToolCall: (id: string, name: string) => void
-  /** A tool call finished — id and its JSON-serializable result. */
+  /** The model requested a tool call — id, name (e.g. "grep_code") and its raw argument JSON. */
+  onToolCall: (id: string, name: string, args?: string) => void
+  /** A tool call settled — id and the content string the model received (error JSON included). */
   onToolResult: (id: string, result: unknown) => void
   /** Terminal success — reply, evidence and truncation flag. */
   onDone: (ans: EvidenceAnswer) => void
@@ -249,7 +249,7 @@ function wailAskStream(
           handlers.onDelta(String(ev.delta ?? ''))
         } else if (type === 'tool_call') {
           const tc = (ev.tool_call ?? {}) as Record<string, unknown>
-          handlers.onToolCall(String(tc.id ?? ''), String(tc.name ?? ''))
+          handlers.onToolCall(String(tc.id ?? ''), String(tc.name ?? ''), typeof tc.args === 'string' ? tc.args : undefined)
         } else if (type === 'tool_result') {
           handlers.onToolResult(String(ev.tool_call_id ?? ''), ev.content)
         } else if (ev.cancelled) {
@@ -324,7 +324,7 @@ function httpAskStream(
             handlers.onDelta(String(ev.delta ?? ''))
           } else if (type === 'tool_call') {
             const tc = (ev.tool_call ?? {}) as Record<string, unknown>
-            handlers.onToolCall(String(tc.id ?? ''), String(tc.name ?? ''))
+            handlers.onToolCall(String(tc.id ?? ''), String(tc.name ?? ''), typeof tc.args === 'string' ? tc.args : undefined)
           } else if (type === 'tool_result') {
             handlers.onToolResult(String(ev.tool_call_id ?? ''), ev.content)
           } else if (ev.error) {

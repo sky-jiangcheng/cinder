@@ -532,7 +532,7 @@
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
   border-radius: 2px 12px 12px 12px;
-  padding: 12px 14px;
+  padding: 14px 16px;
   box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
@@ -617,21 +617,29 @@
   cursor: default;
 }
 
-/* Chat answers are scanned, not read as documents: compact sans at 13px/1.5.
-   The loose 16px serif reading surface (ADR-0050) stays on knowledge pages,
-   notes and other rendered documents — it does not belong in a chat stream
-   where one answer must fit on screen. Doubled to beat global .markdown-body
-   rules regardless of bundle order. */
+/* Chat answers read at the DSH rhythm (2026-12-28 对比 DSH 排版): 14px/24px
+   with real block gaps — 16px between paragraphs, 6px between list items.
+   The old 13px/1.5 with 6px paragraph gaps scanned like a form; DSH's answer
+   sheet (AssistantMarkdown: font 14/24, block gap 16, li 6) is the reference
+   the eye was comparing against. Still sans, still the compact chat surface —
+   the loose 16px serif reading surface (ADR-0050) stays on knowledge pages.
+   Doubled to beat global .markdown-body rules regardless of bundle order. */
 .markdownText.markdownText {
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.5;
+  font-size: 14px;
+  line-height: 1.72;
   color: var(--text-primary);
   word-break: break-word;
 }
 
-.markdownText p {
-  margin: 0 0 6px;
+/* DSH zeroes the first and last block's margins instead of wrapping the whole
+   sheet in a flex gap, so the bubble padding owns the outer spacing. */
+.markdownText.markdownText p {
+  margin: 16px 0;
+}
+
+.markdownText p:first-child {
+  margin-top: 0;
 }
 
 .markdownText p:last-child {
@@ -642,7 +650,7 @@
    step and padding that made a short answer consume half a screen. */
 .markdownText > p:first-child {
   font-weight: 600;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
   padding-left: 9px;
   border-left: 2px solid var(--accent);
 }
@@ -656,20 +664,30 @@
   font-weight: 700;
   letter-spacing: 0.02em;
   color: var(--text-secondary);
-  margin: 10px 0 4px;
+  margin: 16px 0 8px;
 }
 
-/* Doubled so list density does not depend on stylesheet order against the
-   global .markdown-body rules (which the answer now also carries). */
+/* Lists sit a step under paragraphs (10px vs 16px) but items breathe: 6px
+   between them, DSH's li rhythm, instead of the old 1px. */
 .markdownText.markdownText ul,
 .markdownText.markdownText ol {
   padding-left: 18px;
-  margin: 2px 0 6px;
+  margin: 10px 0;
   font-variant-numeric: tabular-nums;
 }
 
 .markdownText.markdownText li {
-  margin: 1px 0;
+  margin: 0;
+}
+
+.markdownText.markdownText li:not(:first-child) {
+  margin-top: 6px;
+}
+
+.markdownText.markdownText li > ul,
+.markdownText.markdownText li > ol {
+  margin-top: 4px;
+  margin-bottom: 0;
 }
 
 /* Tables are the densest content in an answer. Without a local override the
@@ -677,13 +695,13 @@
    document reading surface and doubles the row height here. */
 .markdownText.markdownText table {
   font-size: 12px;
-  line-height: 1.4;
-  margin: 4px 0;
+  line-height: 1.5;
+  margin: 10px 0;
 }
 
 .markdownText.markdownText th,
 .markdownText.markdownText td {
-  padding: 3px 8px;
+  padding: 7px 10px;
 }
 
 .markdownText li::marker {
@@ -693,12 +711,12 @@
 .markdownText hr {
   border: none;
   border-top: 1px dashed var(--border-default);
-  margin: 10px 0;
+  margin: 14px 0;
 }
 
-.markdownText h2,
-.markdownText h3 {
-  margin-top: 12px;
+.markdownText.markdownText h2,
+.markdownText.markdownText h3 {
+  margin: 16px 0 8px;
 }
 
 /* The global `.markdown-body h1/h2/h3` sets the serif display face at (0,1,1).
@@ -713,7 +731,7 @@
 
 /* A warning converted from a leading ⚠️ uses the shared callout surface. */
 .markdownText .callout {
-  margin: 8px 0;
+  margin: 10px 0;
 }
 
 /* Doubled like the rest: `.markdown-body pre` sets 13px at the same (0,1,1)
@@ -723,14 +741,133 @@
   background: var(--bg-primary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 10px 12px;
+  margin: 10px 0;
   overflow-x: auto;
-  /* One step below the 13px answer text. */
+  /* One step below the 14px answer text. */
   font-size: 12px;
+}
+
+/* DSH's inline chip: a hairline border separates code from prose without a
+   heavier background step. */
+.markdownText.markdownText :not(pre) > code {
+  border: 1px solid var(--border-subtle);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.86em;
 }
 
 .markdownText code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+/* --- 过程行（工具调用的折叠条目，DSH「执行了命令」式） ---------------------- */
+
+.toolSteps {
+  display: flex;
+  flex-direction: column;
+  margin: 0 0 4px;
+}
+
+.toolStep {
+  min-width: 0;
+}
+
+.toolStepRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  cursor: pointer;
+  list-style: none;
+  transition: color var(--transition-fast);
+}
+
+.toolStepRow::-webkit-details-marker {
+  display: none;
+}
+
+.toolStepRow:hover {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.toolStepChevron {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  transition: transform var(--transition-fast);
+}
+
+.toolStep[open] > .toolStepRow .toolStepChevron {
+  transform: rotate(180deg);
+}
+
+.toolStepGlyph {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.toolStepName {
+  flex-shrink: 0;
+  font-weight: 600;
+}
+
+.toolStepSummaryText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-muted);
+}
+
+.toolStepChip {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+}
+
+.toolStepChipError {
+  background: var(--danger-soft);
+  color: var(--text-danger);
+}
+
+.toolStepBody {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 4px 8px 40px;
+}
+
+.toolStepCap {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.toolStepBody pre {
+  margin: 0;
+  max-height: 240px;
+  overflow: auto;
+  background: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 /* --- 打字指示器 ------------------------------------------------------------- */

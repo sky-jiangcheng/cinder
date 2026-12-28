@@ -65,6 +65,22 @@ export interface DialogueMessage {
   question?: string
   /** Local mirror of the recorded vote, kept with the dialogue snapshot. */
   feedback?: -1 | 1
+  /** The ask's tool activity, DSH-style: one folded row per call, shown above the answer. */
+  steps?: ToolStep[]
+}
+
+/**
+ * One tool call the ask performed. `args` is the raw argument JSON the model
+ * emitted; `result` is the content string the model received (error JSON
+ * included, capped by the backend). A step is `running` until its result
+ * arrives; `error` marks a call the registry answered with an error.
+ */
+export interface ToolStep {
+  id: string
+  name: string
+  args?: string
+  result?: string
+  status: 'running' | 'done' | 'error'
 }
 
 // The console stays mounted after its first visit, so tab switches preserve the
@@ -632,10 +648,36 @@ export default function HomeKnowledgeAssistant({
       const cancel = askAIWithEvidenceStream(scopeProjectId, promptText, historyTurns, {
       // Multi-round tool use: each round's preamble must not accumulate into
       // the visible message — the final round's text is the answer.
-      onToolCall: () => {
-        setMessages(prev => prev.map(m => (m.id === assistantMsgId ? { ...m, content: '' } : m)))
+      // The call itself is no longer erased: it becomes a folded process row
+      // (DSH's 执行了命令 shape) that stays with the answer in the snapshot.
+      onToolCall: (id, name, args) => {
+        setMessages(prev =>
+          prev.map(m => {
+            if (m.id !== assistantMsgId) return m
+            const step: ToolStep = { id, name, args, status: 'running' }
+            return { ...m, content: '', steps: [...(m.steps ?? []).filter(s => s.id !== id), step] }
+          }),
+        )
       },
-      onToolResult: (_id, _result) => {},
+      onToolResult: (id, result) => {
+        setMessages(prev =>
+          prev.map(m => {
+            if (m.id !== assistantMsgId) return m
+            const text =
+              typeof result === 'string'
+                ? result
+                : (() => {
+                    try {
+                      return JSON.stringify(result, null, 2)
+                    } catch {
+                      return String(result)
+                    }
+                  })()
+            const status: ToolStep['status'] = isToolStepError(result) ? 'error' : 'done'
+            return { ...m, steps: (m.steps ?? []).map(s => (s.id === id ? { ...s, result: text, status } : s)) }
+          }),
+        )
+      },
         onDelta: delta => {
           setMessages(prev =>
             prev.map(m =>
@@ -1154,6 +1196,7 @@ export default function HomeKnowledgeAssistant({
                     ) : (
                       <div className={s.bubbleAssistant}>
                         {!msg.isStreaming && msg.content && <AnswerHead msg={msg} />}
+                        {msg.steps && msg.steps.length > 0 && <ToolSteps steps={msg.steps} />}
                         {/* Markdown Answer, typing indicator, or an explicit
                             empty-reply notice. A finished stream with no text
                             must NOT keep the dots spinning — that is what made
@@ -1333,6 +1376,159 @@ export function AssistantAnswerBody({ content, warningTitle }: { content: string
       />
     </>
   )
+}
+
+// --- 过程行 -------------------------------------------------------------------
+
+/**
+ * One folded row per tool call the ask performed — the shape DSH renders as
+ * 「执行了命令」: collapsed by default, the row names the tool and the one
+ * argument that matters, and opening it shows the raw arguments and the
+ * result. The work used to be invisible (each tool round silently cleared the
+ * body), which read as a pause; now it reads as what it was.
+ */
+export function ToolSteps({ steps }: { steps: ToolStep[] }) {
+  const { t } = useTranslation()
+  return (
+    <div className={s.toolSteps}>
+      {steps.map(step => {
+        const label = TOOL_NAME_KEYS[step.name]
+          ? t(TOOL_NAME_KEYS[step.name])
+          : t('ai.toolStepUnknown', { defaultValue: '调用工具' })
+        const summary = toolStepSummary(step.name, step.args)
+        return (
+          <details key={step.id} className={s.toolStep}>
+            <summary className={s.toolStepRow}>
+              <Icon name="arrow-down" size={12} className={s.toolStepChevron} />
+              <Icon name={toolStepIcon(step.name)} size={12} className={s.toolStepGlyph} />
+              <span className={s.toolStepName}>{label}</span>
+              {summary && <span className={s.toolStepSummaryText}>· {summary}</span>}
+              {step.status === 'running' && (
+                <span className={s.toolStepChip}>
+                  {t('ai.toolCalling.calling', { defaultValue: '调用中…' })}
+                </span>
+              )}
+              {step.status === 'error' && (
+                <span className={`${s.toolStepChip} ${s.toolStepChipError}`}>
+                  {t('ai.toolStepError', { defaultValue: '出错' })}
+                </span>
+              )}
+            </summary>
+            <div className={s.toolStepBody}>
+              {step.args && (
+                <>
+                  <div className={s.toolStepCap}>{t('ai.toolStepArgs', { defaultValue: '参数' })}</div>
+                  <pre>{prettyJSON(step.args) ?? step.args}</pre>
+                </>
+              )}
+              {step.result && (
+                <>
+                  <div className={s.toolStepCap}>{t('ai.toolStepResult', { defaultValue: '结果' })}</div>
+                  <pre>{prettyJSON(step.result) ?? step.result}</pre>
+                </>
+              )}
+            </div>
+          </details>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Tool name → i18n key. Anything unlisted falls back to 调用工具. */
+const TOOL_NAME_KEYS: Record<string, string> = {
+  query_daily_stats: 'ai.toolNameQueryDailyStats',
+  list_projects: 'ai.toolNameListProjects',
+  get_project_stats: 'ai.toolNameProjectStats',
+  query_project_stats: 'ai.toolNameProjectStats',
+  search_notes: 'ai.toolNameSearchNotes',
+  get_recent_commits: 'ai.toolNameRecentCommits',
+  get_heatmap: 'ai.toolNameHeatmap',
+  get_project_overview: 'ai.toolNameProjectOverview',
+  grep_code: 'ai.toolNameGrepCode',
+  read_source_file: 'ai.toolNameReadFile',
+  list_repo_files: 'ai.toolNameListFiles',
+}
+
+function toolStepIcon(name: string): 'search' | 'file-text' | 'grid' | 'zap' {
+  if (name === 'grep_code' || name === 'search_notes') return 'search'
+  if (name === 'read_source_file' || name === 'list_repo_files') return 'file-text'
+  if (name === 'list_projects') return 'grid'
+  return 'zap'
+}
+
+/**
+ * The row's summary: the one argument that names what this call looked at
+ * (the pattern, the file, the query, the date). Only file paths collapse to
+ * their last segment — a pattern or query containing `/` (e.g. `api/v1/.*`)
+ * must stay intact, or the row would summarise `.*` and lose the meaning.
+ */
+export function toolStepSummary(name: string, args?: string): string {
+  if (!args) return ''
+  let parsed: Record<string, unknown>
+  try {
+    parsed = JSON.parse(args) as Record<string, unknown>
+  } catch {
+    return ''
+  }
+  if (!parsed || typeof parsed !== 'object') return ''
+  const preferred =
+    name === 'grep_code'
+      ? ['pattern', 'file_glob']
+      : name === 'read_source_file'
+        ? ['file_path']
+        : name === 'search_notes'
+          ? ['query']
+          : name === 'list_repo_files'
+            ? ['dir']
+            : name === 'query_daily_stats'
+              ? ['date']
+              : ['date', 'query', 'pattern', 'file_path']
+  const keys = [...preferred, ...Object.keys(parsed).filter(k => !STEP_NOISY_KEYS.has(k)), ...STEP_NOISY_KEYS]
+  for (const key of keys) {
+    const value = parsed[key]
+    if (typeof value === 'string' && value.trim()) {
+      const text = value.trim()
+      return STEP_TAIL_KEYS.has(key) ? shortenStepPath(text) : truncateStepValue(text)
+    }
+    if (typeof value === 'number') return String(value)
+  }
+  return ''
+}
+
+/** Keys that name a single file: shorten to the basename in the row. */
+const STEP_TAIL_KEYS = new Set(['file_path', 'path'])
+/** Low-information keys declined while a more meaningful key exists. */
+const STEP_NOISY_KEYS = new Set(['repo_path', 'cwd'])
+
+function shortenStepPath(value: string): string {
+  const tail = value.split(/[\\/]/).filter(Boolean).pop() ?? value
+  return truncateStepValue(tail)
+}
+
+function truncateStepValue(value: string): string {
+  return value.length > 42 ? `${value.slice(0, 41)}…` : value
+}
+
+/** A failed call is the backend's error JSON with a message, not any `error` key. */
+export function isToolStepError(result: unknown): boolean {
+  try {
+    const parsed: unknown = typeof result === 'string' ? JSON.parse(result) : result
+    if (!parsed || typeof parsed !== 'object') return false
+    const err = (parsed as Record<string, unknown>).error
+    return typeof err === 'string' ? err.trim().length > 0 : Boolean(err)
+  } catch {
+    return false
+  }
+}
+
+/** Pretty-print JSON for the expanded row; non-JSON text shows as-is. */
+function prettyJSON(text: string): string | null {
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2)
+  } catch {
+    return null
+  }
 }
 
 /** The settled answer's masthead: what it is, and how much evidence it used. */

@@ -165,7 +165,11 @@ func (h *handler) aiAskStream(w http.ResponseWriter, r *http.Request) {
 
 	ans, err := h.svc.AskAIWithEvidenceStream(r.Context(), req.ProjectID, req.Question, service.DefaultEvidenceBudget, req.History, func(delta string) {
 		_ = writeEvent(map[string]any{"delta": delta})
-	}, func(_id, _name string) {}, func(_id string, _result any) {})
+	}, func(id, name, args string) {
+		_ = writeEvent(map[string]any{"type": "tool_call", "tool_call": map[string]any{"id": id, "name": name, "args": args}})
+	}, func(id, content string) {
+		_ = writeEvent(map[string]any{"type": "tool_result", "tool_call_id": id, "content": content})
+	})
 	if err != nil {
 		_ = writeEvent(map[string]any{"error": err.Error()})
 		return

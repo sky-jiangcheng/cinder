@@ -963,8 +963,9 @@ func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, questi
 // identical evidence retrieval and prompt assembly (via evidenceMessages), but
 // the completion is requested with stream:true and every content delta is
 // delivered to onDelta as it decodes. When the model calls tools (Function
-// Calling), each tool call start and result is delivered to onToolCall /
-// onToolResult so the UI can render "querying yesterday's code volume" etc.
+// Calling), each call's id/name/argument JSON is delivered to onToolCall and
+// its settled content string to onToolResult, so the UI can render process
+// rows ("搜索代码 · PreCstApply" etc.) instead of hiding the work.
 // It still returns the fully received answer.
 // AskAIWithEvidenceStream is AskAIWithEvidence with the answer delivered as it
 // forms. `history` is the same earlier-exchange list the synchronous path takes:
@@ -976,8 +977,8 @@ func (s *Service) AskAIWithEvidenceStream(
 	budget EvidenceBudget,
 	history []AskTurn,
 	onDelta func(string),
-	onToolCall func(id, name string),
-	onToolResult func(id string, result any),
+	onToolCall func(id, name, args string),
+	onToolResult func(id, content string),
 ) (*EvidenceAnswer, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
@@ -1008,6 +1009,19 @@ func (s *Service) AskAIWithEvidenceStream(
 // stream id the frontend uses to correlate the async events that follow.
 type AskStreamResult struct {
 	StreamID string `json:"stream_id"`
+}
+
+// uiToolResultCap bounds the tool-result copy the UI receives. The model gets
+// the full string in its message list regardless; the bridge copy feeds only
+// the folded process row, so a 50-hit grep should not push megabytes across it.
+const uiToolResultCap = 8000
+
+// uiToolResult caps a tool result's UI copy, marking the cut.
+func uiToolResult(content string) string {
+	if len(content) <= uiToolResultCap {
+		return content
+	}
+	return content[:uiToolResultCap] + " …"
 }
 
 // StartAskStream launches the streaming evidence-backed ask on a tracked
@@ -1070,11 +1084,13 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 			func(delta string) {
 				send(map[string]any{"type": "delta", "delta": delta})
 			},
-			func(id, name string) {
-				send(map[string]any{"type": "tool_call", "tool_call": map[string]any{"id": id, "name": name}})
+			func(id, name, args string) {
+				// args rides along: the process row in the UI summarises it
+				// ("搜索代码 · PreCstApply"), and the expanded row shows it.
+				send(map[string]any{"type": "tool_call", "tool_call": map[string]any{"id": id, "name": name, "args": args}})
 			},
-			func(id string, result any) {
-				send(map[string]any{"type": "tool_result", "tool_call_id": id, "content": result})
+			func(id, content string) {
+				send(map[string]any{"type": "tool_result", "tool_call_id": id, "content": uiToolResult(content)})
 			},
 		)
 		if ctxErr := streamCtx.Err(); ctxErr != nil {
