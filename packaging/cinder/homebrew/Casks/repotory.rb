@@ -16,12 +16,12 @@ cask "repotory" do
 
   on_arm do
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/Cinder-#{version}-darwin-arm64.dmg"
-    sha256 "e6478de3c7253346c99e6d7af29186e8fb01e1048ef2a53d92f39bc7bce98842"
+    sha256 "1840a166fd29405fbe3413b6fe0ce99022cd3bc0417ddbc5c747d15c8b876482"
   end
 
   on_intel do
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/Cinder-#{version}-darwin-amd64.dmg"
-    sha256 "e1128417ba84904ee37e912a01801ca3beb48d392431b26fbfac7c2113bb6946"
+    sha256 "8aef2b00b3be59e5fd3e5ec9a38e5f54881fb80266967fe9daac3817a6989af7"
   end
 
   # The bundle inside the DMG is named after wails.json's `name`

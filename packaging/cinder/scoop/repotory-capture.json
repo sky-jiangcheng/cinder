@@ -4,7 +4,7 @@
   "homepage": "https://github.com/sky-jiangcheng/cinder",
   "license": "MIT",
   "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.57.1/cinder-capture-2.57.1-windows-amd64.zip",
-  "hash": "sha256:5d830410b5eb3ee8762eecde25cfc3a95a21ff775b19df599bf2fd123c3573aa",
+  "hash": "sha256:8560cd70b9f806e1cb3694dd92a0fd78f31a876bc505b5e4a2083ffc0f4515e7",
   "bin": ["cinder-capture.exe", ["cinder-capture.exe", "repotory-capture"]],
   "checkver": {
     "url": "https://api.github.com/repos/sky-jiangcheng/cinder/releases/latest",
