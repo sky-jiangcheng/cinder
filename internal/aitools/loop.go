@@ -3,6 +3,7 @@ package aitools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -357,7 +358,7 @@ func AskStream(
 			// retried — the visible text would double; that failure goes to
 			// the reader as an error with the partial text kept. A cancelled
 			// or spent context is never retried.
-			if status == 0 && acc.Len() == 0 && ctx.Err() == nil && transportRetries < 1 {
+			if status == 0 && acc.Len() == 0 && ctx.Err() == nil && transportRetries < 1 && !errors.Is(err, aiclient.ErrFirstTokenTimeout) {
 				transportRetries++
 				round--
 				continue

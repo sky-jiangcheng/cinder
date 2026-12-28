@@ -9,13 +9,17 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -607,8 +611,66 @@ func ParseModels(raw []byte) ([]string, bool) {
 // because that is what the loop did before the transport lived here; changing
 // it is a behaviour decision, not part of the move.
 func PostJSONToolStream(ctx context.Context, rawURL, apiKey string, body []byte, onDelta func(string), onTool func(ToolCallDelta)) (int, FinishReasons, error) {
+	return PostJSONToolStreamWithFirstToken(ctx, rawURL, apiKey, body, onDelta, onTool, FirstTokenTimeout())
+}
+
+// ErrFirstTokenTimeout marks a stream that connected but produced no content or
+// tool-call delta within the first-token budget. It is a verdict, not a
+// transport error: retrying a second URL would only double the wait.
+var ErrFirstTokenTimeout = errors.New("no response from the model")
+
+// FirstTokenTimeout is the first-token budget for interactive streaming asks.
+// The overall ask deadline (aiAskTimeout) stays long because a local 27B model
+// can legitimately take minutes for a full answer; what users actually hit is
+// a connected endpoint that never emits a single byte, which used to sit there
+// until the 5-minute ceiling. Defaults to 60s; REPOTORY_AI_FIRST_TOKEN_TIMEOUT
+// sets seconds (0 disables the guard).
+func FirstTokenTimeout() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("REPOTORY_AI_FIRST_TOKEN_TIMEOUT"))
+	if raw == "" {
+		return 60 * time.Second
+	}
+	sec, err := strconv.Atoi(raw)
+	if err != nil || sec < 0 {
+		return 60 * time.Second
+	}
+	return time.Duration(sec) * time.Second
+}
+
+// PostJSONToolStreamWithFirstToken is PostJSONToolStream with an explicit
+// first-token budget (0 disables it). The watchdog cancels only the HTTP
+// request's context once the budget expires without a delta, so an endpoint
+// that hangs after connecting fails fast with an actionable message instead of
+// holding the chat panel until the overall deadline.
+func PostJSONToolStreamWithFirstToken(ctx context.Context, rawURL, apiKey string, body []byte, onDelta func(string), onTool func(ToolCallDelta), firstTokenTimeout time.Duration) (int, FinishReasons, error) {
 	try := func(u string) (int, FinishReasons, error) {
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, u, bytes.NewReader(body))
+		requestCtx, requestCancel := context.WithCancel(ctx)
+		defer requestCancel()
+		var mu sync.Mutex
+		var gotFirst, timedOut bool
+		var timer *time.Timer
+		if firstTokenTimeout > 0 {
+			timer = time.AfterFunc(firstTokenTimeout, func() {
+				mu.Lock()
+				if !gotFirst {
+					timedOut = true
+					requestCancel()
+				}
+				mu.Unlock()
+			})
+			defer timer.Stop()
+		}
+		markFirst := func() {
+			if timer == nil {
+				return
+			}
+			mu.Lock()
+			gotFirst = true
+			mu.Unlock()
+			timer.Stop()
+		}
+
+		req, err := http.NewRequestWithContext(requestCtx, http.MethodPost, u, bytes.NewReader(body))
 		if err != nil {
 			return 0, "", err
 		}
@@ -618,6 +680,12 @@ func PostJSONToolStream(ctx context.Context, rawURL, apiKey string, body []byte,
 		}
 		resp, err := httpClient.Do(req)
 		if err != nil {
+			mu.Lock()
+			isTimeout := timedOut && !gotFirst
+			mu.Unlock()
+			if isTimeout {
+				return 0, "", fmt.Errorf("%w: no content or tool call within %s — try another model or check the AI endpoint", ErrFirstTokenTimeout, firstTokenTimeout)
+			}
 			return 0, "", err
 		}
 		defer resp.Body.Close()
@@ -625,11 +693,29 @@ func PostJSONToolStream(ctx context.Context, rawURL, apiKey string, body []byte,
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 			return resp.StatusCode, "", fmt.Errorf("AI endpoint returned %d: %s", resp.StatusCode, BodySummary(string(raw)))
 		}
-		reason, err := ParseSSEToolStream(resp.Body, onDelta, onTool)
+		reason, err := ParseSSEToolStream(resp.Body, func(content string) {
+			markFirst()
+			if onDelta != nil {
+				onDelta(content)
+			}
+		}, func(tc ToolCallDelta) {
+			markFirst()
+			if onTool != nil {
+				onTool(tc)
+			}
+		})
+		if err != nil {
+			mu.Lock()
+			isTimeout := timedOut && !gotFirst
+			mu.Unlock()
+			if isTimeout {
+				return resp.StatusCode, reason, fmt.Errorf("%w: no content or tool call within %s — try another model or check the AI endpoint", ErrFirstTokenTimeout, firstTokenTimeout)
+			}
+		}
 		return resp.StatusCode, reason, err
 	}
 	status, reason, err := try(rawURL)
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrFirstTokenTimeout) {
 		if fallback := LocalhostFallback(rawURL); fallback != "" {
 			status, reason, err = try(fallback)
 		}
