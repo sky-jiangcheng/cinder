@@ -6,8 +6,10 @@
 //     page is a full-page conversation console with its own input, and ⌘K still
 //     opens the command palette. A second search box in the rail made "search"
 //     look like a rail feature when it is a top-level action;
-//   - the two blocks the rail is actually for — the review queue and the
-//     recently updated pages — are still there.
+//   - the rail's one persistent block — the review queue — is still there,
+//     and the recently updated pages list is gone (ADR-0087: it now lives only
+//     in the knowledge tab's "知识页" view, which is the same browseWikiPages
+//     feed with full search, scope and snippets).
 //
 // The real i18n instance is used (like Wiki.test.tsx) so the assertions read
 // the wording a user reads, not translation keys.
@@ -22,37 +24,22 @@ vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>()
   return {
     ...actual,
-    browseWikiPages: vi.fn(),
     listPendingWikiPages: vi.fn(),
     getProjects: vi.fn(),
   }
 })
 
 import {
-  browseWikiPages,
   getProjects,
   listPendingWikiPages,
-  type WikiPageSummary,
   type WikiPendingPage,
 } from '../api/client'
 import ContextRail from './ContextRail'
 import { publishAssistantCards } from '../hooks/assistantCards'
 import type { Project, EvidenceItem } from '../api/client'
 
-const mockBrowse = vi.mocked(browseWikiPages)
 const mockPending = vi.mocked(listPendingWikiPages)
 const mockProjects = vi.mocked(getProjects)
-
-const pageSummary = (over: Partial<WikiPageSummary> = {}): WikiPageSummary => ({
-  id: 11,
-  slug: 'gateway-design',
-  title: '网关设计',
-  kind: 'concept',
-  project_id: 0,
-  updated_at: '2026-10-21 10:00:00',
-  snippet: '网关的总体设计。',
-  ...over,
-})
 
 const pendingPage = (over: Partial<WikiPendingPage['page']> = {}): WikiPendingPage => ({
   page: {
@@ -86,7 +73,6 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  mockBrowse.mockImplementation(() => lagged([]))
   mockPending.mockImplementation(() => lagged([]))
   mockProjects.mockImplementation(() => lagged([]))
   act(() => publishAssistantCards({ projectCards: [], knowledgeCards: [], messageId: '' }))
@@ -106,16 +92,14 @@ describe('ContextRail routing focus — opening /project/:id pins the rail to it
     my_added_7d: 0, is_workday: true, below_standard: false,
   }
 
-  it('scopes queue + recent to the routed project and names the scope badge', async () => {
+  it('scopes the queue to the routed project and names the scope badge', async () => {
     // 拉取 → 下拉出现（供给选择）
     mockProjects.mockImplementation(() => lagged([cbimoneyProject]))
     mockPending.mockImplementation(() => lagged([pendingPage()]))
-    mockBrowse.mockImplementation(() => lagged([pageSummary()]))
 
     renderRail(false, ['/project/137'])
-    // 队列与最近更新都按路由项目过滤……
+    // 队列按路由项目过滤……
     await waitFor(() => expect(mockPending).toHaveBeenCalledWith(137))
-    await waitFor(() => expect(mockBrowse).toHaveBeenCalledWith(137, 6))
     // ……徽标名字由项目列表解析（路由只有 id）。
     expect(await screen.findAllByText('CBiMoney')).toBeTruthy()
   })
@@ -130,7 +114,6 @@ describe('ContextRail routing focus — opening /project/:id pins the rail to it
     // 有上一轮对话的引用卡片，但用户已导航到项目详情——"本轮提到…"是
     // 对话台的语境，在这里是噪音。
     mockPending.mockImplementation(() => lagged([pendingPage()]))
-    mockBrowse.mockImplementation(() => lagged([pageSummary()]))
     act(() => publishAssistantCards({
       projectCards: [cbimoneyProject], knowledgeCards: [], messageId: 'ai-cbimoney',
     }))
@@ -138,9 +121,9 @@ describe('ContextRail routing focus — opening /project/:id pins the rail to it
     await waitFor(() => expect(mockPending).toHaveBeenCalledWith(137))
     expect(screen.queryByText('本轮涉及项目')).toBeNull()
     expect(screen.queryByText('本轮引用知识')).toBeNull()
-    // 项目上下文区块照常
+    // 项目上下文区块照常，最近更新已迁出右栏（ADR-0087）。
     expect(await screen.findByText('待审核')).toBeTruthy()
-    expect(await screen.findByText('最近更新')).toBeTruthy()
+    expect(screen.queryByText('最近更新')).toBeNull()
   })
 
   it('pins an empty queue message to the routed project name', async () => {
@@ -162,24 +145,24 @@ describe('ContextRail dynamic scope — the rail follows the newest answer', () 
   }
   const otherProject: Project = { ...singleProject, id: 42, name: 'CBiPay' }
 
-  it('scopes the queue and recent list to the one project the answer involves', async () => {
+  it('scopes the queue to the one project the answer involves', async () => {
     act(() => publishAssistantCards({
       projectCards: [singleProject], knowledgeCards: [], messageId: 'ai-cbimoney',
     }))
     renderRail()
     await waitFor(() => expect(mockPending).toHaveBeenCalledWith(137))
-    await waitFor(() => expect(mockBrowse).toHaveBeenCalledWith(137, 6))
     // The heading names the scope, so "whose queue is this" is never a guess.
     expect(screen.getAllByText('CBiMoney').length).toBeGreaterThan(0)
   })
 
   it('keeps the whole-library scope when the answer spans several projects', async () => {
+    // The badge lives on the pending block's heading, so give it content.
+    mockPending.mockImplementation(() => lagged([pendingPage()]))
     act(() => publishAssistantCards({
       projectCards: [singleProject, otherProject], knowledgeCards: [], messageId: 'ai-multi',
     }))
     renderRail()
     await waitFor(() => expect(mockPending).toHaveBeenCalledWith(0))
-    await waitFor(() => expect(mockBrowse).toHaveBeenCalledWith(0, 6))
     // Multi-project answers cannot be reduced to one project badge without
     // hiding the other projects' items — the global list is the honest view,
     // and the badge SAYS it's global so the unfiltered queue reads as intent.
@@ -195,7 +178,6 @@ describe('ContextRail dynamic scope — the rail follows the newest answer', () 
     // Same project as before would not re-fetch; a NEW answer re-runs the load
     // so a page compiled by that very answer shows up without leaving chat.
     await waitFor(() => expect(mockPending).toHaveBeenCalledTimes(2))
-    await waitFor(() => expect(mockBrowse).toHaveBeenCalledTimes(2))
     expect(mockPending).toHaveBeenLastCalledWith(137)
   })
 })
@@ -219,7 +201,7 @@ describe('ContextRail follows the page it sits on', () => {
     expect(screen.queryByText('本轮引用知识')).toBeNull()
     // No "projects at a glance" block: the dashboard main column already
     // lists every starred project with its own link and stats. The rail is
-    // context (review queue + recent), not a second navigation surface.
+    // context (review queue), not a second navigation surface.
     expect(screen.queryByText('项目速览')).toBeNull()
     expect(screen.queryByText('0 文件 · 1 仓库')).toBeNull()
     // The rail's own content still renders, and the stale answer must not
@@ -229,17 +211,16 @@ describe('ContextRail follows the page it sits on', () => {
 
   it('scopes the knowledge page rail to its ?project= filter', async () => {
     mockProjects.mockImplementation(() => lagged([project]))
+    mockPending.mockImplementation(() => lagged([pendingPage()]))
     renderRail(false, ['/knowledge?project=137'])
 
     await waitFor(() => expect(mockPending).toHaveBeenCalledWith(137))
-    await waitFor(() => expect(mockBrowse).toHaveBeenCalledWith(137, 6))
     expect(screen.queryByText('本轮涉及项目')).toBeNull()
     expect((await screen.findAllByText('CBiMoney')).length).toBeGreaterThan(0)
   })
 
   it('marks each context block with its semantic kind', async () => {
     mockPending.mockImplementation(() => lagged([pendingPage()]))
-    mockBrowse.mockImplementation(() => lagged([pageSummary()]))
     act(() => publishAssistantCards({
       projectCards: [],
       knowledgeCards: [{ ref: 'N1', type: 'note', id: 8, title: '交接记录', kind: 'knowledge', snippet: '…', rank: 1 }],
@@ -251,14 +232,14 @@ describe('ContextRail follows the page it sits on', () => {
     const kinds = screen.getAllByRole('group').map(el => el.getAttribute('data-kind'))
     expect(kinds).toContain('knowledge')
     expect(kinds).toContain('review')
-    expect(kinds).toContain('recent')
+    expect(kinds).not.toContain('recent')
   })
 })
 
 describe('ContextRail (ADR-0038 decision 6 — the global search box is gone)', () => {
   it('has no global search input', async () => {
     renderRail()
-    await waitFor(() => expect(mockBrowse).toHaveBeenCalled())
+    await waitFor(() => expect(mockPending).toHaveBeenCalled())
 
     // No searchbox role anywhere in the rail…
     expect(screen.queryByRole('searchbox')).toBeNull()
@@ -266,18 +247,17 @@ describe('ContextRail (ADR-0038 decision 6 — the global search box is gone)', 
     expect(screen.queryByRole('textbox')).toBeNull()
   })
 
-  it('still shows the review queue and the recently updated pages', async () => {
+  it('shows the review queue and no longer mirrors the recently updated pages', async () => {
     mockPending.mockImplementation(() => lagged([pendingPage()]))
-    mockBrowse.mockImplementation(() => lagged([pageSummary()]))
     renderRail()
-    await waitFor(() => expect(mockBrowse).toHaveBeenCalled())
+    await waitFor(() => expect(mockPending).toHaveBeenCalled())
 
     expect(screen.getByText('待审核')).toBeTruthy()
     expect(await screen.findByText('待审核页 A')).toBeTruthy()
-    expect(screen.getByText('最近更新')).toBeTruthy()
-    // The page title comes from the fetched list, so it waits for the data
-    // instead of relying on the findBy above to have flushed the render.
-    expect(await screen.findByText('网关设计')).toBeTruthy()
+    // ADR-0087: the approved-pages list moved to the knowledge tab's
+    // "知识页" view (same feed, full search/scope/snippets) — no 5-row mirror here.
+    expect(screen.queryByText('最近更新')).toBeNull()
+    expect(screen.queryByText('网关设计')).toBeNull()
   })
 
   it('shows the newest answer\'s project and knowledge cards', () => {

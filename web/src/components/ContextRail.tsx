@@ -1,19 +1,25 @@
 // components/ContextRail.tsx — the right column of the desktop shell.
 //
 // A persistent context rail, not another navigation surface: it answers
-// "what is waiting for me, and what changed" without leaving the page you
-// are on. Two blocks, each backed by an existing binding:
+// "what is waiting for me, and what this conversation touched" without
+// leaving the page you are on. One persistent block, backed by an existing
+// binding:
 //
 //   1. the review queue — pages the local model compiled that only a human
 //      may approve (ADR-0015)
-//   2. the knowledge pages that changed last (ADR-0032)
+//
+// The approved-pages "recently updated" list lived here through ADR-0032,
+// but it was a narrow 5-row mirror of the knowledge tab's "知识页" view
+// (same browseWikiPages feed, same /wiki/:id destination). It now lives only
+// in that main-area view (ADR-0087), so the rail stays context, not a second
+// content list.
 //
 // The global search input that used to sit on top of this rail is gone
 // (ADR-0038 决策 6): the home page is now a full-page conversation console
 // with its own input, and ⌘K still opens the command palette — a second
 // search box in the rail made "search" look like a rail feature when it is
 // a top-level action. What is left is exactly the context the rail is for:
-// things waiting for a decision, and things that just changed.
+// things waiting for a decision, and what the active answer cited.
 //
 // It collapses to a handle on the right edge and stays that way until the
 // user opens it again; the state is remembered per machine.
@@ -22,7 +28,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import { useLocation, useMatch, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Icon from './Icon'
-import { browseWikiPages, getProjects, listPendingWikiPages, type Project, type WikiPageSummary, type EvidenceItem } from '../api/client'
+import { getProjects, listPendingWikiPages, type Project, type EvidenceItem } from '../api/client'
 import { getAssistantCards, subscribeAssistantCards } from '../hooks/assistantCards'
 import { stripDoubleClick, stripMouseDown } from '../utils/windowTitlebar'
 import s from './ContextRail.module.css'
@@ -88,7 +94,6 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
   const { t } = useTranslation()
   const navigate = useNavigate()
   const [pending, setPending] = useState<{ id: number; title: string }[] | null>(null)
-  const [recent, setRecent] = useState<WikiPageSummary[] | null>(null)
   // A stable snapshot function is required by useSyncExternalStore; the store
   // returns a stable object until a new answer lands, so no re-render loop.
   const cards = useSyncExternalStore(subscribeAssistantCards, getAssistantCards, getAssistantCards)
@@ -96,8 +101,8 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
   // The rail's scope follows TWO focus sources, routing first:
   //
   //   1. ROUTING — the user opened /project/:id. That navigation IS an
-  //      explicit "show me this project's context" gesture: the queue and the
-  //      recently-updated list switch to that project while the route lasts.
+  //      explicit "show me this project's context" gesture: the queue switches
+  //      to that project while the route lasts.
   //      (An earlier revision deliberately ignored routing; the user's field
   //      feedback overruled it — a rail that sits still while you click
   //      through projects reads as broken, not as stable.)
@@ -179,11 +184,6 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
       () => listPendingWikiPages(focusProjectId),
       pages => { if (!cancelled) setPending((pages ?? []).map(p => ({ id: p.page.id, title: p.page.title }))) },
       () => { if (!cancelled) setPending([]) },
-    )
-    load(
-      () => browseWikiPages(focusProjectId, 6),
-      pages => { if (!cancelled) setRecent(pages ?? []) },
-      () => { if (!cancelled) setRecent([]) },
     )
     return () => { cancelled = true }
   }, [focusProjectId, cards.messageId])
@@ -281,8 +281,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
 
           When nothing was cited, the two blocks share ONE line instead of two
           titled blocks reading "暂无" — that was 140px of chrome on every page
-          saying nothing, and it pushed the one block that does have content
-          (recently updated) below the fold of the rail. */}
+          saying nothing, and it pushed the review queue below the fold. */}
       {isConsole && (cards.projectCards.length === 0 && cards.knowledgeCards.length === 0 ? (
         <p className={s.empty}>{t('shell.contextEmpty')}</p>
       ) : (
@@ -334,8 +333,7 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
           already lists every starred project with its own link and stats in the
           main column. A second copy in the rail was pure duplication (same
           source, same destination) and pushed the rail's actual job — the
-          review queue and recent updates — down. The rail is context, not a
-          navigation surface. */}
+          review queue — down. The rail is context, not a navigation surface. */}
 
       <section role="group" aria-label={t('shell.pendingTitle')} className={s.block} data-kind="review">
         {/* Same rule as the answer blocks: an empty queue is one muted line,
@@ -376,32 +374,6 @@ export default function ContextRail({ collapsed, onToggle }: Props) {
               </ul>
             )}
           </>
-        )}
-      </section>
-
-      <section role="group" aria-label={t('shell.recentTitle')} className={s.block} data-kind="recent">
-        <h3 className={s.blockTitle}>
-          <span>{t('shell.recentTitle')}</span>
-          {focusProjectName && <span className={s.scope}>{focusProjectName}</span>}
-          {showLibraryBadge && <span className={s.scope}>{t('shell.scopeAllShort')}</span>}
-        </h3>
-        {recent === null ? null : recent.length === 0 ? (
-          <p className={s.empty}>
-            {focusProjectName
-              ? t('shell.recentEmptyProject', { project: focusProjectName })
-              : t('shell.recentEmpty')}
-          </p>
-        ) : (
-          <ul className={s.list}>
-            {recent.map(p => (
-              <li key={p.id}>
-                <button type="button" className={s.item} onClick={() => navigate(`/wiki/${p.id}`)}>
-                  <span className={s.itemTitle}>{p.title}</span>
-                  <span className={s.itemMeta}>{p.updated_at.slice(0, 10)}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
         )}
       </section>
     </aside>

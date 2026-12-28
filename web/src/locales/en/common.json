@@ -45,11 +45,8 @@
     "pendingTitle": "Pending review",
     "pendingEmpty": "No knowledge pages waiting for review.",
     "pendingMore": "{{count}} more waiting for review",
-    "recentTitle": "Recently updated",
-    "recentEmpty": "No approved knowledge pages yet.",
     "scopeAllShort": "Library",
-    "pendingNoneProject": "No pending pages for {{project}}",
-    "recentEmptyProject": "No approved pages for {{project}} yet"
+    "pendingNoneProject": "No pending pages for {{project}}"
   },
   "onboarding": {
     "title": "Welcome to Cinder",
@@ -1513,7 +1510,7 @@
     "searchPlaceholder": "Search approved knowledge pages…",
     "searchAria": "Search knowledge pages",
     "scopeGlobal": "Global",
-    "resultCount": "{{count}} approved knowledge pages",
+    "resultCount": "{{count}} approved knowledge pages, newest first",
     "emptyTitle": "No approved knowledge pages yet",
     "emptyMsg": "Compiled pages need a human approval — approved pages show up here.",
     "emptyLink": "Go to review",

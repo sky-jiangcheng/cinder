@@ -86,13 +86,12 @@
 }
 
 /* Each block answers a different question — cited projects, cited knowledge,
-   waiting review, recent change. One quiet colour per kind lets the eye find
-   the right block without turning the rail into a legend. The semantic ramp
-   already ships both themes, so no rail-specific palette is needed. */
+   waiting review. One quiet colour per kind lets the eye find the right block
+   without turning the rail into a legend. The semantic ramp already ships both
+   themes, so no rail-specific palette is needed. */
 .block[data-kind='projects'] { --block-accent: var(--accent); --block-accent-soft: var(--accent-soft); }
 .block[data-kind='knowledge'] { --block-accent: var(--info); --block-accent-soft: var(--info-soft); }
 .block[data-kind='review'] { --block-accent: var(--warning); --block-accent-soft: var(--warning-soft); }
-.block[data-kind='recent'] { --block-accent: var(--success); --block-accent-soft: var(--success-soft); }
 
 .blockTitle {
   display: flex;
@@ -255,7 +254,7 @@
   }
 }
 
-/* Scope badge: whose queue / whose recent updates this block is showing.
+/* Scope badge: whose review queue this block is showing.
    Only present when the newest answer pinned the rail to ONE project. */
 .scope {
   display: inline-flex;
