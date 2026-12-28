@@ -7,16 +7,39 @@
 // analysis logic of its own, so the desktop App and Harness never diverge.
 //
 // Lifecycle (user-chosen: plugin auto-starts the server):
-//   1. On load, try the headless server at REPOTORY_HTTP_PORT (default 18765).
-//   2. If unreachable and REPOTORY_AUTOSTART != "0", spawn REPOTORY_SERVER_BIN
-//      with `server --port <port>`; kill it on plugin unload (ctx.effect).
-//   3. Tools retry the HTTP call a few times to tolerate server cold-start.
+//   1. Resolve the server binary: REPOTORY_SERVER_BIN, else a cinder-server
+//      bundled with the desktop install (see scripts/stage-dsh-bundle.sh).
+//   2. On load, try the headless server at REPOTORY_HTTP_PORT (default 18765).
+//   3. If unreachable and REPOTORY_AUTOSTART != "0", spawn the binary with
+//      `--port <port>`; kill it on plugin unload (ctx.effect).
+//   4. Tools retry the HTTP call a few times to tolerate server cold-start.
 
 import type { Context } from '@deepseek-ai/cordis'
 import { defineTool } from '@deepseek-ai/dsh-tools'
 import { spawn, type ChildProcess } from 'node:child_process'
+import { existsSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 const DEFAULT_PORT = 18765
+const PLUGIN_SRC_DIR = dirname(fileURLToPath(import.meta.url))
+
+// Resolve the headless server without requiring the user to set an env var.
+// The bundled desktop layouts are:
+//   macOS   <app>/Contents/Resources/dsh-plugin-repotory/src/index.ts
+//           -> <app>/Contents/MacOS/cinder-server
+//   others  <install>/dsh-plugin-repotory/src/index.ts
+//           -> <install>/cinder-server[.exe]
+function resolveServerBinary(): string {
+  const explicit = process.env.REPOTORY_SERVER_BIN
+  if (explicit) return explicit
+  const exe = process.platform === 'win32' ? 'cinder-server.exe' : 'cinder-server'
+  const candidates = [
+    resolve(PLUGIN_SRC_DIR, '..', '..', '..', 'MacOS', exe),
+    resolve(PLUGIN_SRC_DIR, '..', '..', exe),
+  ]
+  return candidates.find(existsSync) ?? ''
+}
 
 export const name = 'repotory'
 export const inject = ['tools']
@@ -24,7 +47,7 @@ export const inject = ['tools']
 export function apply(ctx: Context) {
   const port = Number(process.env.REPOTORY_HTTP_PORT || DEFAULT_PORT)
   const base = `http://127.0.0.1:${port}`
-  const binary = process.env.REPOTORY_SERVER_BIN || ''
+  const binary = resolveServerBinary()
   const autoStart = (process.env.REPOTORY_AUTOSTART ?? '1') !== '0'
 
   // Spawn the headless server if configured; the returned disposer kills it

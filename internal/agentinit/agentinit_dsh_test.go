@@ -211,8 +211,118 @@ func TestRegisterDSHRequiresPluginDir(t *testing.T) {
 	if !strings.Contains(report.Files[0].Note, "REPOTORY_DSH_PLUGIN_DIR") {
 		t.Fatalf("note lacks guidance: %s", report.Files[0].Note)
 	}
+	if strings.Contains(report.Files[0].Note, "Options.DSHPluginDir") {
+		t.Fatalf("note leaks an internal Go field name: %s", report.Files[0].Note)
+	}
 	patch, err := os.ReadFile(filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml"))
 	if err != nil || strings.Contains(string(patch), "id: repotory") {
 		t.Fatalf("patch file was touched on failure: %v", err)
+	}
+}
+
+// Registration from a Cinder checkout (or one level below) finds the plugin
+// without an env var, but only when src/index.ts is actually there.
+func TestRegisterDSHDiscoversPluginFromWorkingDirectory(t *testing.T) {
+	home, _ := dshFixtureHome(t)
+	bin := filepath.Join(t.TempDir(), "repotory-mcp")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "dsh-plugin-repotory")
+	if err := os.MkdirAll(filepath.Join(pluginDir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "src", "index.ts"), []byte("export const name = 'repotory'\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(root, "web")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(sub)
+	t.Setenv("REPOTORY_DSH_PLUGIN_DIR", "")
+
+	report, err := Register(Options{
+		TargetDir: t.TempDir(),
+		BinPath:   bin,
+		HomeDir:   home,
+		Clients:   []Client{ClientDSH},
+	})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if report.Files[0].Status != StatusUpdated {
+		t.Fatalf("status = %s (%s), want updated", report.Files[0].Status, report.Files[0].Note)
+	}
+	patch, err := os.ReadFile(filepath.Join(home, ".dsh", "profiles", "desktop", "cordis.patch.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.ToSlash(filepath.Join(pluginDir, "src", "index.ts"))
+	if !strings.Contains(string(patch), "name: '"+want+"'") {
+		t.Fatalf("patch does not point at discovered plugin %s:\n%s", want, patch)
+	}
+}
+
+// An explicit or env plugin path is authoritative: discovery must not paper
+// over a misconfigured path with a nearby checkout.
+func TestRegisterDSHExplicitPathWinsOverDiscovery(t *testing.T) {
+	home, _ := dshFixtureHome(t)
+	bin := filepath.Join(t.TempDir(), "repotory-mcp")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	pluginDir := filepath.Join(root, "dsh-plugin-repotory")
+	if err := os.MkdirAll(filepath.Join(pluginDir, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pluginDir, "src", "index.ts"), []byte("\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(root)
+	t.Setenv("REPOTORY_DSH_PLUGIN_DIR", "")
+	bad := filepath.Join(t.TempDir(), "missing-plugin")
+
+	report, err := Register(Options{
+		TargetDir:    t.TempDir(),
+		BinPath:      bin,
+		HomeDir:      home,
+		Clients:      []Client{ClientDSH},
+		DSHPluginDir: bad,
+	})
+	if err != nil {
+		t.Fatalf("Register: %v", err)
+	}
+	if report.Files[0].Status != StatusFailed || !strings.Contains(report.Files[0].Note, bad) {
+		t.Fatalf("status = %s (%s), want failed mentioning the explicit path", report.Files[0].Status, report.Files[0].Note)
+	}
+}
+
+// The macOS .app bundle is the distribution shape for installed users: their
+// working directory is not a source checkout, so discovery has to look inside
+// Contents/Resources relative to the bundled executable.
+func TestResolveDSHPluginDirFromMacOSAppBundle(t *testing.T) {
+	t.Setenv("REPOTORY_DSH_PLUGIN_DIR", "")
+	app := filepath.Join(t.TempDir(), "Cinder.app")
+	plugin := filepath.Join(app, "Contents", "Resources", "dsh-plugin-repotory")
+	if err := os.MkdirAll(filepath.Join(plugin, "src"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(plugin, "src", "index.ts"), []byte("\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	exe := filepath.Join(app, "Contents", "MacOS", "cinder")
+	wd := t.TempDir()
+	if got := resolveDSHPluginDirFrom("", exe, wd); got != plugin {
+		t.Fatalf("resolved %q, want bundled %q", got, plugin)
+	}
+	// A directory without the plugin entry must not be claimed.
+	if err := os.Remove(filepath.Join(plugin, "src", "index.ts")); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolveDSHPluginDirFrom("", exe, wd); got != "" {
+		t.Fatalf("claimed an empty bundle: %q", got)
 	}
 }

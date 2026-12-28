@@ -36,3 +36,12 @@ DSH 与其余四个客户端的根本差异：**它没有 MCP 配置文件**。�
 - 桌面"连接 AI 客户端"自动多出 DSH 选项（清单由 `AllClients` 下发）；CLI `init/unregister` 同步生效。
 - DSH 拿到三个模型可见工具（ai_context / repo_overview / search）+ AGENTS.md 记忆层指引；会话捕获双端闭环。
 - 代价：DSH 注册比 MCP 客户端多一个外部依赖（插件目录路径）；未配置时表现为明确失败而非静默跳过，符合"注册不猜测"的原则。
+
+## 补注（2026-12-28）：随桌面安装包分发，消除外部路径依赖
+
+上面的"代价"已由 `scripts/stage-dsh-bundle.sh` 收口，注册原则（不猜测、不覆盖显式配置）不变：
+
+- **分发**：`release.yml` 在三平台打包阶段把 `dsh-plugin-repotory/src/index.ts`、`package.json`、`cordis.yml` 和 `cinder-server` 随桌面产物一起发出。macOS 放 `Contents/Resources/dsh-plugin-repotory` + `Contents/MacOS/cinder-server`（后者由 `sign-macos.sh` 随包签名，避免 `codesign --deep --strict` 因 Resources 下的未签名 Mach-O 失败）；Linux/Windows 放可执行文件同级的 `dsh-plugin-repotory/` 与 `cinder-server[.exe]`。
+- **发现**：`agentinit.resolveDSHPluginDir` 优先级保持 `Options.DSHPluginDir` → `REPOTORY_DSH_PLUGIN_DIR` → 就近已验证目录（新增 macOS `.app/Contents/Resources` 布局）。已安装桌面用户无需 checkout 或环境变量，点一次「连接 AI 客户端」即可注册。
+- **服务自启**：`dsh-plugin-repotory/src/index.ts` 在未设 `REPOTORY_SERVER_BIN` 时按自身入口位置自动定位随包 `cinder-server`，沿用 `ADR-0058` 单写者契约；显式环境变量仍优先。
+- **未变**：`cordis.patch.yml` 仍是文本级追加、幂等键仍是 `id: repotory`；已手工注册的路径不会被自动发现覆盖。

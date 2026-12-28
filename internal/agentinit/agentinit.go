@@ -147,9 +147,10 @@ type Options struct {
 	WithInstructions bool
 	// DSHPluginDir points at the dsh-plugin-repotory checkout whose
 	// src/index.ts the DSH registration loads through the profile's
-	// cordis.patch.yml. Empty falls back to REPOTORY_DSH_PLUGIN_DIR; if both
-	// are empty the DSH branch reports a failed-with-guidance result rather
-	// than guessing a path.
+	// cordis.patch.yml. Resolution order: this option, REPOTORY_DSH_PLUGIN_DIR,
+	// then a verified dsh-plugin-repotory/src/index.ts beside the running binary
+	// or working directory. An explicit/env value is never silently replaced;
+	// when none is found the DSH branch reports user-facing guidance.
 	DSHPluginDir string
 	// InstructionsOnly narrows the registration to the instruction block alone:
 	// no client config files, no hook, and — the point — no dependency on the
@@ -223,13 +224,9 @@ func Register(opts Options) (*Report, error) {
 		}
 		// DSH has no MCP config file: its extension point is the cordis plugin
 		// registry, and the plugin that serves it (dsh-plugin-repotory) lives
-		// in a Cinder checkout, not next to the binaries. The explicit option
-		// wins, then the env var; empty means the DSH branch reports a clear
-		// failed-with-guidance result instead of guessing.
-		dshPluginDir := opts.DSHPluginDir
-		if dshPluginDir == "" {
-			dshPluginDir = os.Getenv("REPOTORY_DSH_PLUGIN_DIR")
-		}
+		// in a Cinder checkout, not next to the binaries. Explicit option >
+		// env var > verified nearby checkout; nothing unverified is written.
+		dshPluginDir := resolveDSHPluginDir(opts.DSHPluginDir)
 		for _, c := range clients {
 			res := registerClient(c, abs, home, bin, dshPluginDir)
 			if res.Status == StatusFailed {
@@ -285,6 +282,60 @@ func registerClient(c Client, targetDir, homeDir, bin, dshPluginDir string) File
 	}
 }
 
+// resolveDSHPluginDir finds the dsh-plugin-repotory checkout the DSH patch
+// should point at. Explicit option > env var > a verified nearby checkout.
+// Discovery only ever returns a directory whose src/index.ts exists, and is
+// bounded to the executable's and working directory's own parent (so a CLI
+// launched from the repo root or one level below finds the checkout without
+// walking arbitrary ancestor trees). An explicit/env value is returned as-is:
+// a bad path stays a clear error instead of silently resolving elsewhere.
+func resolveDSHPluginDir(explicit string) string {
+	exe, _ := os.Executable()
+	wd, _ := os.Getwd()
+	return resolveDSHPluginDirFrom(explicit, exe, wd)
+}
+
+// resolveDSHPluginDirFrom is the testable core of the discovery logic.
+func resolveDSHPluginDirFrom(explicit, exe, wd string) string {
+	if v := strings.TrimSpace(explicit); v != "" {
+		return v
+	}
+	if v := strings.TrimSpace(os.Getenv("REPOTORY_DSH_PLUGIN_DIR")); v != "" {
+		return v
+	}
+	var roots []string
+	appendRoots := func(dir string) {
+		if dir == "" {
+			return
+		}
+		roots = append(roots, dir)
+		if parent := filepath.Dir(dir); parent != dir {
+			roots = append(roots, parent)
+		}
+	}
+	if exe != "" {
+		appendRoots(filepath.Dir(exe))
+		// Desktop bundle layout on macOS: executable is
+		// <app>/Contents/MacOS/cinder, plugin is staged in
+		// <app>/Contents/Resources/dsh-plugin-repotory by
+		// scripts/stage-dsh-bundle.sh.
+		macOSBundle := filepath.Join(filepath.Dir(exe), "..", "Resources", "dsh-plugin-repotory")
+		if info, err := os.Stat(filepath.Join(macOSBundle, "src", "index.ts")); err == nil && !info.IsDir() {
+			return macOSBundle
+		}
+	}
+	if wd != "" {
+		appendRoots(wd)
+	}
+	for _, root := range roots {
+		candidate := filepath.Join(root, "dsh-plugin-repotory")
+		if info, err := os.Stat(filepath.Join(candidate, "src", "index.ts")); err == nil && !info.IsDir() {
+			return candidate
+		}
+	}
+	return ""
+}
+
 // dshPluginEntry is the cordis.patch.yml insert block the DSH registration
 // writes. The `name` targets the plugin's TypeScript entry directly: dsh
 // loads TypeScript natively and resolves the entry against its own runtime,
@@ -325,8 +376,8 @@ func registerDSH(homeDir, pluginDir string) FileResult {
 	// "unchanged", not a failed lookup for a path they never configured.
 	var pluginErr string
 	if pluginDir == "" {
-		pluginErr = "dsh plugin directory unknown: set Options.DSHPluginDir or REPOTORY_DSH_PLUGIN_DIR " +
-			"(a dsh-plugin-repotory checkout), or install permanently with `pnpm dsh plugin add`"
+		pluginErr = "DSH plugin not found: set REPOTORY_DSH_PLUGIN_DIR to a dsh-plugin-repotory " +
+			"checkout (or run Cinder from the repository root), or install the plugin with `pnpm dsh plugin add`"
 	} else if _, err := os.Stat(filepath.Join(pluginDir, "src", "index.ts")); err != nil {
 		pluginErr = fmt.Sprintf("dsh plugin dir %s has no src/index.ts: %v", pluginDir, err)
 	}

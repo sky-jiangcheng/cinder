@@ -58,6 +58,23 @@ CI 的 `dsh-plugin-test` job 就是这两条命令。
 
 ## 安装到 dsh
 
+### 桌面安装包用户（推荐，零配置）
+
+从 Homebrew Cask / Scoop / DMG / zip / tarball 安装 Cinder 后，直接在桌面点
+「连接 AI 客户端」勾选 DSH 即可。安装包已随附 `dsh-plugin-repotory` 与
+`cinder-server`；桌面会找到安装包内的插件路径写入 `cordis.patch.yml`，插件
+也会自动定位随包 `cinder-server` 并按需自启（127.0.0.1:18765，复用桌面同一份
+SQLite，遵循 ADR-0058 单写者契约）。无需设置 `REPOTORY_DSH_PLUGIN_DIR` 或
+`REPOTORY_SERVER_BIN`；若显式设置了这两个变量，仍以变量为准。
+
+### 源码开发 / 手工安装
+
+先装好依赖：
+
+```bash
+cd dsh-plugin-repotory && npm ci
+```
+
 方式一（推荐，外置插件）：
 
 ```bash

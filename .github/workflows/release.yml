@@ -478,8 +478,11 @@ jobs:
           # Asset names carry the brand AND the version: a download sitting in
           # ~/Downloads has to say which build it is. The tarball keeps the old
           # binary name as a symlink so an existing PATH entry keeps working.
+          # Installed users get the DSH plugin + headless server next to the
+          # binary so "Connect AI clients" works without a source checkout.
+          ./scripts/stage-dsh-bundle.sh linux build/bin
           ln -sf cinder build/bin/repotory
-          tar -czf "build/bin/release/Cinder-$VER-linux-amd64.tar.gz" -C build/bin cinder repotory
+          tar -czf "build/bin/release/Cinder-$VER-linux-amd64.tar.gz" -C build/bin cinder repotory dsh-plugin-repotory cinder-server
           tar -czf "build/bin/release/cinder-mcp-$VER-linux-amd64.tar.gz" -C build/mcp cinder-mcp repotory-mcp
           tar -czf "build/bin/release/cinder-capture-$VER-linux-amd64.tar.gz" -C build/capture cinder-capture repotory-capture
           tar -czf "build/bin/release/cinder-server-$VER-linux-amd64.tar.gz" -C build/server cinder-server repotory-server web
@@ -510,6 +513,11 @@ jobs:
           fi
           APP_NAME=$(basename "$APP")
           APP_PATH="$APP"
+
+          # Bundle the DSH plugin + headless server BEFORE signing. The server
+          # lands in Contents/MacOS so sign-macos.sh signs it with the rest of
+          # the bundle's executables; the plugin is plain TS in Resources.
+          ./scripts/stage-dsh-bundle.sh macos "$APP"
 
           # create-dmg is a dependency of the signing script: the .dmg is
           # built AROUND the notarised app, so signing and packaging are one
@@ -615,7 +623,8 @@ jobs:
               exit 1
             fi
           done
-          powershell Compress-Archive -Path "build/bin/cinder.exe" -DestinationPath "release/Cinder-$VER-windows-amd64.zip"
+          ./scripts/stage-dsh-bundle.sh windows build/bin
+          powershell Compress-Archive -Path "build/bin/cinder.exe","build/bin/cinder-server.exe","build/bin/dsh-plugin-repotory" -DestinationPath "release/Cinder-$VER-windows-amd64.zip"
           powershell Compress-Archive -Path "build/mcp/cinder-mcp.exe" -DestinationPath "release/cinder-mcp-$VER-windows-amd64.zip"
           powershell Compress-Archive -Path "build/capture/cinder-capture.exe" -DestinationPath "release/cinder-capture-$VER-windows-amd64.zip"
           powershell Compress-Archive -Path "build/server/cinder-server.exe","build/server/web" -DestinationPath "release/cinder-server-$VER-windows-amd64.zip"
