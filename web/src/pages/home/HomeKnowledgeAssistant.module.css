@@ -886,6 +886,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+.slowAskHint {
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
 /* A completed stream with no answer: stop the dots, say so explicitly. */
 .emptyReplyNotice {
   color: var(--text-tertiary);

@@ -61,6 +61,8 @@ export interface DialogueMessage {
   truncated?: boolean
   /** The ask failed mid-way: the visible text is a partial, not a full answer. */
   errorMessage?: string
+  /** The ask failed (with or without a partial): offers a model switch. */
+  failed?: boolean
   /** The question this answer belongs to; a continued answer inherits it. */
   question?: string
   /** Local mirror of the recorded vote, kept with the dialogue snapshot. */
@@ -541,12 +543,28 @@ export default function HomeKnowledgeAssistant({
     }
   }, [messages, active])
 
+  // Seconds before a silent ask earns a "slow response" hint.
+  const SLOW_ASK_SECONDS = 20
   // Seconds since the current ask started — the typing dots alone give zero
   // feedback and a local model's first token can take minutes.
   const [askElapsed, setAskElapsed] = useState(0)
+  // Whether the stream has produced ANY delta or tool call yet. Before that
+  // the server is still gathering evidence / waiting on the model's first
+  // token; telling those phases apart turns an unbounded silent wait into a
+  // visible progress with an escape hatch.
+  const [askSignal, setAskSignal] = useState(false)
+  const askSignalRef = useRef(false)
+  const markAskSignal = () => {
+    if (!askSignalRef.current) {
+      askSignalRef.current = true
+      setAskSignal(true)
+    }
+  }
   useEffect(() => {
     if (!asking) {
       setAskElapsed(0)
+      askSignalRef.current = false
+      setAskSignal(false)
       return
     }
     const t0 = Date.now()
@@ -607,6 +625,8 @@ export default function HomeKnowledgeAssistant({
     if (!promptText || asking) return
 
     setInput('')
+    setAskSignal(false)
+    askSignalRef.current = false
     if (cancelStreamRef.current) {
       cancelStreamRef.current()
       cancelStreamRef.current = null
@@ -651,6 +671,7 @@ export default function HomeKnowledgeAssistant({
       // The call itself is no longer erased: it becomes a folded process row
       // (DSH's 执行了命令 shape) that stays with the answer in the snapshot.
       onToolCall: (id, name, args) => {
+        markAskSignal()
         setMessages(prev =>
           prev.map(m => {
             if (m.id !== assistantMsgId) return m
@@ -679,6 +700,7 @@ export default function HomeKnowledgeAssistant({
         )
       },
         onDelta: delta => {
+          markAskSignal()
           setMessages(prev =>
             prev.map(m =>
               m.id === assistantMsgId ? { ...m, content: m.content + delta } : m,
@@ -734,6 +756,7 @@ export default function HomeKnowledgeAssistant({
                     ...m,
                     isStreaming: false,
                     content: m.content || `${t('ai.sendFailed', { defaultValue: '请求失败' })}: ${errText}`,
+                    failed: true,
                     // A toast disappears and the streamed partial stays —
                     // which read as a complete short answer (2026-12-15: a
                     // gateway reset killed the ask after round one). The
@@ -1207,16 +1230,31 @@ export default function HomeKnowledgeAssistant({
                             warningTitle={t('home.warningTitle')}
                           />
                         ) : msg.isStreaming ? (
-                          <div className={s.typingIndicator}>
-                            <span className={s.typingDot} />
-                            <span className={s.typingDot} />
-                            <span className={s.typingDot} />
-                            {askElapsed > 0 && (
+                          <>
+                            <div className={s.typingIndicator}>
+                              <span className={s.typingDot} />
+                              <span className={s.typingDot} />
+                              <span className={s.typingDot} />
                               <span className={s.typingElapsed}>
-                                {t('home.thinking')} · {askElapsed}s
+                                {askSignal
+                                  ? t('home.answerGenerating')
+                                  : askElapsed >= SLOW_ASK_SECONDS
+                                    ? t('home.askSlowNotice')
+                                    : askElapsed >= 3
+                                      ? t('home.askWaitingModel')
+                                      : t('home.askPreparing')}
+                                {askElapsed > 0 && ` · ${askElapsed}s`}
                               </span>
+                            </div>
+                            {!askSignal && askElapsed >= SLOW_ASK_SECONDS && (
+                              <div className={s.slowAskHint} role="status">
+                                <span>{t('home.slowAskHint')}</span>{' '}
+                                <button type="button" className={s.settingsLink} onClick={onGoToSettings}>
+                                  {t('home.adjustModel')}
+                                </button>
+                              </div>
                             )}
-                          </div>
+                          </>
                         ) : (
                           <div className={s.emptyReplyNotice}>
                             {t('home.emptyReply', { defaultValue: '（无回复内容）' })}
@@ -1250,6 +1288,18 @@ export default function HomeKnowledgeAssistant({
                                 {t('home.retryAsk')}
                               </button>
                             )}
+                            <button type="button" className={s.settingsLink} onClick={onGoToSettings}>
+                              {t('home.adjustModel')}
+                            </button>
+                          </div>
+                        )}
+
+                        {msg.failed && !msg.errorMessage && !msg.isStreaming && (
+                          <div className={s.truncatedNotice} role="alert">
+                            <span>{t('home.adjustModelHint')}</span>
+                            <button type="button" className={s.settingsLink} onClick={onGoToSettings}>
+                              {t('home.adjustModel')}
+                            </button>
                           </div>
                         )}
 
