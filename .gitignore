@@ -25,6 +25,9 @@
 # Wails build output / Wails 构建输出
 build/bin/
 build/darwin/
+# Headless server binary built by `go build -o build/server/cinder-server ./cmd/server`
+# and staged into desktop bundles by scripts/stage-dsh-bundle.sh.
+build/server/
 
 # Wails frontend dependency cache / Wails 前端依赖缓存
 web/package.json.md5
