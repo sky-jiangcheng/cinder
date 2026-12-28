@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [2.58.0] - 2026-12-28
+
 ### 新增
 - **DSH 随桌面安装包分发，一键连接不再依赖源码目录（ADR-0083 补注）**：`release.yml` 三平台打包阶段由 `scripts/stage-dsh-bundle.sh` 把 `dsh-plugin-repotory` 与 `cinder-server` 随包发出（macOS 放 `Contents/Resources/dsh-plugin-repotory` + `Contents/MacOS/cinder-server`，由 `sign-macos.sh` 一起签名；其余平台放可执行文件同级）。`agentinit.resolveDSHPluginDir` 按「显式选项 → 环境变量 → 就近已验证目录」发现随包插件，已安装桌面用户点「连接 AI 客户端」即可注册 `cordis.patch.yml`；插件在未设 `REPOTORY_SERVER_BIN` 时按自身入口自动定位随包 `cinder-server` 并按需自启，复用 ADR-0058 单写者契约。显式路径与环境变量仍优先，未配置时不猜测、给出可操作指引。
 - **对话台过程行：工具调用不再隐身，DSH 式折叠条目（2026-12-28）**：提问里模型调工具的每一轮原先只把可见正文清空，读起来像卡住；现在每次调用成为答案上方一条折叠行（「搜索代码 · StartAskStream」式），行首图标+调用中/出错徽标，点开看原始参数与结果（后端把参数 JSON 与结算后的 content 字符串随 `tool_call`/`tool_result` 事件带出，结果侧 8KB 截断；失败调用传错误 JSON 而非 nil）。HTTP SSE 路径同步补发两类事件（原先 no-op，浏览器模式与桌面一致）；MCP 通知面不变。步骤随对话快照持久，重载后仍可展开。

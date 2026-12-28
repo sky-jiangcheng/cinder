@@ -1,9 +1,9 @@
 {
-  "version": "2.57.1",
+  "version": "2.58.0",
   "description": "Local-first code project context base",
   "homepage": "https://github.com/sky-jiangcheng/cinder",
   "license": "MIT",
-  "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.57.1/Cinder-2.57.1-windows-amd64.zip",
+  "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.58.0/Cinder-2.58.0-windows-amd64.zip",
   "hash": "sha256:c50eaa25569fad8198cf0813696b63a115fcd9b716ef61d5db92fe575a6efaea",
   "bin": ["cinder.exe", ["cinder.exe", "repotory"]],
   "checkver": {
