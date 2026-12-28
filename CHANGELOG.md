@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **JetBrains 插件在 IDEA 2025.2 启动时报 `attribute "keymap" should be defined`（2026-12-28）**：2.50.0 把 `<keyboard-shortcut>` 从 `<keystroke>` 子元素改成 `first-keystroke` 属性时漏了同样必填的 `keymap` 属性；252 的 `KeymapShortcutOperationKt.processKeyboardShortcutNode` 与插件 SDK 均要求 `keymap` 非空，于是 `ActionManager` 注册 action 时继续抛 `PluginException`，`Ctrl+Alt+R` 始终没注册上。补 `keymap="$default"`（`KeymapManager.DEFAULT_KEYMAP_ID`，242 与 252 通用），并新增纯 JVM 单测 `PluginDescriptorTest` 钉死 `<keyboard-shortcut>` / `<mouse-shortcut>` 的必填属性与禁用子元素写法，避免 `gradle buildPlugin` 只过 XML 解析、到 IDE 启动才炸。
+
 ## [2.57.0] - 2026-12-22
 
 ### 新增

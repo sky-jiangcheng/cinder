@@ -143,15 +143,18 @@
             <!-- The panel is the product, so reaching it is one keystroke: the
                  action reveals and focuses the tool window.
 
-                 MUST be the first-keystroke ATTRIBUTE, not a <keystroke>
-                 child: since 252 the platform reads a keyboard shortcut node
-                 only through first-keystroke/second-keystroke (KeymapShortcut
-                 OperationKt.processKeyboardShortcutNode; <keystroke> survives
-                 only for <mouse-shortcut>). The child form made ActionManager
-                 throw at startup — '"first-keystroke" attribute must be
-                 specified for action with id=dev.repotory.jetbrains.
-                 OpenToolWindow' — so the keystroke never registered. -->
-            <keyboard-shortcut first-keystroke="ctrl alt R"/>
+                 Both attributes are REQUIRED by the platform: 252's
+                 KeymapShortcutOperationKt.processKeyboardShortcutNode reads
+                 keyboard shortcuts only through first-keystroke/second-keystroke
+                 ATTRIBUTES (<keystroke> survives only for <mouse-shortcut>),
+                 and rejects a shortcut whose `keymap` attribute is missing
+                 ("attribute \"keymap\" should be defined"). The child form made
+                 ActionManager throw '"first-keystroke" attribute must be
+                 specified'; the attribute form without keymap then threw the
+                 keymap error, so the keystroke never registered at all.
+                 `keymap="$default"` is KeymapManager.DEFAULT_KEYMAP_ID on
+                 both the declared floor (242) and the build target (252). -->
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt R"/>
         </action>
     </actions>
 </idea-plugin>
