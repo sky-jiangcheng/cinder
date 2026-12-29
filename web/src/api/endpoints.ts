@@ -50,6 +50,7 @@ import type {
   ScanStatus,
   SearchHit,
   SkillRecord,
+  LocalSkillCandidate,
   SkillCleanupPolicy,
   SkillCleanupCandidate,
   SkillCleanupResult,
@@ -1410,6 +1411,16 @@ export function importSkillZip(): Promise<SkillRecord | null> {
 /** List imported skill packages. */
 export function listSkills(enabledOnly = false): Promise<SkillRecord[]> {
   return call<SkillRecord[]>({ method: 'ListSkills', args: [enabledOnly] })
+}
+
+/** Scan this machine's other agent skill directories for installable packages. */
+export function listLocalSkills(): Promise<LocalSkillCandidate[]> {
+  return call<LocalSkillCandidate[]>({ method: 'ListLocalSkills' })
+}
+
+/** Copy a discovered local package into Cinder's own skills root. */
+export function installLocalSkill(sourcePath: string): Promise<SkillRecord> {
+  return call<SkillRecord>({ method: 'InstallLocalSkill', args: [sourcePath] })
 }
 
 /** Enable or disable a skill package without deleting its assets. */

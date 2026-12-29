@@ -527,6 +527,9 @@ func upgradeSchema(db *sql.DB) error {
 		// audit trail (ADR-0099). The legacy v38/v39 tables are retained, not dropped;
 		// this migration only adds the new generic tables, no row backfill.
 		{id: 41, fn: EnsureSkillApprovals},
+		// v42: provenance columns for locally imported skill packages: the agent
+		// the package came from and the source directory it was copied from.
+		{id: 42, fn: EnsureSkillsSource},
 	}
 
 	for _, m := range migrations {

@@ -11,6 +11,8 @@ vi.mock('../../api/client', async (importOriginal) => {
     listSkillRuns: vi.fn().mockResolvedValue([]),
     listSkillApprovals: vi.fn().mockResolvedValue([]),
     importSkillZip: vi.fn().mockResolvedValue(null),
+    listLocalSkills: vi.fn().mockResolvedValue([]),
+    installLocalSkill: vi.fn().mockResolvedValue(null),
     toggleSkill: vi.fn().mockResolvedValue(undefined),
     uninstallSkill: vi.fn().mockResolvedValue(undefined),
     setSkillScriptsAllowed: vi.fn().mockResolvedValue(undefined),
@@ -31,8 +33,8 @@ vi.mock('react-i18next', () => ({
 }))
 
 import {
-  cleanupUnusedSkills, getSkillCleanupPolicy, importSkillZip, isDesktopRuntime,
-  listSkillCleanupLog, listSkillFiles, listSkillApprovals, listSkillRuns, listSkills,
+  cleanupUnusedSkills, getSkillCleanupPolicy, importSkillZip, installLocalSkill, isDesktopRuntime,
+  listLocalSkills, listSkillCleanupLog, listSkillFiles, listSkillApprovals, listSkillRuns, listSkills,
   previewSkillCleanup, runSkillScript, setSkillCleanupPolicy, setSkillScriptsAllowed,
   skillBulkAction, toggleSkill, uninstallSkill,
 } from '../../api/client'
@@ -55,7 +57,7 @@ const policy = {
 }
 
 const mocks = vi.mocked({
-  importSkillZip, isDesktopRuntime, listSkills, listSkillRuns, toggleSkill,
+  importSkillZip, installLocalSkill, isDesktopRuntime, listLocalSkills, listSkills, listSkillRuns, toggleSkill,
   uninstallSkill, setSkillScriptsAllowed, listSkillFiles, runSkillScript,
   skillBulkAction, getSkillCleanupPolicy, setSkillCleanupPolicy,
   previewSkillCleanup, cleanupUnusedSkills, listSkillCleanupLog, listSkillApprovals,
@@ -68,6 +70,8 @@ beforeEach(() => {
   mocks.listSkillRuns.mockResolvedValue([])
   mocks.listSkillApprovals.mockResolvedValue([])
   mocks.importSkillZip.mockResolvedValue(skill)
+  mocks.listLocalSkills.mockResolvedValue([])
+  mocks.installLocalSkill.mockResolvedValue(skill)
   mocks.toggleSkill.mockResolvedValue(undefined)
   mocks.uninstallSkill.mockResolvedValue(undefined)
   mocks.setSkillScriptsAllowed.mockResolvedValue(undefined)
@@ -108,8 +112,28 @@ describe('SkillsTab', () => {
   it('disables import in browser mode', async () => {
     mocks.isDesktopRuntime.mockReturnValue(false)
     render(<SkillsTab showMessage={() => {}} />)
-    await screen.findByText('settings.skillsDesktopOnly')
+    await screen.findAllByText('settings.skillsDesktopOnly')
     expect((screen.getByRole('button', { name: 'settings.skillsImport' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('scans local skill directories and installs a selected candidate', async () => {
+    mocks.listLocalSkills.mockResolvedValueOnce([
+      { name: 'alpha-skill', description: 'Alpha', version: '0.1.0', source: 'claude', source_path: '/u/.claude/skills/alpha-skill', installed: false },
+      { name: 'demo-skill', description: 'Installed', version: '1.0.0', source: 'codex', source_path: '/u/.codex/skills/demo-skill', installed: true },
+    ])
+    render(<SkillsTab showMessage={() => {}} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsLocalScan' }))
+    await screen.findByText('alpha-skill')
+
+    const installButtons = screen.getAllByRole('button', { name: 'settings.skillsLocalInstall' })
+    // The already-installed candidate's button is disabled; the new one is live.
+    expect((installButtons[0] as HTMLButtonElement).disabled).toBe(false)
+    expect((installButtons[1] as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(installButtons[0])
+    await waitFor(() =>
+      expect(mocks.installLocalSkill).toHaveBeenCalledWith('/u/.claude/skills/alpha-skill'))
   })
 
   it('grants script permission, inspects files and runs a restricted script', async () => {

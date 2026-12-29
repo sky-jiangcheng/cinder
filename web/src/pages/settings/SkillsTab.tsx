@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  importSkillZip, isDesktopRuntime, listSkillFiles, listSkillRuns, listSkills,
-  runSkillScript, setSkillScriptsAllowed, skillBulkAction, toggleSkill,
-  uninstallSkill, type SkillRecord, type SkillRunRecord, type SkillRunResult,
+  importSkillZip, installLocalSkill, isDesktopRuntime, listLocalSkills, listSkillFiles,
+  listSkillRuns, listSkills, runSkillScript, setSkillScriptsAllowed, skillBulkAction,
+  toggleSkill, uninstallSkill, type LocalSkillCandidate, type SkillRecord, type SkillRunRecord, type SkillRunResult,
 } from '../../api/client'
 import s from './SkillsTab.module.css'
 import SkillCleanupPanel from './SkillCleanupPanel'
@@ -47,6 +47,9 @@ export default function SkillsTab({ showMessage }: Props) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [armed, setArmed] = useState('')
+  const [localCandidates, setLocalCandidates] = useState<LocalSkillCandidate[]>([])
+  const [discovering, setDiscovering] = useState(false)
+  const [discovered, setDiscovered] = useState(false)
   const armTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const desktop = isDesktopRuntime()
 
@@ -87,6 +90,32 @@ export default function SkillsTab({ showMessage }: Props) {
           showMessage(t('settings.skillsImported', { name: rec.name }))
           load()
         }
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false))
+  }
+
+  const handleScanLocal = () => {
+    setError('')
+    setDiscovering(true)
+    listLocalSkills()
+      .then((candidates) => {
+        setLocalCandidates(candidates)
+        setDiscovered(true)
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setDiscovering(false))
+  }
+
+  const handleInstallLocal = (candidate: LocalSkillCandidate) => {
+    setError('')
+    setBusy(true)
+    installLocalSkill(candidate.source_path)
+      .then((rec) => {
+        showMessage(t('settings.skillsImported', { name: rec.name }))
+        setLocalCandidates((prev) => prev.map((c) =>
+          c.name === candidate.name ? { ...c, installed: true } : c))
+        load()
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
       .finally(() => setBusy(false))
@@ -412,6 +441,55 @@ export default function SkillsTab({ showMessage }: Props) {
       {active && !active.allow_scripts && (
         <p className="form-hint">{t('settings.skillsRunNeedPermission')}</p>
       )}
+
+      <details className={s.collapsible} open>
+        <summary>{t('settings.skillsLocalSection')}</summary>
+        <div className={s.toolbar}>
+          <div className={s.toolbarLeft}>
+            <button
+              type="button" className="btn btn-secondary btn-sm"
+              onClick={handleScanLocal} disabled={!desktop || discovering}
+            >
+              {discovering ? t('settings.skillsLocalScanning') : t('settings.skillsLocalScan')}
+            </button>
+            {!desktop && <p className="form-hint">{t('settings.skillsDesktopOnly')}</p>}
+          </div>
+        </div>
+        {discovered && (
+          localCandidates.length === 0 ? (
+            <p className="form-hint">{t('settings.skillsLocalEmpty')}</p>
+          ) : (
+            <ul className={s.list}>
+              {localCandidates.map((c) => (
+                <li key={c.name} className={s.item}>
+                  <div className={s.rowMain}>
+                    <div className={s.rowBody}>
+                      <div className={s.rowBadges}>
+                        <strong>{c.name}</strong>
+                        {c.version && <span className={s.meta}>{c.version}</span>}
+                        <span className={s.meta}>{c.source}</span>
+                        {c.installed && (
+                          <span className={`${s.badge} ${s.badgeOn}`}>{t('settings.skillsLocalInstalled')}</span>
+                        )}
+                      </div>
+                      {c.description && <div className={s.desc}>{c.description}</div>}
+                      <div className={s.rowActions}>
+                        <button
+                          type="button" className="btn btn-primary btn-sm"
+                          disabled={c.installed || busy}
+                          onClick={() => handleInstallLocal(c)}
+                        >
+                          {busy ? t('settings.skillsImporting') : t('settings.skillsLocalInstall')}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+      </details>
 
       <SkillCleanupPanel showMessage={showMessage} onChanged={load} />
 

@@ -85,7 +85,8 @@ const schemaVersionKey = "schema_version"
 // v41 added the generic approval card, generic progress item and external-action
 // audit tables (internal/db's EnsureSkillApprovals, ADR-0099): three new
 // additive tables, legacy v38/v39 skill tables retained and not dropped.
-const ExpectedSchemaVersion = 41
+// v42 adds source/source_path provenance columns to skills (EnsureSkillsSource).
+const ExpectedSchemaVersion = 42
 
 // StaleAfterDays is the age at which the repo_meta knowledge cache is reported
 // as stale. The cache feeds generated knowledge (tech stack, readme excerpt,

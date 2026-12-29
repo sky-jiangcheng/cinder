@@ -1252,9 +1252,21 @@ export interface SkillRecord {
   sha256: string
   enabled: boolean
   allow_scripts: boolean
+  source?: string
+  source_path?: string
   created_at: string
   updated_at: string
   last_used_at: string
+}
+
+/** A skill package discovered in another agent's local skills directory. */
+export interface LocalSkillCandidate {
+  name: string
+  description: string
+  version: string
+  source: string
+  source_path: string
+  installed: boolean
 }
 
 /** Optional scheduled cleanup policy for unused skill packages (default OFF). */

@@ -49,6 +49,14 @@ var (
 	skillLinkPattern = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 )
 
+// skillAssetEntry is one staged package file: its slash-separated path relative
+// to the package root and its bytes. Shared by the zip import and the local
+// directory import paths so the staging/security rules are applied once.
+type skillAssetEntry struct {
+	rel  string
+	data []byte
+}
+
 // skillAssetExts is the S1 import allowlist. Executables and native binaries
 // are rejected at the boundary even though S1 never executes anything.
 var skillAssetExts = map[string]bool{
@@ -94,10 +102,6 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		return db.SkillRecord{}, fmt.Errorf("skill zip has %d files, limit is %d", len(zr.File), skillMaxFiles)
 	}
 
-	type entry struct {
-		rel  string
-		data []byte
-	}
 	// macOS Finder creates __MACOSX/ AppleDouble metadata alongside real
 	// entries. They carry no skill content and would otherwise look like a
 	// second top-level directory with disallowed "._" extensions.
@@ -121,7 +125,7 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		}
 	}
 
-	entries := []entry{}
+	entries := []skillAssetEntry{}
 	top := ""
 	total := 0
 	for _, f := range zr.File {
@@ -171,7 +175,7 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		if !flat {
 			rel = strings.TrimPrefix(clean, top+"/")
 		}
-		entries = append(entries, entry{rel: rel, data: data})
+		entries = append(entries, skillAssetEntry{rel: rel, data: data})
 	}
 	if len(entries) == 0 {
 		return db.SkillRecord{}, fmt.Errorf("skill zip is empty")
@@ -195,6 +199,15 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		return db.SkillRecord{}, fmt.Errorf("SKILL.md frontmatter name %q does not match top-level directory %q", name, top)
 	}
 
+	return s.installSkillPackage(entries, name, description, version, sha, "", "")
+}
+
+// installSkillPackage stages the collected asset entries into the skills root,
+// replaces any existing package of the same name, and persists metadata. The
+// caller has already parsed SKILL.md and applied its own source-specific
+// validation (zip layout vs. local directory). source/source_path record
+// provenance; both are empty for a zip import.
+func (s *Service) installSkillPackage(entries []skillAssetEntry, name, description, version, sha, source, sourcePath string) (db.SkillRecord, error) {
 	root := s.skillsRoot()
 	if err := os.MkdirAll(root, 0750); err != nil {
 		return db.SkillRecord{}, fmt.Errorf("create skills dir: %w", err)
@@ -249,7 +262,10 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 	}
 	committed = true // staging dir has moved to dir; the defer must not delete it
 
-	rec := db.SkillRecord{Name: name, Description: description, Version: version, SHA256: sha, Enabled: true}
+	rec := db.SkillRecord{
+		Name: name, Description: description, Version: version, SHA256: sha,
+		Enabled: true, Source: source, SourcePath: sourcePath,
+	}
 	if err := db.UpsertSkill(s.db, rec); err != nil {
 		_ = os.RemoveAll(dir)
 		if backup != "" {

@@ -237,6 +237,8 @@ var bindingSurfaces = map[string]BindingSurface{
 
 	// ---- imported skill packages (S2: opt-in restricted script execution) ----
 	"ImportSkillZip":         {SurfaceDesktopOnly, "", "opens the desktop file dialog; importing a zip is a human decision"},
+	"ListLocalSkills":        {SurfaceDesktopOnly, "", "read-only scan of other agent skill directories for the settings panel; not an agent capability"},
+	"InstallLocalSkill":      {SurfaceDesktopOnly, "", "copies a discovered local package into Cinder after a human selection; a human-gate maintenance action"},
 	"ListSkills":             {SurfaceDesktopOnly, "", "settings/conversation skill picker; reading metadata is not an agent capability"},
 	"ToggleSkill":            {SurfaceDesktopOnly, "", "enabling a skill changes what gets injected into the desktop conversation, not the knowledge base"},
 	"UninstallSkill":         {SurfaceDesktopOnly, "", "removes local skill assets; a human-gate maintenance action"},
@@ -386,7 +388,7 @@ var bindingWrites = map[string]bool{
 	"ImportClaudeMemory": true, "CaptureClaudeHandoff": true, "CreateHandoff": true,
 	"ImportMemoryPack": true,
 	// imported skill packages (metadata in SQLite)
-	"ImportSkillZip": true, "ToggleSkill": true, "UninstallSkill": true,
+	"ImportSkillZip": true, "InstallLocalSkill": true, "ToggleSkill": true, "UninstallSkill": true,
 	"SetSkillScriptsAllowed": true, "RunSkillScript": true,
 	"PrepareSkillApproval": true, "ConfirmSkillApproval": true, "WriteSkillReport": true,
 	"SetSkillGitUpdatesEnabled": true, "RunSkillControlledUpdate": true,

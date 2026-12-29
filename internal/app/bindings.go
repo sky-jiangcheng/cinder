@@ -1359,6 +1359,22 @@ func (a *App) ListSkills(enabledOnly bool) ([]db.SkillRecord, error) {
 	return a.svc.ListSkills(enabledOnly)
 }
 
+// ListLocalSkills scans this machine's other agent skill directories and
+// returns discoverable packages, marking those already installed. Read-only.
+func (a *App) ListLocalSkills() ([]service.LocalSkillCandidate, error) {
+	return a.svc.DiscoverLocalSkills()
+}
+
+// InstallLocalSkill copies a discovered package from a local agent directory
+// into Cinder's own skills root, reusing the zip import's security checks.
+func (a *App) InstallLocalSkill(sourcePath string) (*db.SkillRecord, error) {
+	rec, err := a.svc.InstallLocalSkill(sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
 // ToggleSkill enables or disables one imported skill package.
 func (a *App) ToggleSkill(name string, enabled bool) error {
 	return a.svc.ToggleSkill(name, enabled)

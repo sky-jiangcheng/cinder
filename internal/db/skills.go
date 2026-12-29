@@ -15,9 +15,14 @@ type SkillRecord struct {
 	SHA256       string `json:"sha256"`
 	Enabled      bool   `json:"enabled"`
 	AllowScripts bool   `json:"allow_scripts"`
-	CreatedAt    string `json:"created_at"`
-	UpdatedAt    string `json:"updated_at"`
-	LastUsedAt   string `json:"last_used_at"`
+	// Source records the agent the package was installed from (e.g. "claude",
+	// "codex"), or "" when imported from a zip. SourcePath is the source
+	// directory a local import was copied from; empty for zip imports.
+	Source     string `json:"source"`
+	SourcePath string `json:"source_path"`
+	CreatedAt  string `json:"created_at"`
+	UpdatedAt  string `json:"updated_at"`
+	LastUsedAt string `json:"last_used_at"`
 }
 
 // SkillRunRecord is one audited script invocation (S2). Output is an excerpt,
@@ -34,7 +39,7 @@ type SkillRunRecord struct {
 	CreatedAt  string `json:"created_at"`
 }
 
-const skillSelectCols = `name, description, version, sha256, enabled, allow_scripts, created_at, updated_at, last_used_at`
+const skillSelectCols = `name, description, version, sha256, enabled, allow_scripts, source, source_path, created_at, updated_at, last_used_at`
 
 // EnsureSkills creates the skills metadata table (schema v36).
 func EnsureSkills(database *sql.DB) error {
@@ -44,6 +49,8 @@ func EnsureSkills(database *sql.DB) error {
 		version TEXT NOT NULL DEFAULT '',
 		sha256 TEXT NOT NULL DEFAULT '',
 		enabled INTEGER NOT NULL DEFAULT 1,
+		source TEXT NOT NULL DEFAULT '',
+		source_path TEXT NOT NULL DEFAULT '',
 		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 		updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 	)`)
@@ -103,18 +110,52 @@ func EnsureSkillsS2(database *sql.DB) error {
 	return err
 }
 
+// EnsureSkillsSource upgrades schema to v42: provenance columns recording the
+// agent a package was installed from and the source directory a local import
+// was copied from. Defensive ALTER: re-running against an already-upgraded
+// database is a no-op.
+func EnsureSkillsSource(database *sql.DB) error {
+	rows, err := database.Query(`PRAGMA table_info(skills)`)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	_ = rows.Close()
+	for _, col := range []string{"source", "source_path"} {
+		if !have[col] {
+			if _, err := database.Exec(`ALTER TABLE skills ADD COLUMN ` + col + ` TEXT NOT NULL DEFAULT ''`); err != nil {
+				return fmt.Errorf("add skills."+col+": %w", err)
+			}
+		}
+	}
+	return nil
+}
+
 // UpsertSkill inserts or updates a skill's metadata, preserving created_at on
 // upgrade. Enabled and AllowScripts are kept on re-import so an upgrade does
 // not silently re-enable a skill or grant script permission the user withheld.
 func UpsertSkill(database *sql.DB, rec SkillRecord) error {
-	_, err := database.Exec(`INSERT INTO skills(name, description, version, sha256, enabled)
-		VALUES (?, ?, ?, ?, ?)
+	_, err := database.Exec(`INSERT INTO skills(name, description, version, sha256, enabled, source, source_path)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(name) DO UPDATE SET
 			description = excluded.description,
 			version = excluded.version,
 			sha256 = excluded.sha256,
+			source = excluded.source,
+			source_path = excluded.source_path,
 			updated_at = CURRENT_TIMESTAMP`,
-		rec.Name, rec.Description, rec.Version, rec.SHA256, boolToInt(rec.Enabled))
+		rec.Name, rec.Description, rec.Version, rec.SHA256, boolToInt(rec.Enabled),
+		rec.Source, rec.SourcePath)
 	if err != nil {
 		return fmt.Errorf("upsert skill %q: %w", rec.Name, err)
 	}
@@ -165,13 +206,16 @@ type skillScanner interface {
 func scanSkill(row skillScanner) (SkillRecord, error) {
 	var r SkillRecord
 	var enabled, allow int
-	var lastUsed sql.NullString
-	if err := row.Scan(&r.Name, &r.Description, &r.Version, &r.SHA256, &enabled, &allow, &r.CreatedAt, &r.UpdatedAt, &lastUsed); err != nil {
+	var lastUsed, source, sourcePath sql.NullString
+	if err := row.Scan(&r.Name, &r.Description, &r.Version, &r.SHA256, &enabled, &allow,
+		&source, &sourcePath, &r.CreatedAt, &r.UpdatedAt, &lastUsed); err != nil {
 		return SkillRecord{}, err
 	}
 	r.Enabled = enabled != 0
 	r.AllowScripts = allow != 0
 	r.LastUsedAt = lastUsed.String
+	r.Source = source.String
+	r.SourcePath = sourcePath.String
 	return r, nil
 }
 
