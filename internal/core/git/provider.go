@@ -6,6 +6,8 @@
 package git
 
 import (
+	"context"
+
 	"repotory/internal/knowledge"
 	"repotory/internal/stats"
 )
@@ -42,4 +44,11 @@ type Provider interface {
 
 	// IsWorkday reports whether the given date falls on Mon-Fri.
 	IsWorkday(date string) bool
+
+	// ControlledFetch / ControlledCheckout implement the S3 human-gated git
+	// update primitives. They are default-off at the service layer and only
+	// accept an explicitly approved branch; they never reset, clean or fall
+	// back to master/main.
+	ControlledFetch(ctx context.Context, repoPath, branch string) error
+	ControlledCheckout(ctx context.Context, repoPath, branch string) error
 }

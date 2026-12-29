@@ -1,8 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  confirmSkillPlan, listSkillPlans, prepareSkillPlan, writeSkillReport,
-  type SkillPlanRecord, type SkillRecord, type SkillReportResult,
+  confirmSkillPlan, getProjects, listSkillGitUpdates, listSkillProgress,
+  listSkillPlans, prepareSkillPlan, resumeSkillPlan, runSkillControlledUpdate,
+  sendSkillReportToInbox, setSkillGitUpdatesEnabled, setSkillProgress,
+  skillGitUpdatesEnabled, writeSkillReport,
+  type Project, type SkillGitUpdateRecord, type SkillPlanRecord,
+  type SkillRecord, type SkillRepoProgress, type SkillReportResult,
+  type SkillResumeSummary,
 } from '../../api/client'
 import s from './SkillsSection.module.css'
 
@@ -37,6 +42,10 @@ interface PlanDecision {
   summary?: string
   branches?: Record<string, string>
 }
+
+const reviewStatuses: Array<SkillRepoProgress['review_status']> = [
+  'pending', 'in_progress', 'reviewed', 'blocked',
+]
 
 function parsePlan(raw: string): PlanData | null {
   try {
@@ -132,6 +141,15 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
   const [repoFacts, setRepoFacts] = useState('')
   const [report, setReport] = useState<SkillReportResult | null>(null)
 
+  // S3 state: controlled git opt-in, per-repo progress, audit and inbox target.
+  const [gitEnabled, setGitEnabled] = useState(false)
+  const [progress, setProgress] = useState<SkillRepoProgress[]>([])
+  const [progressDraft, setProgressDraft] = useState<Record<string, SkillRepoProgress['review_status']>>({})
+  const [gitAudit, setGitAudit] = useState<SkillGitUpdateRecord[]>([])
+  const [resume, setResume] = useState<SkillResumeSummary | null>(null)
+  const [projects, setProjects] = useState<Project[]>([])
+  const [inboxProjectID, setInboxProjectID] = useState<number>(0)
+
   // One source of truth for approved branches: the table cell and the decision
   // payload both read this map.
   const pickPlan = (rows: SkillPlanRecord[], preferred: number) => {
@@ -149,10 +167,38 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { load() }, [load])
+  useEffect(() => {
+    skillGitUpdatesEnabled().then(setGitEnabled).catch(() => setGitEnabled(false))
+    getProjects().then((rows) => {
+      setProjects(rows)
+      if (rows.length > 0) setInboxProjectID((prev) => prev || rows[0].id)
+    }).catch(() => setProjects([]))
+  }, [])
 
   const selected = plans.find((p) => p.id === selectedID) ?? null
+  const approvedForS3 = selected?.status === 'approved' ? selected.id : 0
+
+  const refreshS3 = useCallback((planID: number) => {
+    Promise.all([
+      listSkillProgress(planID), listSkillGitUpdates(planID, 5), resumeSkillPlan(planID),
+    ]).then(([rows, audit, summary]) => {
+      setProgress(rows)
+      setGitAudit(audit)
+      setResume(summary)
+      setProgressDraft(Object.fromEntries(rows.map((r) => [r.repo, r.review_status])))
+    }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+  }, [])
+
+  useEffect(() => {
+    if (approvedForS3) refreshS3(approvedForS3)
+  }, [approvedForS3, refreshS3])
+  const visibleProgress = approvedForS3 ? progress : []
+  const visibleAudit = approvedForS3 ? gitAudit : []
+  const visibleResume = approvedForS3 ? resume : null
+
   const plan = selected ? parsePlan(selected.plan_json) : null
   const decision = selected ? parseDecision(selected.decision_json) : {}
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
 
   const handlePrepare = () => {
     setError('')
@@ -163,7 +209,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
         choose(rec.id)
         load()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch(fail)
       .finally(() => setPreparing(false))
   }
 
@@ -176,7 +222,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
         showMessage(t(approved ? 'settings.skillsPlanApproved' : 'settings.skillsPlanRejected', { id: selected.id }))
         load()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch(fail)
   }
 
   const handleReport = () => {
@@ -188,7 +234,45 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
         showMessage(t('settings.skillsReportWritten'))
         load()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch(fail)
+  }
+
+  const handleToggleGit = (enabled: boolean) => {
+    setError('')
+    setSkillGitUpdatesEnabled(enabled)
+      .then(() => setGitEnabled(enabled))
+      .catch(fail)
+  }
+
+  const handleGitAction = (repo: string, action: 'fetch' | 'checkout') => {
+    if (!selected) return
+    setError('')
+    runSkillControlledUpdate(selected.id, repo, action)
+      .then((rec) => {
+        showMessage(`${rec.action}: ${rec.status} · ${rec.detail}`)
+        refreshS3(selected.id)
+      })
+      .catch((e: unknown) => { fail(e); refreshS3(selected.id) })
+  }
+
+  const handleSaveProgress = (repo: string) => {
+    if (!selected) return
+    setError('')
+    setSkillProgress(selected.id, repo, progressDraft[repo] ?? 'pending', '', '')
+      .then((rows) => {
+        setProgress(rows)
+        return resumeSkillPlan(selected.id)
+      })
+      .then(setResume)
+      .catch(fail)
+  }
+
+  const handleInbox = () => {
+    if (!selected || !inboxProjectID) return
+    setError('')
+    sendSkillReportToInbox(selected.id, inboxProjectID)
+      .then(() => showMessage(t('settings.skillsReportInboxAdded')))
+      .catch(fail)
   }
 
   const scriptSkills = skills.filter((r) => r.enabled && r.allow_scripts)
@@ -197,6 +281,11 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
     <div className={s.panel}>
       <strong>{t('settings.skillsPlanTitle')}</strong>
       <p className="form-hint">{t('settings.skillsPlanDesc')}</p>
+
+      <label className={s.check}>
+        <input type="checkbox" checked={gitEnabled} onChange={(e) => handleToggleGit(e.target.checked)} />
+        {t('settings.skillsGitUpdates')}
+      </label>
 
       <div className={s.panelRow}>
         <select value={skill} onChange={(e) => setSkill(e.target.value)} aria-label={t('settings.skillsPlanSkill')}>
@@ -295,6 +384,50 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
                   </p>
                   {selected.status === 'approved' && (
                     <div className={s.planForm}>
+                      {gitEnabled && plan.repositories.filter((r) => r.git_exists).map((r) => (
+                        <div className={s.panelRow} key={r.repo}>
+                          <span className={s.meta}>{r.repo}</span>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleGitAction(r.repo, 'fetch')}>
+                            {t('settings.skillsGitFetch')}
+                          </button>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleGitAction(r.repo, 'checkout')}>
+                            {t('settings.skillsGitCheckout')}
+                          </button>
+                        </div>
+                      ))}
+
+                      <strong>{t('settings.skillsProgressTitle')}</strong>
+                      {visibleResume && (
+                        <div className={s.meta}>
+                          {t('settings.skillsProgressResume')}: {visibleResume.reviewed}/{visibleResume.total}
+                          {visibleResume.blocked.length > 0 ? ` · ${t('settings.skillsProgressBlocked')}: ${visibleResume.blocked.join(', ')}` : ''}
+                        </div>
+                      )}
+                      {visibleProgress.map((p) => (
+                        <div className={s.panelRow} key={p.repo}>
+                          <span className={s.meta}>{p.repo} · {p.update_status}</span>
+                          <select
+                            value={progressDraft[p.repo] ?? p.review_status}
+                            onChange={(e) => setProgressDraft((prev) => ({
+                              ...prev, [p.repo]: e.target.value as SkillRepoProgress['review_status'],
+                            }))}
+                            aria-label={`${t('settings.skillsProgressStatus')} ${p.repo}`}
+                          >
+                            {reviewStatuses.map((status) => (
+                              <option key={status} value={status}>{t(`settings.skillsProgress${status[0].toUpperCase()}${status.slice(1)}`)}</option>
+                            ))}
+                          </select>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleSaveProgress(p.repo)}>
+                            {t('settings.skillsProgressSave')}
+                          </button>
+                        </div>
+                      ))}
+                      {visibleAudit.length > 0 && (
+                        <div className={s.meta}>
+                          {t('settings.skillsGitAudit')}: {visibleAudit.map((a) => `${a.action}=${a.status}`).join(' · ')}
+                        </div>
+                      )}
+
                       <textarea
                         rows={4} value={findings} onChange={(e) => setFindings(e.target.value)}
                         placeholder={t('settings.skillsReportFindings')} aria-label={t('settings.skillsReportFindings')}
@@ -307,9 +440,23 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
                         rows={2} value={repoFacts} onChange={(e) => setRepoFacts(e.target.value)}
                         placeholder={t('settings.skillsReportFacts')} aria-label={t('settings.skillsReportFacts')}
                       />
-                      <button type="button" className="btn btn-primary btn-sm" onClick={handleReport}>
-                        {t('settings.skillsReportWrite')}
-                      </button>
+                      <div className={s.panelRow}>
+                        <button type="button" className="btn btn-primary btn-sm" onClick={handleReport}>
+                          {t('settings.skillsReportWrite')}
+                        </button>
+                        <select
+                          value={inboxProjectID} onChange={(e) => setInboxProjectID(Number(e.target.value))}
+                          aria-label={t('settings.skillsReportInboxProject')}
+                        >
+                          {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                        <button
+                          type="button" className="btn btn-secondary btn-sm"
+                          disabled={!report || !inboxProjectID} onClick={handleInbox}
+                        >
+                          {t('settings.skillsReportInbox')}
+                        </button>
+                      </div>
                       {report && (
                         <div className={s.planForm}>
                           <span className={s.meta}>{report.dir}</span>

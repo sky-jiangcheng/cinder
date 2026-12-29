@@ -22,6 +22,9 @@ var allowedConfigKeys = map[string]bool{
 	"scan_depth":          true,
 	"git_author":          true,
 	"auto_import":         true,
+	// S3 #11: controlled git Fetch/Checkout for approved skill plans. Default
+	// OFF ("1" opts in); never enabled by importing a skill or approving a plan.
+	"skill_git_updates": true,
 	// M1 Claude session auto-capture: "1" enables on-demand capture, anything
 	// else (incl. unset) keeps it OFF. Reading session transcripts is
 	// privacy-sensitive, so it is never implicitly enabled (ADR-0010).

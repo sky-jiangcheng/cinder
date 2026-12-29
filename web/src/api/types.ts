@@ -1287,3 +1287,42 @@ export interface SkillReportResult {
   files: string[]
   manifest: string
 }
+
+/** Per-repository progress for one approved skill plan (S3 #11-#12). */
+export interface SkillRepoProgress {
+  plan_id: number
+  repo: string
+  update_status: string
+  update_detail: string
+  review_status: 'pending' | 'in_progress' | 'reviewed' | 'blocked'
+  commit_sha: string
+  note: string
+  updated_at: string
+}
+
+/** Append-only audit entry for one controlled fetch/checkout attempt. */
+export interface SkillGitUpdateRecord {
+  id: number
+  plan_id: number
+  repo: string
+  branch: string
+  action: string
+  status: string
+  detail: string
+  created_at: string
+}
+
+/** Resume summary derived from persisted per-repository progress. */
+export interface SkillResumeSummary {
+  plan_id: number
+  total: number
+  reviewed: number
+  remaining: Array<{
+    repo: string
+    approved_branch: string
+    update_status: string
+    review_status: string
+    note: string
+  }>
+  blocked: string[]
+}

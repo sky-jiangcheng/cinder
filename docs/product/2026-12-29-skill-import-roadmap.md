@@ -1,6 +1,6 @@
 # Cinder 桌面导入外部 zip Skill 并由 Cinder 自执行 —— 分阶段路线图
 
-> 状态：S1 已落地（2026-12-29，ADR-0092）；S2 全部 #7~#10 已落地（2026-12-29，ADR-0093 / ADR-0094）；仅 S3 仍为规划
+> 状态：S1 已落地（2026-12-29，ADR-0092）；S2 全部 #7~#10 已落地（2026-12-29，ADR-0093 / ADR-0094）；S3 全部 #11~#13 已落地（2026-12-29，ADR-0095）
 > 范围：仅 Cinder 仓库。目标是把 `codex-security-review` 这类标准 Agent Skills 包（`SKILL.md` 的 YAML frontmatter + 正文 + 相对路径的 `scripts/`、`references/`）导入桌面，在 Cinder 对话台内跑通「读清单 → 用户确认 → 审查 → 报告」。
 > 方向决策：由 **Cinder 自己运行**导入的 Skill，而不是导入后分发给其他 Agent 运行。
 
@@ -45,13 +45,15 @@
 
 ---
 
-## S3 · 受控 git 更新与编排
+## S3 · 受控 git 更新与编排 ✅ 已落地（2026-12-29，ADR-0095）
 
 | # | Todo | 验收标准 |
 |---|---|---|
-| 11 | `internal/core/git` Provider 增受控 `Fetch / Checkout`，默认关闭；只拉确认过的分支、保留本地修改、失败标阻塞不回退 master/main | 守住目标 SKILL 自身红线 |
-| 12 | 跨仓库审查进度（覆盖矩阵 / `coverage.csv` 可视化）与中断恢复 | 大范围可分批，但每批保留总进度 |
-| 13 | 审查报告可选接入收件箱待处理项 | 与现有收件箱体系衔接，不复制写入逻辑 |
+| 11 ✅ | `internal/core/git` Provider 增受控 `Fetch / Checkout`，默认关闭；只拉确认过的分支、保留本地修改、失败标阻塞不回退 master/main | 守住目标 SKILL 自身红线 |
+| 12 ✅ | 跨仓库审查进度（覆盖矩阵 / `coverage.csv` 可视化）与中断恢复 | 大范围可分批，但每批保留总进度 |
+| 13 ✅ | 审查报告可选接入收件箱待处理项 | 与现有收件箱体系衔接，不复制写入逻辑 |
+
+**S3 落地记录（2026-12-29）**：schema v39 `skill_plan_repos`（每仓库当前进度：审查状态 / 更新状态 / 提交 / 备注）与 `skill_git_updates`（每次受控 git 操作审计）；配置键 `skill_git_updates` 默认 `"0"`，仅 `"1"` 开启，且仅允许审批卡中该仓库的 `approved_branch`。`ControlledFetch` 只拉 `origin` 单分支到 `refs/remotes/origin/<branch>`，`ControlledCheckout` 遇脏工作区硬拒绝，全程无 `reset --hard` / `clean` / `-f`、失败不回退 master/main 并标 `blocked`。`SkillWriteReport` 在存在进度行时从 `skill_plan_repos` 唯一派生 `coverage.csv`（CSV 公式转义）与 HTML 覆盖矩阵；`SkillResumePlan` 输出剩余与阻塞仓库。`SkillSendReportToInbox` 复用 `CreateTodo` / `HasTodoWithTitle` 写入收件箱。新增八条桌面专属绑定，MCP 面与 `CoreVersion` 不变；真实本地 git 仓库与服务层端到端测试通过。
 
 ---
 

@@ -517,6 +517,9 @@ func upgradeSchema(db *sql.DB) error {
 		// v38: branch-plan approval cards, confirmation decisions and the
 		// report directory each approved plan binds to (S2 #8-#10).
 		{id: 38, fn: EnsureSkillPlans},
+		// v39: per-repository review progress and controlled git update audit
+		// (S3 #11-#12).
+		{id: 39, fn: EnsureSkillPlanRepos},
 	}
 
 	for _, m := range migrations {

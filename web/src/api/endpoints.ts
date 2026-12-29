@@ -52,6 +52,9 @@ import type {
   SkillRecord,
   SkillPlanRecord,
   SkillReportResult,
+  SkillRepoProgress,
+  SkillGitUpdateRecord,
+  SkillResumeSummary,
   SkillRunRecord,
   SkillRunResult,
   SourceStatus,
@@ -1456,4 +1459,41 @@ export function writeSkillReport(
   planId: number, findingsJson: string, coverageCsv: string, repoFactsJson: string,
 ): Promise<SkillReportResult> {
   return call<SkillReportResult>({ method: 'WriteSkillReport', args: [planId, findingsJson, coverageCsv, repoFactsJson] })
+}
+
+/** Global default-off opt-in for controlled git Fetch/Checkout (S3 #11). */
+export function skillGitUpdatesEnabled(): Promise<boolean> {
+  return call<boolean>({ method: 'SkillGitUpdatesEnabled' })
+}
+
+export function setSkillGitUpdatesEnabled(enabled: boolean): Promise<void> {
+  return call<void>({ method: 'SetSkillGitUpdatesEnabled', args: [enabled] })
+}
+
+/** Fetch or checkout exactly one approved branch in one repository. */
+export function runSkillControlledUpdate(planId: number, repo: string, action: 'fetch' | 'checkout'): Promise<SkillGitUpdateRecord> {
+  return call<SkillGitUpdateRecord>({ method: 'RunSkillControlledUpdate', args: [planId, repo, action] })
+}
+
+export function listSkillGitUpdates(planId: number, limit = 10): Promise<SkillGitUpdateRecord[]> {
+  return call<SkillGitUpdateRecord[]>({ method: 'ListSkillGitUpdates', args: [planId, limit] })
+}
+
+export function listSkillProgress(planId: number): Promise<SkillRepoProgress[]> {
+  return call<SkillRepoProgress[]>({ method: 'ListSkillProgress', args: [planId] })
+}
+
+export function setSkillProgress(
+  planId: number, repo: string, status: string, commitSha: string, note: string,
+): Promise<SkillRepoProgress[]> {
+  return call<SkillRepoProgress[]>({ method: 'SetSkillProgress', args: [planId, repo, status, commitSha, note] })
+}
+
+export function resumeSkillPlan(planId: number): Promise<SkillResumeSummary> {
+  return call<SkillResumeSummary>({ method: 'ResumeSkillPlan', args: [planId] })
+}
+
+/** File a written report into the existing inbox todo queue (S3 #13). */
+export function sendSkillReportToInbox(planId: number, projectId: number): Promise<Todo | null> {
+  return call<Todo | null>({ method: 'SendSkillReportToInbox', args: [planId, projectId] })
 }

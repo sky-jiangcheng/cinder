@@ -272,8 +272,23 @@ func (s *Service) SkillWriteReport(planID int64, findingsJSON, coverageCSV, repo
 		return SkillReportResult{}, err
 	}
 	findingsText := skillRedactSecrets(string(cleanFindings)) + "\n"
+	// S3 #12: once any repository progress has been recorded, coverage.csv is
+	// derived solely from those rows — never from a second, competing input.
+	progress, err := s.SkillListProgress(planID)
+	if err != nil {
+		return SkillReportResult{}, err
+	}
+	stored, err := db.ListSkillRepoProgress(s.db, planID)
+	if err != nil {
+		return SkillReportResult{}, err
+	}
 	coverageText := ""
-	if strings.TrimSpace(coverageCSV) != "" {
+	if len(stored) > 0 {
+		coverageText, err = s.skillCoverageCSV(planID, progress)
+		if err != nil {
+			return SkillReportResult{}, err
+		}
+	} else if strings.TrimSpace(coverageCSV) != "" {
 		coverageText = skillRedactSecrets(coverageCSV)
 		if !strings.HasSuffix(coverageText, "\n") {
 			coverageText += "\n"
@@ -319,7 +334,7 @@ func (s *Service) SkillWriteReport(planID int64, findingsJSON, coverageCSV, repo
 	if err := json.Unmarshal([]byte(findingsText), &redactedFindings); err != nil {
 		return SkillReportResult{}, err
 	}
-	htmlText := skillRenderFindingsHTML(plan, decision, redactedFindings, mergedRepos)
+	htmlText := skillRenderFindingsHTML(plan, decision, redactedFindings, mergedRepos, progress)
 	manifest := map[string]any{
 		"generated_at":        time.Now().UTC().Format(time.RFC3339),
 		"skill":               plan.Skill,
@@ -415,7 +430,7 @@ func (s *Service) newSkillReportDir(project string) (string, error) {
 
 // skillRenderFindingsHTML renders the HTML view from the same findings object
 // written to findings.json. All dynamic values are HTML-escaped.
-func skillRenderFindingsHTML(plan db.SkillPlanRecord, decision map[string]any, findings map[string]any, repos []map[string]any) string {
+func skillRenderFindingsHTML(plan db.SkillPlanRecord, decision map[string]any, findings map[string]any, repos []map[string]any, progress []db.SkillRepoProgress) string {
 	var b strings.Builder
 	b.WriteString("<!doctype html><html lang=\"zh\"><meta charset=\"utf-8\">")
 	fmt.Fprintf(&b, "<title>Skill review · %s</title>", html.EscapeString(plan.Project))
@@ -429,6 +444,12 @@ func skillRenderFindingsHTML(plan db.SkillPlanRecord, decision map[string]any, f
 			html.EscapeString(fmt.Sprint(r["repo"])), html.EscapeString(fmt.Sprint(r["target_branch"])),
 			html.EscapeString(fmt.Sprint(r["listed_actual_branch"])), html.EscapeString(fmt.Sprint(r["approved_branch"])),
 			html.EscapeString(fmt.Sprint(r["commit_sha"])), html.EscapeString(fmt.Sprint(r["pull_result"])))
+	}
+	b.WriteString("</table><h2>Coverage</h2><table><tr><th>Repo</th><th>Review status</th><th>Update status</th><th>Commit</th><th>Note</th></tr>")
+	for _, p := range progress {
+		fmt.Fprintf(&b, "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>",
+			html.EscapeString(p.Repo), html.EscapeString(p.ReviewStatus),
+			html.EscapeString(p.UpdateStatus), html.EscapeString(p.CommitSHA), html.EscapeString(p.Note))
 	}
 	b.WriteString("</table><h2>Findings</h2>")
 	items, _ := findings["findings"].([]any)

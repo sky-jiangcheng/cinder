@@ -248,6 +248,15 @@ var bindingSurfaces = map[string]BindingSurface{
 	"ListSkillPlans":         {SurfaceDesktopOnly, "", "reads branch-plan approval cards for the settings approval gate"},
 	"ConfirmSkillPlan":       {SurfaceDesktopOnly, "", "records the human branch-plan approval decision; a human gate that unlocks further skill scripts"},
 	"WriteSkillReport":       {SurfaceDesktopOnly, "", "writes the four whitelisted report files from an approved plan; report provenance must be human-confirmed"},
+	// S3: controlled git updates, coverage progress and inbox handoff.
+	"SkillGitUpdatesEnabled":    {SurfaceDesktopOnly, "", "reads the global default-off opt-in for controlled git updates"},
+	"SetSkillGitUpdatesEnabled": {SurfaceDesktopOnly, "", "human security opt-in for controlled git Fetch/Checkout; never enabled implicitly"},
+	"RunSkillControlledUpdate":  {SurfaceDesktopOnly, "", "runs one approved-branch Fetch/Checkout on a local repo; default-off and fully human-gated"},
+	"ListSkillGitUpdates":       {SurfaceDesktopOnly, "", "reads the controlled git operation audit trail for one plan"},
+	"ListSkillProgress":         {SurfaceDesktopOnly, "", "reads per-repository coverage and update state"},
+	"SetSkillProgress":          {SurfaceDesktopOnly, "", "records human review progress used for coverage.csv and resume"},
+	"ResumeSkillPlan":           {SurfaceDesktopOnly, "", "reads remaining and blocked repositories from persisted progress"},
+	"SendSkillReportToInbox":    {SurfaceDesktopOnly, "", "files a written report as an inbox todo via the existing todo writer"},
 
 	// ---- AI ------------------------------------------------------------------
 	"AskAI":                         {SurfaceDesktopOnly, "", "the agent-facing twin is repotory_ask, which has no binding (served straight off the service)"},
@@ -372,6 +381,8 @@ var bindingWrites = map[string]bool{
 	"ImportSkillZip": true, "ToggleSkill": true, "UninstallSkill": true,
 	"SetSkillScriptsAllowed": true, "RunSkillScript": true,
 	"PrepareSkillPlan": true, "ConfirmSkillPlan": true, "WriteSkillReport": true,
+	"SetSkillGitUpdatesEnabled": true, "RunSkillControlledUpdate": true,
+	"SetSkillProgress": true, "SendSkillReportToInbox": true,
 	// embeddings
 	"RebuildEmbeddings": true, "RebuildPageEmbeddings": true,
 	// review

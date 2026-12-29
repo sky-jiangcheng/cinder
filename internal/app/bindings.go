@@ -1431,3 +1431,48 @@ func (a *App) WriteSkillReport(planID int64, findingsJSON, coverageCSV, repoFact
 	}
 	return &res, nil
 }
+
+// SkillGitUpdatesEnabled reports the global default-off opt-in for controlled
+// git Fetch/Checkout (S3 #11).
+func (a *App) SkillGitUpdatesEnabled() bool {
+	return a.svc.SkillGitUpdatesEnabled()
+}
+
+// SetSkillGitUpdatesEnabled enables or disables controlled git updates.
+func (a *App) SetSkillGitUpdatesEnabled(enabled bool) error {
+	return a.svc.SetSkillGitUpdatesEnabled(enabled)
+}
+
+// RunSkillControlledUpdate runs one fetch or checkout for a single repository
+// of an approved plan, marked blocked and audited on failure.
+func (a *App) RunSkillControlledUpdate(planID int64, repo, action string) (*db.SkillGitUpdateRecord, error) {
+	rec, err := a.svc.SkillControlledUpdate(a.context(), planID, repo, action)
+	return &rec, err
+}
+
+// ListSkillGitUpdates returns recent controlled git operations for one plan.
+func (a *App) ListSkillGitUpdates(planID int64, limit int) ([]db.SkillGitUpdateRecord, error) {
+	return a.svc.SkillListGitUpdates(planID, limit)
+}
+
+// ListSkillProgress returns the per-repository coverage/update state.
+func (a *App) ListSkillProgress(planID int64) ([]db.SkillRepoProgress, error) {
+	return a.svc.SkillListProgress(planID)
+}
+
+// SetSkillProgress records one repository's review state for coverage and resume.
+func (a *App) SetSkillProgress(planID int64, repo, status, commitSHA, note string) ([]db.SkillRepoProgress, error) {
+	return a.svc.SkillSetProgress(planID, repo, status, commitSHA, note)
+}
+
+// ResumeSkillPlan summarises remaining and blocked repositories from persisted
+// progress without running any git or source operation.
+func (a *App) ResumeSkillPlan(planID int64) (map[string]any, error) {
+	return a.svc.SkillResumePlan(planID)
+}
+
+// SendSkillReportToInbox files one written report as an open inbox todo,
+// reusing the existing todo writer (ADR-0091, S3 #13).
+func (a *App) SendSkillReportToInbox(planID int64, projectID int64) (*domain.Todo, error) {
+	return a.svc.SkillSendReportToInbox(planID, projectID)
+}

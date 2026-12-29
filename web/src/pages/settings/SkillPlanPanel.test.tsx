@@ -7,13 +7,25 @@ vi.mock('../../api/client', () => ({
   listSkillPlans: vi.fn(),
   confirmSkillPlan: vi.fn(),
   writeSkillReport: vi.fn(),
+  skillGitUpdatesEnabled: vi.fn(),
+  setSkillGitUpdatesEnabled: vi.fn(),
+  runSkillControlledUpdate: vi.fn(),
+  listSkillGitUpdates: vi.fn(),
+  listSkillProgress: vi.fn(),
+  setSkillProgress: vi.fn(),
+  resumeSkillPlan: vi.fn(),
+  getProjects: vi.fn(),
+  sendSkillReportToInbox: vi.fn(),
 }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 
 import {
-  confirmSkillPlan, listSkillPlans, prepareSkillPlan, writeSkillReport,
+  confirmSkillPlan, getProjects, listSkillGitUpdates, listSkillPlans,
+  listSkillProgress, prepareSkillPlan, resumeSkillPlan, runSkillControlledUpdate,
+  sendSkillReportToInbox, setSkillGitUpdatesEnabled, setSkillProgress,
+  skillGitUpdatesEnabled, writeSkillReport,
   type SkillPlanRecord, type SkillRecord,
 } from '../../api/client'
 import SkillPlanPanel from './SkillPlanPanel'
@@ -44,7 +56,16 @@ const skills: SkillRecord[] = [{
   name: 'codex-security-review', description: '', version: '', sha256: 'b'.repeat(64),
   enabled: true, allow_scripts: true, created_at: '', updated_at: '',
 }]
-const mocks = vi.mocked({ prepareSkillPlan, listSkillPlans, confirmSkillPlan, writeSkillReport })
+const mocks = vi.mocked({
+  prepareSkillPlan, listSkillPlans, confirmSkillPlan, writeSkillReport,
+  skillGitUpdatesEnabled, setSkillGitUpdatesEnabled, runSkillControlledUpdate,
+  listSkillGitUpdates, listSkillProgress, setSkillProgress, resumeSkillPlan,
+  getProjects, sendSkillReportToInbox,
+})
+const progressRow = (status = 'pending') => ({
+  plan_id: 8, repo, update_status: 'not_started', update_detail: '',
+  review_status: status as 'pending', commit_sha: '', note: '', updated_at: '',
+})
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -56,6 +77,22 @@ beforeEach(() => {
     files: ['coverage.csv', 'findings.json', 'index.html', 'manifest.json'],
     manifest: '/data/skill-reports/pay/20261229-150000-0/manifest.json',
   })
+  mocks.skillGitUpdatesEnabled.mockResolvedValue(false)
+  mocks.setSkillGitUpdatesEnabled.mockResolvedValue(undefined)
+  mocks.runSkillControlledUpdate.mockResolvedValue({
+    id: 1, plan_id: 8, repo, branch: 'feature-cbipay-3.0.6',
+    action: 'fetch', status: 'ok', detail: 'fetch feature-cbipay-3.0.6', created_at: '',
+  })
+  mocks.listSkillGitUpdates.mockResolvedValue([])
+  mocks.listSkillProgress.mockResolvedValue([progressRow()])
+  mocks.setSkillProgress.mockResolvedValue([progressRow('reviewed')])
+  mocks.resumeSkillPlan.mockResolvedValue({
+    plan_id: 8, total: 1, reviewed: 0,
+    remaining: [{ repo, approved_branch: 'feature-cbipay-3.0.6', update_status: 'not_started', review_status: 'pending', note: '' }],
+    blocked: [],
+  })
+  mocks.getProjects.mockResolvedValue([{ id: 3, name: 'pay' } as never])
+  mocks.sendSkillReportToInbox.mockResolvedValue(null)
 })
 
 describe('SkillPlanPanel', () => {
@@ -94,5 +131,31 @@ describe('SkillPlanPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsReportWrite' }))
     await waitFor(() => expect(mocks.writeSkillReport).toHaveBeenCalledWith(8, expect.any(String), '', ''))
     expect(await screen.findByText('/data/skill-reports/pay/20261229-150000-0')).toBeTruthy()
+  })
+
+  it('gates controlled git, saves progress and files the report into the inbox', async () => {
+    mocks.listSkillPlans.mockResolvedValue([approved])
+    render(<SkillPlanPanel skills={skills} showMessage={() => {}} />)
+    await screen.findByText('settings.skillsProgressTitle')
+
+    // Controlled git opt-in unlocks fetch/checkout for approved-branch repos.
+    expect(screen.queryByRole('button', { name: 'settings.skillsGitFetch' })).toBeNull()
+    fireEvent.click(screen.getByLabelText('settings.skillsGitUpdates'))
+    await waitFor(() => expect(mocks.setSkillGitUpdatesEnabled).toHaveBeenCalledWith(true))
+    fireEvent.click(await screen.findByRole('button', { name: 'settings.skillsGitFetch' }))
+    await waitFor(() => expect(mocks.runSkillControlledUpdate).toHaveBeenCalledWith(8, repo, 'fetch'))
+
+    // Progress save updates coverage/resume state.
+    fireEvent.change(screen.getByLabelText(`settings.skillsProgressStatus ${repo}`), { target: { value: 'reviewed' } })
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsProgressSave' }))
+    await waitFor(() => expect(mocks.setSkillProgress).toHaveBeenCalledWith(8, repo, 'reviewed', '', ''))
+
+    // Report must exist before it can be filed into the inbox.
+    const inbox = screen.getByRole('button', { name: 'settings.skillsReportInbox' }) as HTMLButtonElement
+    expect(inbox.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsReportWrite' }))
+    await waitFor(() => expect(inbox.disabled).toBe(false))
+    fireEvent.click(inbox)
+    await waitFor(() => expect(mocks.sendSkillReportToInbox).toHaveBeenCalledWith(8, 3))
   })
 })
