@@ -19,12 +19,12 @@ cask "repotory-capture" do
 
   on_arm do
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-capture-#{version}-darwin-arm64.tar.gz"
-    sha256 "9749f5f9e1f436f8036b9e9bd76b376bc895110f749475e5bdfc41c93dc73758"
+    sha256 "4a33ce97bee2b21e85de16c1ac2fb17cd3bf52fe399c6b8020e6062f40320e49"
   end
 
   on_intel do
     url "https://github.com/sky-jiangcheng/cinder/releases/download/v#{version}/cinder-capture-#{version}-darwin-amd64.tar.gz"
-    sha256 "5c6edea981c0cf1e911fef2ac914ed9af9638431eeeaa2d2c5ab4d634b85f450"
+    sha256 "a6994f36786acc9781981830157a1e2be27905937a10070103344a6a6f02bf79"
   end
 
   # The tarball stages `cinder-capture` plus a `repotory-capture` symlink;

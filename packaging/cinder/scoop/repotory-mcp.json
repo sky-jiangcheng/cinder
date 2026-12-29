@@ -4,7 +4,7 @@
   "homepage": "https://github.com/sky-jiangcheng/cinder",
   "license": "MIT",
   "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.59.0/cinder-mcp-2.59.0-windows-amd64.zip",
-  "hash": "sha256:62065d69e5663f5fca1826bf441729bad4be65406c2716c78c29a17aa98e61ea",
+  "hash": "sha256:f237ee42a009ca4a10f34d92cb46d2e4bea5fb3ad8df0ca014b3d18709062371",
   "bin": ["cinder-mcp.exe", ["cinder-mcp.exe", "repotory-mcp"]],
   "checkver": {
     "url": "https://api.github.com/repos/sky-jiangcheng/cinder/releases/latest",

@@ -4,7 +4,7 @@
   "homepage": "https://github.com/sky-jiangcheng/cinder",
   "license": "MIT",
   "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.59.0/Cinder-2.59.0-windows-amd64.zip",
-  "hash": "sha256:b4212f40fe33a35b4f6cdfa1cbad8ccc90f58b07a704d1cb10775c51e16a12ca",
+  "hash": "sha256:70b5e5be44ba3a348e0dc74b36f6b69863265db694e5de48941a55d6bea116e9",
   "bin": ["cinder.exe", ["cinder.exe", "repotory"]],
   "checkver": {
     "url": "https://api.github.com/repos/sky-jiangcheng/cinder/releases/latest",
