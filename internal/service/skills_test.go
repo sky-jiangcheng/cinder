@@ -46,9 +46,9 @@ Read [the guide](references/guide.md) before running scripts/plan.py.
 
 func sampleSkillFiles() map[string]string {
 	return map[string]string{
-		"demo-skill/SKILL.md":         sampleSkillMD,
+		"demo-skill/SKILL.md":            sampleSkillMD,
 		"demo-skill/references/guide.md": "guide body",
-		"demo-skill/scripts/plan.py":  "print('ok')\n",
+		"demo-skill/scripts/plan.py":     "print('ok')\n",
 	}
 }
 
