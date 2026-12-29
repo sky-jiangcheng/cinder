@@ -1,7 +1,7 @@
 {
   "name": "repotory",
   "private": true,
-  "version": "2.58.5",
+  "version": "2.59.0",
   "type": "module",
   "engines": {
     "node": ">=24"
