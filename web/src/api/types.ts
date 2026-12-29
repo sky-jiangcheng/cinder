@@ -1329,14 +1329,14 @@ export interface SkillRunRecord {
   created_at: string
 }
 
-/** One branch-plan approval card. plan_json is the verbatim branch_plan.py output. */
-export interface SkillPlanRecord {
+/** One approval card. plan_json holds the verbatim gate result the entry script produced. */
+export interface SkillApprovalRecord {
   id: number
   skill: string
-  project: string
-  workbook: string
-  workbook_sha256: string
+  title: string
+  inputs_json: string
   plan_json: string
+  plan_sha256: string
   status: 'pending' | 'approved' | 'rejected'
   decision_json: string
   report_dir: string
@@ -1351,40 +1351,39 @@ export interface SkillReportResult {
   manifest: string
 }
 
-/** Per-repository progress for one approved skill plan (S3 #11-#12). */
-export interface SkillRepoProgress {
-  plan_id: number
-  repo: string
-  update_status: string
-  update_detail: string
-  review_status: 'pending' | 'in_progress' | 'reviewed' | 'blocked'
-  commit_sha: string
-  note: string
+/** Generic progress item for one approved approval card (S3 #11-#12). */
+export interface SkillApprovalItem {
+  approval_id: number
+  item_key: string
+  status: string
+  detail: string
+  payload_json: string
   updated_at: string
 }
 
-/** Append-only audit entry for one controlled fetch/checkout attempt. */
-export interface SkillGitUpdateRecord {
+/** Append-only audit entry for one controlled external action attempt. */
+export interface SkillExternalAudit {
   id: number
-  plan_id: number
-  repo: string
-  branch: string
+  approval_id: number
+  provider: string
+  item_key: string
   action: string
+  target: string
   status: string
   detail: string
   created_at: string
 }
 
-/** Resume summary derived from persisted per-repository progress. */
+/** Resume summary derived from persisted per-item progress. */
 export interface SkillResumeSummary {
-  plan_id: number
+  approval_id: number
   total: number
   reviewed: number
   remaining: Array<{
-    repo: string
-    approved_branch: string
-    update_status: string
+    item_key: string
+    target: string
     review_status: string
+    commit_sha: string
     note: string
   }>
   blocked: string[]

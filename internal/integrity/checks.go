@@ -82,7 +82,10 @@ const schemaVersionKey = "schema_version"
 // <environment_context> chain out of their "## 首次指令" section and renames
 // the junk titles ("<environment_context> · <id8>") to the current formula's
 // shape — so search and semantic recall stop surfacing boilerplate.
-const ExpectedSchemaVersion = 40
+// v41 added the generic approval card, generic progress item and external-action
+// audit tables (internal/db's EnsureSkillApprovals, ADR-0099): three new
+// additive tables, legacy v38/v39 skill tables retained and not dropped.
+const ExpectedSchemaVersion = 41
 
 // StaleAfterDays is the age at which the repo_meta knowledge cache is reported
 // as stale. The cache feeds generated knowledge (tech stack, readme excerpt,

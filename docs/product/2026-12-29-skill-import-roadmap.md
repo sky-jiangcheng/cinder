@@ -90,6 +90,30 @@
 
 ---
 
+## S7 · 声明式能力清单与通用审批/进度模型（进行中，ADR-0099）
+
+> 背景：S1~S6 围绕 `codex-security-review` 单包落地，把 `branch_plan.py` 入口、xlsx 工作簿、仓库×分支、fetch/checkout、四件套报告等示例语义写进了通用后端骨架。本阶段把通用机制与单包业务语义分层，避免第二个不同形态的 skill 只能再加一层同名约定。详见 [ADR-0099](../adr/0099-declarative-skill-manifest-and-generic-approval-model.md)。
+
+| # | 目标 | 验收 | 状态 |
+|---|---|---|---|
+| 22 | frontmatter `cinder` 声明解析（gate 入口/入参/计划字段、external、进度标签与阶段、报告白名单），缺省退化为无闸门 + 默认值 | 声明可解析、缺省安全、非法 JSON 报错；单测覆盖 | ✅ P1 |
+| 23 | schema v41 通用三表：`skill_approvals` / `skill_approval_items` / `skill_external_audits`，旧 v38/v39 表保留不 DROP、无行回填 | 迁移幂等、旧测试不破坏 | ✅ P1 |
+| 24 | 服务层接线：闸门识别与入口脚本由 manifest 驱动，Prepare/Confirm/进度/审计/报告切新表；清理旧表函数与旧方法 | 旧夹具升级到 cinder 声明，新表闭环，go test 绿 | ✅ P1/P2-a/P2-b/P3-2 |
+| 25 | 前端表单/进度/报告面板、类型、endpoints、i18n、模型提示词去示例词，按声明渲染 | 前端 test/build/lint 绿，文案不再出现 `branch_plan.py`/分支清单专用词 | ◐ P3-1 文案/提示词/注释中性化；P3-2 后端类型/方法名/JSON 字段通用化，前端 types/endpoints/面板契约同步。剩余：表单仍按当前包固定三输入收集，进度/报告未读 manifest `progress`/`report.files` 声明，PlanRepo/PlanData 仍是样本 plan_json 过渡类型 |
+| 26 | 门禁全绿 + 真实 `codex-security-review` 包端到端回归 | 后端/前端/脚本门禁通过，真实包闭环可跑 | ◐ 后端/前端/全部脚本门禁已绿；真实包端到端回归待 P4 |
+
+**P1 落地记录（2026-12-29）**：新增 `internal/service/skill_manifest.go` 解析 frontmatter 内联 JSON 声明（标准库 JSON，不引 YAML），`SkillManifest` 提供 `HasGate/EntryScript/ReportFiles/Stages/ItemLabel` 默认值；新增 `internal/db/skill_approvals.go` 通用三表 record 与 CRUD，迁移登记 v41；`internal/service/skill_approvals.go` 落通用审批方法骨架（`PrepareSkillApproval/ListSkillApprovals/ConfirmSkillApproval/hasApprovedApproval/latestApprovedApproval`），**暂未接线**。旧 v38/v39 表、旧 service 方法与旧闸门判定保留，行为不变。
+
+**P2-a 落地记录（2026-12-29）**：闸门识别由 `skillHasBranchPlan` 改为读 manifest `HasGate()`；`SkillPreparePlan` 的入口脚本取 `manifest.EntryScript()`；工具/提示词描述去掉 `branch_plan.py` 示例词；测试夹具补 `cinder` 声明，golden 快照 `tool_loop_golden.json` 同步。后端 build/vet/test 绿。
+
+**P2-b 落地记录（2026-12-29）**：db 层旧三表函数整块切到 v41 通用表——审批卡落 `skill_approvals`、进度项落 `skill_approval_items`、外部审计落 `skill_external_audits`；`internal/db/skills_plans.go` / `skill_plan_repos.go` 旧函数实现改为调用新 CRUD，字段经适配层往返：`Project←Title`，`Workbook/WorkbookSHA256` 从 `PlanJSON` 解析回填，`Repo←ItemKey`，`ReviewStatus←Status`，`Note←Detail`，`UpdateStatus/UpdateDetail/CommitSHA←PayloadJSON`（payload 合并、空值不清旧值），`Branch←Target`，审计 `Provider="git"`。旧 v38/v39 表 DDL 保留不 DROP、无行回填。旧 DTO 类型与 service/binding 方法名本轮过渡保留（JSON 字段名未变，前端 types 不破）；service 内样本语义（repositories/branches/approved_branch）与方法名/DTO 字段通用化、前端同步并入 P3。后端 `go build/vet/test` 与 docs-mirror / i18n-keys / skill-package 门禁绿。
+
+**P3-1 落地记录（2026-12-29）**：面向用户与模型的示例词清除——`skill_prepare_plan` / `skill_write_report` 工具描述与入参描述去掉 branch workbook / per-repo / plan card 等样本措辞；`surface.go` 绑定能力描述中性化；bindings / types / endpoints / 面板注释去 branch-plan、per-repository 字样；service 错误信息改 "gate result / work item" 中性表述；中英 i18n 文案（标题、工作项/目标项/实际项/确认项、受控外部更新、执行进度等）同步中性化，key 名保留待 P3-2 重命名。`tool_loop_golden.json` 按新工具描述重生成。后端 build/vet/test、前端 tsc + 688 例、i18n-keys/interpolation、docs-mirror、skill-package 门禁绿。剩余 P3-2：后端 DTO 类型/binding 方法名/JSON 字段换通用名，面板按 plan_json 不透明数据渲染，去样本语义硬校验。
+
+**P3-2 落地记录（2026-12-29）**：后端 DTO 与对外契约整块换通用名。db 层删除旧 DTO 与旧适配函数（`SkillPlanRecord/SkillRepoProgress/SkillGitUpdateRecord` 及其 CRUD），service 直接用新 record `SkillApprovalRecord/SkillApprovalItem/SkillExternalAudit`；审批主流程切 `PrepareSkillApproval/ListSkillApprovals/ConfirmSkillApproval`，decision 为通用 JSON 透传，去掉旧的 branches/ack_differences/summary/save_mode 强制校验；报告 `SkillWriteReport` 的 manifest 改为 approval_id/plan_snapshot/plan_sha256/decision/progress，HTML 进度表渲染通用 item_key/status/detail，coverage.csv 列名通用化；进度/审计/受控更新/resume 全部切通用 record 与方法名。`surface.go` 两处方法名集合（能力描述表 + 可调用白名单）同步；前端 `types.ts` / `endpoints.ts` / 面板契约与两个测试 mock 同步。一处行为修正：`hasApprovedApproval` 改为取最新一条卡判定其 status（旧批准卡不能覆盖更新的待决/拒绝卡）。过渡保留：前端表单仍按当前包固定三输入收集，进度/报告未读 manifest `progress`/`report.files` 声明，`PlanRepo/PlanData` 仍是样本 plan_json 形状；后端 `planItemKeys/gitApprovedTarget` 仍从 plan_json 的 `repositories[]` 与 decision 的 `branches`（兼容 `targets`）读取，待第二个不同形态样本出现后以 manifest 声明的路径替换。验证：后端 `go build/vet/test`、前端 tsc + 88 文件 688 例 + vite build、全部脚本门禁（i18n-keys/interpolation、docs-mirror、skill-package、packaging-manifests、version-drift、brand/brand-copy、agent-init-contract）绿；`tool_loop_golden.json` 随工具描述变更再次重生成。
+
+---
+
 ## 归档约定
 
 - 本规划只记录 Cinder 侧改动；其他项目自身的体验改进各自归其仓库，不在此互相夹带。

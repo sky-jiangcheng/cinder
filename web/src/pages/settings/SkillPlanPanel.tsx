@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  confirmSkillPlan, getProjects, listSkillGitUpdates, listSkillProgress,
-  isDesktopRuntime, listSkillPlans, pickPath, prepareSkillPlan, resumeSkillPlan,
-  runSkillControlledUpdate, sendSkillReportToInbox, setSkillGitUpdatesEnabled,
-  setSkillProgress, skillGitUpdatesEnabled, writeSkillReport,
-  type Project, type SkillGitUpdateRecord, type SkillPlanRecord,
-  type SkillRecord, type SkillRepoProgress, type SkillReportResult,
+  confirmSkillApproval, getProjects, listSkillApprovalItems, listSkillApprovals,
+  listSkillExternalAudits, isDesktopRuntime, pickPath, prepareSkillApproval,
+  resumeSkillApproval, runSkillControlledUpdate, sendSkillReportToInbox,
+  setSkillGitUpdatesEnabled, setSkillApprovalItem, skillGitUpdatesEnabled, writeSkillReport,
+  type Project, type SkillApprovalItem, type SkillApprovalRecord,
+  type SkillExternalAudit, type SkillRecord, type SkillReportResult,
   type SkillResumeSummary,
 } from '../../api/client'
 import s from './SkillsTab.module.css'
@@ -16,6 +16,9 @@ interface Props {
   showMessage: (msg: string) => void
 }
 
+// Sample shape of the current plan_json snapshot. The generic approval model
+// does not fix this structure: it is data produced by one gate script and read
+// back for display only (ADR-0099).
 interface PlanRepo {
   repo: string
   local_path: string
@@ -43,9 +46,7 @@ interface PlanDecision {
   branches?: Record<string, string>
 }
 
-const reviewStatuses: Array<SkillRepoProgress['review_status']> = [
-  'pending', 'in_progress', 'reviewed', 'blocked',
-]
+const reviewStatuses = ['pending', 'in_progress', 'reviewed', 'blocked']
 
 function parsePlan(raw: string): PlanData | null {
   try {
@@ -64,7 +65,7 @@ function parseDecision(raw: string): PlanDecision {
   }
 }
 
-// Keyed by plan id in the parent so every new card starts with clean state.
+// Keyed by approval id in the parent so every new card starts with clean state.
 function PlanApprovalForm({ plan, branches, onConfirm }: {
   plan: PlanData
   branches: Record<string, string>
@@ -138,7 +139,7 @@ function PlanApprovalForm({ plan, branches, onConfirm }: {
 
 export default function SkillPlanPanel({ skills, showMessage }: Props) {
   const { t } = useTranslation()
-  const [plans, setPlans] = useState<SkillPlanRecord[]>([])
+  const [plans, setPlans] = useState<SkillApprovalRecord[]>([])
   const [selectedID, setSelectedID] = useState<number>(0)
   const selectedRef = useRef(0)
   const choose = (id: number) => { selectedRef.current = id; setSelectedID(id) }
@@ -153,21 +154,21 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
 
   const [findings, setFindings] = useState('{\n  "findings": []\n}')
   const [coverage, setCoverage] = useState('')
-  const [repoFacts, setRepoFacts] = useState('')
+  const [itemFacts, setItemFacts] = useState('')
   const [report, setReport] = useState<SkillReportResult | null>(null)
 
-  // S3 state: controlled git opt-in, per-repo progress, audit and inbox target.
+  // S3 state: controlled external-update opt-in, per-item progress, audit and inbox target.
   const [gitEnabled, setGitEnabled] = useState(false)
-  const [progress, setProgress] = useState<SkillRepoProgress[]>([])
-  const [progressDraft, setProgressDraft] = useState<Record<string, SkillRepoProgress['review_status']>>({})
-  const [gitAudit, setGitAudit] = useState<SkillGitUpdateRecord[]>([])
+  const [progress, setProgress] = useState<SkillApprovalItem[]>([])
+  const [progressDraft, setProgressDraft] = useState<Record<string, string>>({})
+  const [gitAudit, setGitAudit] = useState<SkillExternalAudit[]>([])
   const [resume, setResume] = useState<SkillResumeSummary | null>(null)
   const [projects, setProjects] = useState<Project[]>([])
   const [inboxProjectID, setInboxProjectID] = useState<number>(0)
 
-  // One source of truth for approved branches: the table cell and the decision
+  // One source of truth for approved targets: the table cell and the decision
   // payload both read this map.
-  const pickPlan = (rows: SkillPlanRecord[], preferred: number) => {
+  const pickPlan = (rows: SkillApprovalRecord[], preferred: number) => {
     const chosen = rows.find((r) => r.id === preferred) ?? rows[0] ?? null
     choose(chosen?.id ?? 0)
     const parsed = chosen ? parsePlan(chosen.plan_json) : null
@@ -175,7 +176,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
   }
 
   const load = useCallback(() => {
-    listSkillPlans('', 20).then((rows) => {
+    listSkillApprovals('', 20).then((rows) => {
       setPlans(rows)
       pickPlan(rows, selectedRef.current)
     }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
@@ -195,12 +196,12 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
 
   const refreshS3 = useCallback((planID: number) => {
     Promise.all([
-      listSkillProgress(planID), listSkillGitUpdates(planID, 5), resumeSkillPlan(planID),
+      listSkillApprovalItems(planID), listSkillExternalAudits(planID, 5), resumeSkillApproval(planID),
     ]).then(([rows, audit, summary]) => {
       setProgress(rows)
       setGitAudit(audit)
       setResume(summary)
-      setProgressDraft(Object.fromEntries(rows.map((r) => [r.repo, r.review_status])))
+      setProgressDraft(Object.fromEntries(rows.map((r) => [r.item_key, r.status])))
     }).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
 
@@ -229,7 +230,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
   const handlePrepare = () => {
     setError('')
     setPreparing(true)
-    prepareSkillPlan(skill, workbook, workspace, project)
+    prepareSkillApproval(skill, { workbook, workspace, project })
       .then((rec) => {
         showMessage(t('settings.skillsPlanCreated', { id: rec.id }))
         choose(rec.id)
@@ -243,7 +244,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
     if (!selected) return
     setError('')
     const payload = approved ? d : { approved: false, reason: t('settings.skillsPlanRejectReason') }
-    confirmSkillPlan(selected.id, payload)
+    confirmSkillApproval(selected.id, payload)
       .then(() => {
         showMessage(t(approved ? 'settings.skillsPlanApproved' : 'settings.skillsPlanRejected', { id: selected.id }))
         load()
@@ -254,7 +255,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
   const handleReport = () => {
     if (!selected) return
     setError('')
-    writeSkillReport(selected.id, findings, coverage, repoFacts)
+    writeSkillReport(selected.id, findings, coverage, itemFacts)
       .then((res) => {
         setReport(res)
         showMessage(t('settings.skillsReportWritten'))
@@ -270,10 +271,10 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
       .catch(fail)
   }
 
-  const handleGitAction = (repo: string, action: 'fetch' | 'checkout') => {
+  const handleGitAction = (itemKey: string, action: 'fetch' | 'checkout') => {
     if (!selected) return
     setError('')
-    runSkillControlledUpdate(selected.id, repo, action)
+    runSkillControlledUpdate(selected.id, itemKey, action)
       .then((rec) => {
         showMessage(`${rec.action}: ${rec.status} · ${rec.detail}`)
         refreshS3(selected.id)
@@ -281,13 +282,13 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
       .catch((e: unknown) => { fail(e); refreshS3(selected.id) })
   }
 
-  const handleSaveProgress = (repo: string) => {
+  const handleSaveProgress = (itemKey: string) => {
     if (!selected) return
     setError('')
-    setSkillProgress(selected.id, repo, progressDraft[repo] ?? 'pending', '', '')
+    setSkillApprovalItem(selected.id, itemKey, progressDraft[itemKey] ?? 'pending', '', '')
       .then((rows) => {
         setProgress(rows)
-        return resumeSkillPlan(selected.id)
+        return resumeSkillApproval(selected.id)
       })
       .then(setResume)
       .catch(fail)
@@ -388,7 +389,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
               setReport(null)
             }}>
               {plans.map((p) => (
-                <option key={p.id} value={p.id}>#{p.id} · {p.project} · {p.status}</option>
+                <option key={p.id} value={p.id}>#{p.id} · {p.title} · {p.status}</option>
               ))}
             </select>
           </div>
@@ -396,9 +397,8 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
           {selected && plan && (
             <div className={s.planCard}>
               <div className={s.meta}>
-                #{selected.id} · {plan.project} · {plan.sheet} · SHA256 {selected.workbook_sha256.slice(0, 16)}
+                #{selected.id} · {plan.project} · {plan.sheet} · SHA256 {selected.plan_sha256.slice(0, 16)}
               </div>
-              <div className={s.meta}>{t('settings.skillsPlanWorkbook')}: {selected.workbook}</div>
 
               <div className={s.tableWrap}>
               <table className={s.table}>
@@ -469,20 +469,20 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
                         </div>
                       )}
                       {visibleProgress.map((p) => (
-                        <div className={s.panelRow} key={p.repo}>
-                          <span className={s.meta}>{p.repo} · {p.update_status}</span>
+                        <div className={s.panelRow} key={p.item_key}>
+                          <span className={s.meta}>{p.item_key} · {p.status}</span>
                           <select
-                            value={progressDraft[p.repo] ?? p.review_status}
+                            value={progressDraft[p.item_key] ?? p.status}
                             onChange={(e) => setProgressDraft((prev) => ({
-                              ...prev, [p.repo]: e.target.value as SkillRepoProgress['review_status'],
+                              ...prev, [p.item_key]: e.target.value,
                             }))}
-                            aria-label={`${t('settings.skillsProgressStatus')} ${p.repo}`}
+                            aria-label={`${t('settings.skillsProgressStatus')} ${p.item_key}`}
                           >
                             {reviewStatuses.map((status) => (
                               <option key={status} value={status}>{t(`settings.skillsProgress${status[0].toUpperCase()}${status.slice(1)}`)}</option>
                             ))}
                           </select>
-                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleSaveProgress(p.repo)}>
+                          <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleSaveProgress(p.item_key)}>
                             {t('settings.skillsProgressSave')}
                           </button>
                         </div>
@@ -513,7 +513,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
                         <label className={s.fieldLabel} htmlFor="skill-report-facts">{t('settings.skillsReportFacts')}</label>
                         <textarea
                           id="skill-report-facts"
-                          rows={2} value={repoFacts} onChange={(e) => setRepoFacts(e.target.value)}
+                          rows={2} value={itemFacts} onChange={(e) => setItemFacts(e.target.value)}
                           placeholder={t('settings.skillsReportFacts')} aria-label={t('settings.skillsReportFacts')}
                         />
                       </div>

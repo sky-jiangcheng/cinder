@@ -1627,7 +1627,7 @@ export function toolStepSummary(name: string, args?: string): string {
             : name === 'skill_write_file' || name === 'skill_read_workspace_file'
               ? ['path']
               : name === 'skill_prepare_plan'
-                ? ['project', 'workbook']
+                ? []
                 : name === 'query_daily_stats'
                   ? ['date']
                   : ['date', 'query', 'pattern', 'file_path', 'path']

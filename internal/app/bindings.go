@@ -1392,40 +1392,51 @@ func (a *App) ListSkillRuns(limit int) ([]db.SkillRunRecord, error) {
 	return a.svc.ListSkillRuns(limit)
 }
 
-// PrepareSkillPlan runs the package's read-only branch_plan.py and stores the
-// pending approval card shown in Settings (S2 #8).
-func (a *App) PrepareSkillPlan(skill, workbook, workspace, project string) (*db.SkillPlanRecord, error) {
-	rec, err := a.svc.SkillPreparePlan(a.context(), skill, workbook, workspace, project)
+// PrepareSkillApproval runs the package's read-only entry script declared in
+// its manifest and stores the pending approval card shown in Settings (S2 #8).
+// inputsJSON is the declared gate arguments as a JSON object of key/value strings.
+func (a *App) PrepareSkillApproval(skill string, inputsJSON string) (*db.SkillApprovalRecord, error) {
+	inputs := map[string]string{}
+	if strings.TrimSpace(inputsJSON) != "" {
+		raw := map[string]any{}
+		if err := json.Unmarshal([]byte(inputsJSON), &raw); err != nil {
+			return nil, fmt.Errorf("invalid inputs JSON: %w", err)
+		}
+		for k, v := range raw {
+			inputs[k] = fmt.Sprint(v)
+		}
+	}
+	rec, err := a.svc.PrepareSkillApproval(a.context(), skill, inputs)
 	if err != nil {
 		return nil, err
 	}
 	return &rec, nil
 }
 
-// ListSkillPlans returns recent branch-plan approval cards.
-func (a *App) ListSkillPlans(project string, limit int) ([]db.SkillPlanRecord, error) {
-	return a.svc.SkillListPlans(project, limit)
+// ListSkillApprovals returns recent approval cards, newest first.
+func (a *App) ListSkillApprovals(skill string, limit int) ([]db.SkillApprovalRecord, error) {
+	return a.svc.ListSkillApprovals(skill, limit)
 }
 
-// ConfirmSkillPlan records the human decision on one pending card. decisionJSON
-// is a JSON object carrying approved, pull_latest, save_mode, summary,
-// workspace_status, ack_differences and branches.
-func (a *App) ConfirmSkillPlan(id int64, decisionJSON string) (*db.SkillPlanRecord, error) {
+// ConfirmSkillApproval records the human decision on one pending card.
+// decisionJSON is the approval decision as a JSON object; its structure is
+// declared by the skill manifest, not a fixed service shape.
+func (a *App) ConfirmSkillApproval(id int64, decisionJSON string) (*db.SkillApprovalRecord, error) {
 	var decision map[string]any
 	if err := json.Unmarshal([]byte(decisionJSON), &decision); err != nil {
 		return nil, fmt.Errorf("invalid decision JSON: %w", err)
 	}
-	rec, err := a.svc.SkillConfirmPlan(id, decision)
+	rec, err := a.svc.ConfirmSkillApproval(id, decision)
 	if err != nil {
 		return nil, err
 	}
 	return &rec, nil
 }
 
-// WriteSkillReport generates the four whitelisted report files in a fresh
-// timestamped directory from one approved plan (S2 #9-#10).
-func (a *App) WriteSkillReport(planID int64, findingsJSON, coverageCSV, repoFactsJSON string) (*service.SkillReportResult, error) {
-	res, err := a.svc.SkillWriteReport(planID, findingsJSON, coverageCSV, repoFactsJSON)
+// WriteSkillReport generates the whitelisted report files in a fresh
+// timestamped directory from one approved card (S2 #9-#10).
+func (a *App) WriteSkillReport(planID int64, findingsJSON, coverageCSV, itemFactsJSON string) (*service.SkillReportResult, error) {
+	res, err := a.svc.SkillWriteReport(planID, findingsJSON, coverageCSV, itemFactsJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -1433,7 +1444,7 @@ func (a *App) WriteSkillReport(planID int64, findingsJSON, coverageCSV, repoFact
 }
 
 // SkillGitUpdatesEnabled reports the global default-off opt-in for controlled
-// git Fetch/Checkout (S3 #11).
+// Fetch/Checkout (S3 #11).
 func (a *App) SkillGitUpdatesEnabled() bool {
 	return a.svc.SkillGitUpdatesEnabled()
 }
@@ -1443,32 +1454,32 @@ func (a *App) SetSkillGitUpdatesEnabled(enabled bool) error {
 	return a.svc.SetSkillGitUpdatesEnabled(enabled)
 }
 
-// RunSkillControlledUpdate runs one fetch or checkout for a single repository
-// of an approved plan, marked blocked and audited on failure.
-func (a *App) RunSkillControlledUpdate(planID int64, repo, action string) (*db.SkillGitUpdateRecord, error) {
-	rec, err := a.svc.SkillControlledUpdate(a.context(), planID, repo, action)
+// RunSkillControlledUpdate runs one fetch or checkout for a single work item
+// of an approved card, marked blocked and audited on failure.
+func (a *App) RunSkillControlledUpdate(planID int64, itemKey, action string) (*db.SkillExternalAudit, error) {
+	rec, err := a.svc.SkillControlledUpdate(a.context(), planID, itemKey, action)
 	return &rec, err
 }
 
-// ListSkillGitUpdates returns recent controlled git operations for one plan.
-func (a *App) ListSkillGitUpdates(planID int64, limit int) ([]db.SkillGitUpdateRecord, error) {
-	return a.svc.SkillListGitUpdates(planID, limit)
+// ListSkillExternalAudits returns recent controlled external actions for one card.
+func (a *App) ListSkillExternalAudits(planID int64, limit int) ([]db.SkillExternalAudit, error) {
+	return a.svc.ListSkillExternalAudits(planID, limit)
 }
 
-// ListSkillProgress returns the per-repository coverage/update state.
-func (a *App) ListSkillProgress(planID int64) ([]db.SkillRepoProgress, error) {
-	return a.svc.SkillListProgress(planID)
+// ListSkillApprovalItems returns the per-item coverage/update state.
+func (a *App) ListSkillApprovalItems(planID int64) ([]db.SkillApprovalItem, error) {
+	return a.svc.SkillListApprovalItems(planID)
 }
 
-// SetSkillProgress records one repository's review state for coverage and resume.
-func (a *App) SetSkillProgress(planID int64, repo, status, commitSHA, note string) ([]db.SkillRepoProgress, error) {
-	return a.svc.SkillSetProgress(planID, repo, status, commitSHA, note)
+// SetSkillApprovalItem records one work item's review state for coverage and resume.
+func (a *App) SetSkillApprovalItem(planID int64, itemKey, status, commitSHA, note string) ([]db.SkillApprovalItem, error) {
+	return a.svc.SetSkillApprovalItem(planID, itemKey, status, commitSHA, note)
 }
 
-// ResumeSkillPlan summarises remaining and blocked repositories from persisted
+// ResumeSkillApproval summarises remaining and blocked items from persisted
 // progress without running any git or source operation.
-func (a *App) ResumeSkillPlan(planID int64) (map[string]any, error) {
-	return a.svc.SkillResumePlan(planID)
+func (a *App) ResumeSkillApproval(planID int64) (map[string]any, error) {
+	return a.svc.ResumeSkillApproval(planID)
 }
 
 // SendSkillReportToInbox files one written report as an open inbox todo,

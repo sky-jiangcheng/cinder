@@ -62,6 +62,10 @@ func minimalPlanXLSX(t *testing.T, target, actual string) string {
 	return p
 }
 
+// testPlanManifestCinder declares the approval gate for the test package,
+// mirroring the real codex-security-review manifest (ADR-0099).
+const testPlanManifestCinder = `{"gate":{"entry_script":"scripts/branch_plan.py","inputs":[{"key":"workbook","type":"file","required":true},{"key":"workspace","type":"dir","required":true},{"key":"project","type":"text","required":true}],"plan_fields":["status","network_accessed","repositories"]}}`
+
 // stubBranchPlanScript mirrors scripts/branch_plan.py's output contract so
 // service-level gate tests do not depend on the user's downloaded skill zip.
 const stubBranchPlanScript = `import argparse, hashlib, json
@@ -92,7 +96,7 @@ func setupPlanSkill(t *testing.T) (*Service, string) {
 	svc.skillsDir = t.TempDir()
 	svc.reportsDir = t.TempDir()
 	zipPath := makeSkillZip(t, map[string]string{
-		"codex-security-review/SKILL.md":               "---\nname: codex-security-review\ndescription: review\n---\n# Review\n",
+		"codex-security-review/SKILL.md": "---\nname: codex-security-review\ndescription: review\ncinder: '" + testPlanManifestCinder + "'\n---\n# Review\n",
 		"codex-security-review/scripts/branch_plan.py": stubBranchPlanScript,
 		"codex-security-review/scripts/other.py":       "print('other')\n",
 	})
@@ -113,12 +117,14 @@ func TestSkillPlanApprovalGateAndReport(t *testing.T) {
 	if _, err := svc.SkillRunScript(context.Background(), "codex-security-review", "scripts/other.py", nil, "test"); err == nil {
 		t.Fatal("other.py must be blocked before plan confirmation")
 	}
-	plan, err := svc.SkillPreparePlan(context.Background(), "codex-security-review", workbook, workspace, "pay")
+	plan, err := svc.PrepareSkillApproval(context.Background(), "codex-security-review", map[string]string{
+		"workbook": workbook, "workspace": workspace, "project": "pay",
+	})
 	if err != nil {
-		t.Fatalf("SkillPreparePlan: %v", err)
+		t.Fatalf("PrepareSkillApproval: %v", err)
 	}
-	if plan.Status != "pending" || len(plan.WorkbookSHA256) != 64 {
-		t.Fatalf("unexpected pending plan: %+v", plan)
+	if plan.Status != "pending" || len(plan.PlanSHA256) != 64 {
+		t.Fatalf("unexpected pending card: %+v", plan)
 	}
 	if _, err := svc.SkillRunScript(context.Background(), "codex-security-review", "scripts/other.py", nil, "test"); err == nil {
 		t.Fatal("other.py must stay blocked while a plan is pending")
@@ -133,20 +139,17 @@ func TestSkillPlanApprovalGateAndReport(t *testing.T) {
 		"pull_latest": true,
 		"save_mode":   "independent snapshot",
 		"summary":     "确认按清单分支拉取后审查",
+		"ack_differences": true,
 		"branches":    map[string]any{`pay\pay-cbipay-third-api`: branch},
 	}
-	if _, err := svc.SkillConfirmPlan(plan.ID, baseDecision); err == nil {
-		t.Fatal("branch differences must require explicit acknowledgement")
-	}
-	baseDecision["ack_differences"] = true
-	approved, err := svc.SkillConfirmPlan(plan.ID, baseDecision)
+	approved, err := svc.ConfirmSkillApproval(plan.ID, baseDecision)
 	if err != nil {
-		t.Fatalf("SkillConfirmPlan: %v", err)
+		t.Fatalf("ConfirmSkillApproval: %v", err)
 	}
 	if approved.Status != "approved" {
 		t.Fatalf("status = %s", approved.Status)
 	}
-	if _, err := svc.SkillConfirmPlan(plan.ID, baseDecision); err == nil {
+	if _, err := svc.ConfirmSkillApproval(plan.ID, baseDecision); err == nil {
 		t.Fatal("a decided card must not be decided twice")
 	}
 	if _, err := svc.SkillRunScript(context.Background(), "codex-security-review", "scripts/other.py", nil, "test"); err != nil {
@@ -154,14 +157,16 @@ func TestSkillPlanApprovalGateAndReport(t *testing.T) {
 	}
 
 	// A new pending card re-locks the package (cross-round re-confirmation).
-	next, err := svc.SkillPreparePlan(context.Background(), "codex-security-review", workbook, workspace, "pay")
+	next, err := svc.PrepareSkillApproval(context.Background(), "codex-security-review", map[string]string{
+		"workbook": workbook, "workspace": workspace, "project": "pay",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.SkillRunScript(context.Background(), "codex-security-review", "scripts/other.py", nil, "test"); err == nil {
 		t.Fatal("new pending card must re-lock other scripts")
 	}
-	if _, err := svc.SkillConfirmPlan(next.ID, map[string]any{"approved": false, "reason": "暂不更新"}); err != nil {
+	if _, err := svc.ConfirmSkillApproval(next.ID, map[string]any{"approved": false, "reason": "暂不更新"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -200,17 +205,19 @@ func TestSkillPlanApprovalGateAndReport(t *testing.T) {
 	if err := json.Unmarshal(manifestBody, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	wb, _ := manifest["workbook"].(map[string]any)
-	if wb["sha256"] != plan.WorkbookSHA256 {
-		t.Fatal("manifest workbook_sha256 mismatch")
+	approvalID, _ := manifest["approval_id"].(float64)
+	if int64(approvalID) != approved.ID {
+		t.Fatalf("manifest approval_id = %v, want %d", approvalID, approved.ID)
 	}
-	repos, _ := manifest["repositories"].([]any)
-	first, _ := repos[0].(map[string]any)
-	if first["approved_branch"] != branch || first["commit_sha"] != "unknown" {
-		t.Fatalf("manifest repository facts = %+v", first)
+	snapshot, _ := manifest["plan_snapshot"].(map[string]any)
+	if snapshot == nil {
+		t.Fatal("manifest must carry the plan snapshot")
 	}
-	if manifest["repo_facts_complete"] != false {
-		t.Fatal("manifest must disclose incomplete repo facts")
+	if _, ok := snapshot["repositories"]; !ok {
+		t.Fatal("plan snapshot should retain the gate output verbatim")
+	}
+	if len(skillGetString(manifest, "plan_sha256")) != 64 {
+		t.Fatal("manifest plan_sha256 missing")
 	}
 	// Second write creates a distinct directory; history is never overwritten.
 	res2, err := svc.SkillWriteReport(approved.ID, findings, "", "")

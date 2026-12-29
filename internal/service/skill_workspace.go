@@ -117,14 +117,14 @@ func (r skillReportToolResult) artifacts() []SkillArtifact {
 	}}
 }
 
-// skillPlanToolResult is the chat-tool shape of SkillPreparePlan: the card id
-// and the parsed plan, so the model can present the confirmation summary
-// without decoding plan_json itself.
-type skillPlanToolResult struct {
-	PlanID int64          `json:"plan_id"`
-	Status string         `json:"status"`
-	Skill  string         `json:"skill"`
-	Plan   map[string]any `json:"plan"`
+// skillApprovalToolResult is the chat-tool shape of PrepareSkillApproval: the
+// card id and the parsed plan, so the model can present the confirmation
+// summary without decoding plan_json itself.
+type skillApprovalToolResult struct {
+	ApprovalID int64          `json:"approval_id"`
+	Status     string         `json:"status"`
+	Skill      string         `json:"skill"`
+	Plan       map[string]any `json:"plan"`
 }
 
 func (s *Service) skillWorkspaceRoot() string {
@@ -379,26 +379,6 @@ func (s *Service) SkillWorkspaceList(name string) (SkillWorkspaceList, error) {
 	return out, nil
 }
 
-// latestApprovedSkillPlan resolves the card a report write should attach to:
-// the newest card for this skill must be approved. A pending/rejected latest
-// card refuses the write, matching the cross-round re-confirmation rule.
-func (s *Service) latestApprovedSkillPlan(name string) (int64, error) {
-	plans, err := db.ListSkillPlans(s.db, "", 100)
-	if err != nil {
-		return 0, err
-	}
-	for _, p := range plans {
-		if p.Skill != name {
-			continue
-		}
-		if p.Status == "approved" {
-			return p.ID, nil
-		}
-		return 0, fmt.Errorf("latest plan card #%d for skill %q is %s; ask the user to confirm it in Settings → Skills before writing the report", p.ID, name, p.Status)
-	}
-	return 0, fmt.Errorf("no branch-plan approval card exists for skill %q; prepare one with skill_prepare_plan and have the user confirm it in Settings → Skills", name)
-}
-
 func argText(args map[string]any, key string) string {
 	v, _ := args[key].(string)
 	return strings.TrimSpace(v)
@@ -423,27 +403,31 @@ func argInt(args map[string]any, key string) int {
 func (s *Service) registerSkillWorkspaceTools(reg *aitools.Registry) {
 	reg.Register(
 		"skill_prepare_plan",
-		"Run an imported skill's read-only scripts/branch_plan.py against a branch workbook and create a PENDING approval card. "+
-			"It never fetches, checks out or reviews anything and never approves the card itself: show the returned plan to the user and ask them to confirm the card in Settings → Skills. "+
-			"Until that card is approved, only scripts/branch_plan.py may run.",
+		"Run an imported gated skill's read-only entry script and create a PENDING approval card. "+
+			"It never fetches, checks out or reviews anything and never approves the card itself: show the returned result to the user and ask them to confirm the card in Settings → Skills. "+
+			"Until that card is approved, only the declared entry script may run. `inputs` carries the arguments the skill declares in its manifest (key/value strings).",
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"name":      map[string]any{"type": "string", "description": "Skill package name"},
-				"workbook":  map[string]any{"type": "string", "description": "Absolute path to the branch workbook (.xlsx)"},
-				"workspace": map[string]any{"type": "string", "description": "Absolute path to the workspace root the workbook's repo paths are relative to"},
-				"project":   map[string]any{"type": "string", "description": "Project name from the workbook"},
+				"name":    map[string]any{"type": "string", "description": "Skill package name"},
+				"inputs":  map[string]any{"type": "object", "description": "Declared gate arguments as key/value strings; the keys are those the skill manifest declares"},
 			},
-			"required": []string{"name", "workbook", "workspace", "project"},
+			"required": []string{"name", "inputs"},
 		},
 		func(ctx context.Context, args map[string]any) (any, error) {
-			rec, err := s.SkillPreparePlan(ctx, argText(args, "name"), argText(args, "workbook"), argText(args, "workspace"), argText(args, "project"))
+			name := argText(args, "name")
+			rawInputs, _ := args["inputs"].(map[string]any)
+			inputs := map[string]string{}
+			for k, v := range rawInputs {
+				inputs[k] = fmt.Sprint(v)
+			}
+			rec, err := s.PrepareSkillApproval(ctx, name, inputs)
 			if err != nil {
 				return nil, err
 			}
 			var plan map[string]any
 			_ = json.Unmarshal([]byte(rec.PlanJSON), &plan)
-			return skillPlanToolResult{PlanID: rec.ID, Status: rec.Status, Skill: rec.Skill, Plan: plan}, nil
+			return skillApprovalToolResult{ApprovalID: rec.ID, Status: rec.Status, Skill: rec.Skill, Plan: plan}, nil
 		},
 	)
 
@@ -509,9 +493,9 @@ func (s *Service) registerSkillWorkspaceTools(reg *aitools.Registry) {
 
 	reg.Register(
 		"skill_write_report",
-		"Generate the four whitelisted review report files (index.html, findings.json, coverage.csv, manifest.json) for an imported skill. "+
-			"Requires the latest plan card for this skill to be APPROVED by the user in Settings → Skills. "+
-			"findings is a JSON object whose `findings` array holds the confirmed issues (severity, title, location, evidence, impact, fix); sensitive values are redacted server-side and manifest.json is derived from the approved card, never hand-written. "+
+		"Generate the whitelisted report files declared for this skill (default: index.html, findings.json, coverage.csv, manifest.json). "+
+			"Requires the latest approval card for this skill to be APPROVED by the user in Settings → Skills. "+
+			"findings is a JSON object carrying the confirmed results; its item fields follow the skill's own expectations. Sensitive values are redacted server-side and manifest.json is derived from the approved card, never hand-written. "+
 			"Returns the report directory and file list — link those in the final answer instead of pasting the full report.",
 		map[string]any{
 			"type": "object",
@@ -519,14 +503,14 @@ func (s *Service) registerSkillWorkspaceTools(reg *aitools.Registry) {
 				"name": map[string]any{"type": "string", "description": "Skill package name"},
 				"findings": map[string]any{
 					"type":        "object",
-					"description": "Findings object; must contain a `findings` array. Each item: severity, title, location, evidence, impact, fix.",
+					"description": "Findings object; its item fields follow the skill's own expectations.",
 				},
-				"coverage_csv": map[string]any{"type": "string", "description": "Optional CSV coverage table (header + rows); ignored when per-repo progress rows exist"},
-				"repo_facts": map[string]any{
+				"coverage_csv": map[string]any{"type": "string", "description": "Optional CSV progress table (header + rows); ignored when per-item progress rows exist"},
+				"item_facts": map[string]any{
 					"type":        "object",
-					"description": "Optional per-repo facts keyed by repo path: origin_url, commit_sha, commit_time, pull_result, workspace_status, patch_sha256, review_path",
+					"description": "Optional per-item facts keyed by item key: origin_url, commit_sha, commit_time, pull_result, workspace_status, patch_sha256, review_path",
 				},
-				"plan_id": map[string]any{"type": "number", "description": "Optional approved plan card id; defaults to the latest approved card for this skill"},
+				"approval_id": map[string]any{"type": "number", "description": "Optional approved approval card id; defaults to the latest approved card for this skill"},
 			},
 			"required": []string{"name", "findings"},
 		},
@@ -547,35 +531,35 @@ func (s *Service) registerSkillWorkspaceTools(reg *aitools.Registry) {
 				findingsJSON = string(b)
 			}
 			coverage, _ := args["coverage_csv"].(string)
-			repoFacts := ""
-			if raw, ok := args["repo_facts"]; ok && raw != nil {
+			itemFacts := ""
+			if raw, ok := args["item_facts"]; ok && raw != nil {
 				if s, isStr := raw.(string); isStr {
-					repoFacts = s
+					itemFacts = s
 				} else {
 					b, err := json.Marshal(raw)
 					if err != nil {
-						return nil, fmt.Errorf("repo_facts must be a JSON object: %w", err)
+						return nil, fmt.Errorf("item_facts must be a JSON object: %w", err)
 					}
-					repoFacts = string(b)
+					itemFacts = string(b)
 				}
 			}
-			planID := int64(argInt(args, "plan_id"))
-			if planID <= 0 {
-				latest, err := s.latestApprovedSkillPlan(name)
+			approvalID := int64(argInt(args, "approval_id"))
+			if approvalID <= 0 {
+				latest, err := s.latestApprovedApproval(name)
 				if err != nil {
 					return nil, err
 				}
-				planID = latest
+				approvalID = latest
 			} else {
-				rec, err := db.GetSkillPlan(s.db, planID)
+				rec, err := db.GetSkillApproval(s.db, approvalID)
 				if err != nil {
 					return nil, err
 				}
 				if rec.Skill != name {
-					return nil, fmt.Errorf("plan %d belongs to skill %q, not %q", planID, rec.Skill, name)
+					return nil, fmt.Errorf("card %d belongs to skill %q, not %q", approvalID, rec.Skill, name)
 				}
 			}
-			res, err := s.SkillWriteReport(planID, findingsJSON, coverage, repoFacts)
+			res, err := s.SkillWriteReport(approvalID, findingsJSON, coverage, itemFacts)
 			if err != nil {
 				return nil, err
 			}

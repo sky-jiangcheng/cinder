@@ -523,6 +523,10 @@ func upgradeSchema(db *sql.DB) error {
 		// v40: last-used tracking and removal audit for the skill management
 		// console (bulk maintenance and optional idle cleanup).
 		{id: 40, fn: EnsureSkillCleanup},
+		// v41: generic approval cards, generic progress items and the external-action
+		// audit trail (ADR-0099). The legacy v38/v39 tables are retained, not dropped;
+		// this migration only adds the new generic tables, no row backfill.
+		{id: 41, fn: EnsureSkillApprovals},
 	}
 
 	for _, m := range migrations {

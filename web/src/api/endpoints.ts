@@ -55,10 +55,10 @@ import type {
   SkillCleanupResult,
   SkillCleanupLogRecord,
   SkillBulkResult,
-  SkillPlanRecord,
+  SkillApprovalRecord,
   SkillReportResult,
-  SkillRepoProgress,
-  SkillGitUpdateRecord,
+  SkillApprovalItem,
+  SkillExternalAudit,
   SkillResumeSummary,
   SkillRunRecord,
   SkillRunResult,
@@ -1442,28 +1442,28 @@ export function listSkillRuns(limit = 10): Promise<SkillRunRecord[]> {
   return call<SkillRunRecord[]>({ method: 'ListSkillRuns', args: [limit] })
 }
 
-/** Run the read-only branch planner and open a pending approval card. */
-export function prepareSkillPlan(
-  name: string, workbook: string, workspace: string, project: string,
-): Promise<SkillPlanRecord> {
-  return call<SkillPlanRecord>({ method: 'PrepareSkillPlan', args: [name, workbook, workspace, project] })
+/** Run the read-only entry script and open a pending approval card. */
+export function prepareSkillApproval(
+  name: string, inputs: Record<string, string>,
+): Promise<SkillApprovalRecord> {
+  return call<SkillApprovalRecord>({ method: 'PrepareSkillApproval', args: [name, JSON.stringify(inputs)] })
 }
 
-/** List branch-plan approval cards, newest first. */
-export function listSkillPlans(project = '', limit = 20): Promise<SkillPlanRecord[]> {
-  return call<SkillPlanRecord[]>({ method: 'ListSkillPlans', args: [project, limit] })
+/** List approval cards, newest first. */
+export function listSkillApprovals(skill = '', limit = 20): Promise<SkillApprovalRecord[]> {
+  return call<SkillApprovalRecord[]>({ method: 'ListSkillApprovals', args: [skill, limit] })
 }
 
 /** Approve or reject one pending card with a JSON decision object. */
-export function confirmSkillPlan(id: number, decision: Record<string, unknown>): Promise<SkillPlanRecord> {
-  return call<SkillPlanRecord>({ method: 'ConfirmSkillPlan', args: [id, JSON.stringify(decision)] })
+export function confirmSkillApproval(id: number, decision: Record<string, unknown>): Promise<SkillApprovalRecord> {
+  return call<SkillApprovalRecord>({ method: 'ConfirmSkillApproval', args: [id, JSON.stringify(decision)] })
 }
 
-/** Write index.html, findings.json, coverage.csv and manifest.json for an approved plan. */
+/** Write index.html, findings.json, coverage.csv and manifest.json for an approved card. */
 export function writeSkillReport(
-  planId: number, findingsJson: string, coverageCsv: string, repoFactsJson: string,
+  planId: number, findingsJson: string, coverageCsv: string, itemFactsJson: string,
 ): Promise<SkillReportResult> {
-  return call<SkillReportResult>({ method: 'WriteSkillReport', args: [planId, findingsJson, coverageCsv, repoFactsJson] })
+  return call<SkillReportResult>({ method: 'WriteSkillReport', args: [planId, findingsJson, coverageCsv, itemFactsJson] })
 }
 
 /** Global default-off opt-in for controlled git Fetch/Checkout (S3 #11). */
@@ -1475,27 +1475,27 @@ export function setSkillGitUpdatesEnabled(enabled: boolean): Promise<void> {
   return call<void>({ method: 'SetSkillGitUpdatesEnabled', args: [enabled] })
 }
 
-/** Fetch or checkout exactly one approved branch in one repository. */
-export function runSkillControlledUpdate(planId: number, repo: string, action: 'fetch' | 'checkout'): Promise<SkillGitUpdateRecord> {
-  return call<SkillGitUpdateRecord>({ method: 'RunSkillControlledUpdate', args: [planId, repo, action] })
+/** Fetch or checkout exactly one approved target in one work item. */
+export function runSkillControlledUpdate(planId: number, itemKey: string, action: 'fetch' | 'checkout'): Promise<SkillExternalAudit> {
+  return call<SkillExternalAudit>({ method: 'RunSkillControlledUpdate', args: [planId, itemKey, action] })
 }
 
-export function listSkillGitUpdates(planId: number, limit = 10): Promise<SkillGitUpdateRecord[]> {
-  return call<SkillGitUpdateRecord[]>({ method: 'ListSkillGitUpdates', args: [planId, limit] })
+export function listSkillExternalAudits(planId: number, limit = 10): Promise<SkillExternalAudit[]> {
+  return call<SkillExternalAudit[]>({ method: 'ListSkillExternalAudits', args: [planId, limit] })
 }
 
-export function listSkillProgress(planId: number): Promise<SkillRepoProgress[]> {
-  return call<SkillRepoProgress[]>({ method: 'ListSkillProgress', args: [planId] })
+export function listSkillApprovalItems(planId: number): Promise<SkillApprovalItem[]> {
+  return call<SkillApprovalItem[]>({ method: 'ListSkillApprovalItems', args: [planId] })
 }
 
-export function setSkillProgress(
-  planId: number, repo: string, status: string, commitSha: string, note: string,
-): Promise<SkillRepoProgress[]> {
-  return call<SkillRepoProgress[]>({ method: 'SetSkillProgress', args: [planId, repo, status, commitSha, note] })
+export function setSkillApprovalItem(
+  planId: number, itemKey: string, status: string, commitSha: string, note: string,
+): Promise<SkillApprovalItem[]> {
+  return call<SkillApprovalItem[]>({ method: 'SetSkillApprovalItem', args: [planId, itemKey, status, commitSha, note] })
 }
 
-export function resumeSkillPlan(planId: number): Promise<SkillResumeSummary> {
-  return call<SkillResumeSummary>({ method: 'ResumeSkillPlan', args: [planId] })
+export function resumeSkillApproval(planId: number): Promise<SkillResumeSummary> {
+  return call<SkillResumeSummary>({ method: 'ResumeSkillApproval', args: [planId] })
 }
 
 /** File a written report into the existing inbox todo queue (S3 #13). */

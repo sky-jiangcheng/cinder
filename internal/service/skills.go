@@ -456,8 +456,8 @@ func (s *Service) skillBodyBlock(name string) string {
 		return fmt.Sprintf("%s (package path: %s, read with skill_read_file)", sub[1], target)
 	})
 	gate := ""
-	if s.skillHasBranchPlan(name) {
-		gate = " This package has a branch-plan confirmation gate: run only scripts/branch_plan.py until the user confirms an approval card in Settings → Skills; no git updates or source review before confirmation. Use skill_prepare_plan to create that pending card from the workbook/workspace/project (it never approves anything itself) and ask the user to confirm it in Settings → Skills."
+	if manifest, merr := s.skillManifest(name); merr == nil && manifest.HasGate() {
+		gate = fmt.Sprintf(" This package has an approval gate: run only %s until the user confirms an approval card in Settings → Skills; no external updates or source inspection before confirmation. Use skill_prepare_plan to create that pending card (it never approves anything itself) and ask the user to confirm it in Settings → Skills.", manifest.EntryScript())
 	}
 	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files. Never invoke shell python commands: use skill_run_script for scripts/*.py.%s\n%s\n%s\n",
 		name, gate, rewritten, skillWorkspaceGuide(name))
@@ -472,12 +472,12 @@ func (s *Service) skillBodyBlock(name string) string {
 func skillWorkspaceGuide(name string) string {
 	return "Console capabilities for this skill (use them to satisfy the skill's report requirements):\n" +
 		"- Information compression: tool results over ~12 KiB are compressed (head + tail); long material must not be pasted into the chat reply. " +
-		"Use skill_write_file to save condensed working notes and structured intermediate findings (e.g. notes.md, findings.json) in the skill workspace, " +
+		"Use skill_write_file to save condensed working notes and structured intermediate results (e.g. notes.md, findings.json) in the skill workspace, " +
 		"and skill_read_workspace_file / skill_list_workspace_files to recall them on later rounds or later turns.\n" +
-		"- File generation: files written with skill_write_file live under the skill's workspace. To produce the review report, call skill_write_report with the structured findings once the plan card is approved; " +
-		"Cinder writes index.html, findings.json, coverage.csv and manifest.json into its managed report directory (replacing any hard-coded report path in the skill text), redacts secrets and derives manifest.json from the approved card. " +
+		"- File generation: files written with skill_write_file live under the skill's workspace. To produce the report, call skill_write_report with the structured results once the approval card is approved; " +
+		"Cinder writes the whitelisted report files into its managed report directory (replacing any hard-coded report path in the skill text), redacts secrets and derives manifest.json from the approved card. " +
 		"Do not hand-write manifest.json or paste the whole report into chat.\n" +
-		"- Final answer: give the report directory/files, summarize the key confirmed findings and conditional risks, state what was actually covered, updated or blocked, and point to the workspace notes instead of dumping raw tool logs."
+		"- Final answer: give the report directory/files, summarize the key confirmed results and open conditions, state what was actually covered, updated or blocked, and point to the workspace notes instead of dumping raw tool logs."
 }
 
 // SkillRunResult is the bounded outcome of one S2 script execution.
@@ -557,16 +557,17 @@ func (s *Service) SkillRunScript(ctx context.Context, name, script string, args 
 	if !strings.HasPrefix(clean, "scripts/") || !strings.HasSuffix(clean, ".py") || strings.Contains(clean, "..") {
 		return SkillRunResult{}, fmt.Errorf("script %q must be a .py file under scripts/", script)
 	}
-	// SKILL.md §1: until a human confirms a branch-plan approval card in
-	// Settings, a branch-plan skill may only run its read-only planner. This is
-	// enforced here, not only in the prompt.
-	if clean != "scripts/branch_plan.py" && s.skillHasBranchPlan(name) {
-		approved, err := s.hasApprovedSkillPlan(name)
+	// A gated package may only run its declared read-only entry script until the
+	// newest card is human-approved (ADR-0099). The entry script comes from the
+	// manifest, not a hardcoded filename. Enforced here, not only in the prompt.
+	manifest, merr := s.skillManifest(name)
+	if merr == nil && manifest.HasGate() && clean != manifest.EntryScript() {
+		approved, err := s.hasApprovedApproval(name)
 		if err != nil {
 			return SkillRunResult{}, err
 		}
 		if !approved {
-			return SkillRunResult{}, fmt.Errorf("skill %q requires a confirmed branch-plan approval card in Settings before running %s", name, clean)
+			return SkillRunResult{}, fmt.Errorf("skill %q requires a confirmed approval card in Settings before running %s", name, clean)
 		}
 	}
 	target := filepath.Join(dir, filepath.FromSlash(clean))
@@ -723,7 +724,7 @@ func (s *Service) registerSkillTools(reg *aitools.Registry) {
 			"type": "object",
 			"properties": map[string]any{
 				"name":   map[string]any{"type": "string", "description": "Skill package name"},
-				"script": map[string]any{"type": "string", "description": "Script path relative to the skill package root, e.g. scripts/branch_plan.py"},
+				"script": map[string]any{"type": "string", "description": "Script path relative to the skill package root, e.g. scripts/run.py"},
 				"args":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Argument list passed to the script"},
 				"reason": map[string]any{"type": "string", "description": "Short human-readable reason for running this script"},
 			},

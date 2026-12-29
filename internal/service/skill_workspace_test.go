@@ -165,13 +165,14 @@ func TestSkillPlanAndReportChatTools(t *testing.T) {
 
 	workbook := minimalPlanXLSX(t, "feature-cbipay-3.0.6-customer-20260910", "master")
 	planAny, err := call("skill_prepare_plan", map[string]any{
-		"name": "codex-security-review", "workbook": workbook, "workspace": workspace, "project": "pay",
+		"name": "codex-security-review",
+		"inputs": map[string]any{"workbook": workbook, "workspace": workspace, "project": "pay"},
 	})
 	if err != nil {
 		t.Fatalf("skill_prepare_plan: %v", err)
 	}
-	planRes, ok := planAny.(skillPlanToolResult)
-	if !ok || planRes.PlanID == 0 || planRes.Status != "pending" {
+	planRes, ok := planAny.(skillApprovalToolResult)
+	if !ok || planRes.ApprovalID == 0 || planRes.Status != "pending" {
 		t.Fatalf("unexpected prepare result: %#v", planAny)
 	}
 	if repos, _ := planRes.Plan["repositories"].([]any); len(repos) != 1 {
@@ -187,12 +188,12 @@ func TestSkillPlanAndReportChatTools(t *testing.T) {
 	}
 
 	branch := "feature-cbipay-3.0.6-customer-20260910"
-	if _, err := svc.SkillConfirmPlan(planRes.PlanID, map[string]any{
+	if _, err := svc.ConfirmSkillApproval(planRes.ApprovalID, map[string]any{
 		"approved": true, "pull_latest": false, "save_mode": "local",
 		"summary": "确认按清单分支审查", "ack_differences": true,
 		"branches": map[string]any{`pay\pay-cbipay-third-api`: branch},
 	}); err != nil {
-		t.Fatalf("SkillConfirmPlan: %v", err)
+		t.Fatalf("ConfirmSkillApproval: %v", err)
 	}
 
 	reportAny, err := call("skill_write_report", map[string]any{

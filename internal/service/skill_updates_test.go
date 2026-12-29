@@ -69,7 +69,9 @@ func setupApprovedPlanWithRepo(t *testing.T) (*Service, int64, string, string) {
 	gitCmd(t, target, "config", "user.email", "tester@example.com")
 
 	workbook := minimalPlanXLSX(t, approvedTestBranch, "master")
-	plan, err := svc.SkillPreparePlan(context.Background(), "codex-security-review", workbook, workspace, "pay")
+	plan, err := svc.PrepareSkillApproval(context.Background(), "codex-security-review", map[string]string{
+		"workbook": workbook, "workspace": workspace, "project": "pay",
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +81,7 @@ func setupApprovedPlanWithRepo(t *testing.T) (*Service, int64, string, string) {
 		"summary": "确认按清单分支", "ack_differences": true,
 		"branches": map[string]any{repoName: approvedTestBranch},
 	}
-	approved, err := svc.SkillConfirmPlan(plan.ID, decision)
+	approved, err := svc.ConfirmSkillApproval(plan.ID, decision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,11 +99,11 @@ func TestSkillControlledUpdateDefaultOffAndApprovedBranchOnly(t *testing.T) {
 	if _, err := svc.SkillControlledUpdate(ctx, planID, repoName, "fetch"); err == nil {
 		t.Fatal("controlled fetch must be refused while disabled")
 	}
-	progress, err := svc.SkillListProgress(planID)
-	if err != nil || len(progress) != 1 || progress[0].UpdateStatus != "blocked" {
+	progress, err := svc.SkillListApprovalItems(planID)
+	if err != nil || len(progress) != 1 || progress[0].Status != "blocked" {
 		t.Fatalf("blocked status not persisted: %+v %v", progress, err)
 	}
-	audit, err := svc.SkillListGitUpdates(planID, 10)
+	audit, err := svc.ListSkillExternalAudits(planID, 10)
 	if err != nil || len(audit) != 1 || audit[0].Status != "blocked" {
 		t.Fatalf("blocked audit missing: %+v %v", audit, err)
 	}
@@ -124,9 +126,9 @@ func TestSkillControlledUpdateDefaultOffAndApprovedBranchOnly(t *testing.T) {
 		t.Fatal("invalid action must be refused")
 	}
 	if _, err := svc.SkillControlledUpdate(ctx, planID, "not-in-plan", "fetch"); err == nil {
-		t.Fatal("unlisted repo must be refused")
+		t.Fatal("unlisted item must be refused")
 	}
-	audit, err = svc.SkillListGitUpdates(planID, 10)
+	audit, err = svc.ListSkillExternalAudits(planID, 10)
 	if err != nil || len(audit) != 4 || audit[0].Status != "blocked" || audit[1].Status != "ok" || audit[2].Status != "ok" {
 		t.Fatalf("audit trail = %+v %v", audit, err)
 	}
@@ -135,14 +137,14 @@ func TestSkillControlledUpdateDefaultOffAndApprovedBranchOnly(t *testing.T) {
 func TestSkillProgressCoverageResumeAndInbox(t *testing.T) {
 	svc, planID, repoName, _ := setupApprovedPlanWithRepo(t)
 
-	// Set repo review progress and verify coverage derives from it.
-	if _, err := svc.SkillSetProgress(planID, repoName, "reviewed", "abc123", "已核对"); err != nil {
-		t.Fatalf("SkillSetProgress: %v", err)
+	// Set item review progress and verify coverage derives from it.
+	if _, err := svc.SetSkillApprovalItem(planID, repoName, "reviewed", "abc123", "已核对"); err != nil {
+		t.Fatalf("SetSkillApprovalItem: %v", err)
 	}
-	if _, err := svc.SkillSetProgress(planID, repoName, "bogus", "", ""); err == nil {
+	if _, err := svc.SetSkillApprovalItem(planID, repoName, "bogus", "", ""); err == nil {
 		t.Fatal("invalid review status must be refused")
 	}
-	resume, err := svc.SkillResumePlan(planID)
+	resume, err := svc.ResumeSkillApproval(planID)
 	if err != nil || resume["total"] != 1 || resume["reviewed"] != 1 {
 		t.Fatalf("resume = %+v %v", resume, err)
 	}
@@ -150,8 +152,8 @@ func TestSkillProgressCoverageResumeAndInbox(t *testing.T) {
 		t.Fatalf("remaining should be empty: %+v", rows)
 	}
 
-	// A fresh plan with one reviewed and one blocked repo drives coverage.csv.
-	plan, err := db.GetSkillPlan(svc.db, planID)
+	// An approved card with one reviewed item drives coverage.csv.
+	plan, err := db.GetSkillApproval(svc.db, planID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,11 +164,11 @@ func TestSkillProgressCoverageResumeAndInbox(t *testing.T) {
 	coverage, err := os.ReadFile(filepath.Join(report.Dir, "coverage.csv"))
 	if err != nil || !strings.Contains(string(coverage), repoName) ||
 		!strings.Contains(string(coverage), "reviewed") || strings.Contains(string(coverage), "stale") {
-		t.Fatalf("coverage.csv must derive from progress rows: %q %v", coverage, err)
+		t.Fatalf("coverage.csv must derive from progress items: %q %v", coverage, err)
 	}
 	html, err := os.ReadFile(filepath.Join(report.Dir, "index.html"))
-	if err != nil || !strings.Contains(string(html), "<h2>Coverage</h2>") || !strings.Contains(string(html), "abc123") {
-		t.Fatalf("HTML coverage matrix missing: %v", err)
+	if err != nil || !strings.Contains(string(html), "<h2>Progress</h2>") || !strings.Contains(string(html), "已核对") {
+		t.Fatalf("HTML progress table missing: %v", err)
 	}
 
 	// Report can be filed into the existing inbox todo queue, once only.

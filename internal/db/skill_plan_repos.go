@@ -5,35 +5,11 @@ import (
 	"fmt"
 )
 
-// SkillRepoProgress is the current review/update state of one repository in
-// one approved skill plan (S3 #11-#12). It is the single source of truth for
-// the coverage matrix, coverage.csv and interruption resume.
-type SkillRepoProgress struct {
-	PlanID       int64  `json:"plan_id"`
-	Repo         string `json:"repo"`
-	UpdateStatus string `json:"update_status"`
-	UpdateDetail string `json:"update_detail"`
-	ReviewStatus string `json:"review_status"`
-	CommitSHA    string `json:"commit_sha"`
-	Note         string `json:"note"`
-	UpdatedAt    string `json:"updated_at"`
-}
-
-// SkillGitUpdateRecord is one append-only audit entry for a controlled
-// Fetch/Checkout attempt (S3 #11).
-type SkillGitUpdateRecord struct {
-	ID        int64  `json:"id"`
-	PlanID    int64  `json:"plan_id"`
-	Repo      string `json:"repo"`
-	Branch    string `json:"branch"`
-	Action    string `json:"action"`
-	Status    string `json:"status"`
-	Detail    string `json:"detail"`
-	CreatedAt string `json:"created_at"`
-}
-
-// EnsureSkillPlanRepos upgrades schema to v39: per-repository progress and
-// controlled git update audit.
+// EnsureSkillPlanRepos keeps the legacy v39 table definitions for older
+// databases. The tables are retained, not dropped (ADR-0099); current writes
+// go to the generic approval items and external audit tables. The legacy
+// SkillRepoProgress / SkillGitUpdateRecord DTOs and their CRUD were removed in
+// P3-2: service/binding code uses SkillApprovalItem / SkillExternalAudit.
 func EnsureSkillPlanRepos(database *sql.DB) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS skill_plan_repos (
@@ -66,74 +42,4 @@ func EnsureSkillPlanRepos(database *sql.DB) error {
 		}
 	}
 	return nil
-}
-
-// UpsertSkillRepoProgress writes one repository's current state without
-// overwriting fields the caller did not supply (empty strings are unchanged).
-func UpsertSkillRepoProgress(database *sql.DB, r SkillRepoProgress) error {
-	_, err := database.Exec(`INSERT INTO skill_plan_repos
-		(plan_id, repo, update_status, update_detail, review_status, commit_sha, note)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(plan_id, repo) DO UPDATE SET
-			update_status = CASE WHEN excluded.update_status != '' THEN excluded.update_status ELSE skill_plan_repos.update_status END,
-			update_detail = CASE WHEN excluded.update_detail != '' THEN excluded.update_detail ELSE skill_plan_repos.update_detail END,
-			review_status = CASE WHEN excluded.review_status != '' THEN excluded.review_status ELSE skill_plan_repos.review_status END,
-			commit_sha = CASE WHEN excluded.commit_sha != '' THEN excluded.commit_sha ELSE skill_plan_repos.commit_sha END,
-			note = CASE WHEN excluded.note != '' THEN excluded.note ELSE skill_plan_repos.note END,
-			updated_at = CURRENT_TIMESTAMP`,
-		r.PlanID, r.Repo, r.UpdateStatus, r.UpdateDetail, r.ReviewStatus, r.CommitSHA, r.Note)
-	return err
-}
-
-// ListSkillRepoProgress returns the stored progress rows for one plan, ordered
-// by repository name.
-func ListSkillRepoProgress(database *sql.DB, planID int64) ([]SkillRepoProgress, error) {
-	rows, err := database.Query(`SELECT plan_id, repo, update_status, update_detail,
-		review_status, commit_sha, note, updated_at FROM skill_plan_repos
-		WHERE plan_id = ? ORDER BY repo ASC`, planID)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := []SkillRepoProgress{}
-	for rows.Next() {
-		var r SkillRepoProgress
-		if err := rows.Scan(&r.PlanID, &r.Repo, &r.UpdateStatus, &r.UpdateDetail,
-			&r.ReviewStatus, &r.CommitSHA, &r.Note, &r.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
-}
-
-// InsertSkillGitUpdate appends one controlled git operation outcome.
-func InsertSkillGitUpdate(database *sql.DB, r SkillGitUpdateRecord) error {
-	_, err := database.Exec(`INSERT INTO skill_git_updates
-		(plan_id, repo, branch, action, status, detail) VALUES (?, ?, ?, ?, ?, ?)`,
-		r.PlanID, r.Repo, r.Branch, r.Action, r.Status, r.Detail)
-	return err
-}
-
-// ListSkillGitUpdates returns recent controlled git audit entries for one plan.
-func ListSkillGitUpdates(database *sql.DB, planID int64, limit int) ([]SkillGitUpdateRecord, error) {
-	if limit <= 0 || limit > 100 {
-		limit = 20
-	}
-	rows, err := database.Query(`SELECT id, plan_id, repo, branch, action, status, detail, created_at
-		FROM skill_git_updates WHERE plan_id = ? ORDER BY id DESC LIMIT ?`, planID, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = rows.Close() }()
-	out := []SkillGitUpdateRecord{}
-	for rows.Next() {
-		var r SkillGitUpdateRecord
-		if err := rows.Scan(&r.ID, &r.PlanID, &r.Repo, &r.Branch, &r.Action,
-			&r.Status, &r.Detail, &r.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }

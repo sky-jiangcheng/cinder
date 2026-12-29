@@ -9,7 +9,7 @@ vi.mock('../../api/client', async (importOriginal) => {
     isDesktopRuntime: vi.fn(() => true),
     listSkills: vi.fn().mockResolvedValue([]),
     listSkillRuns: vi.fn().mockResolvedValue([]),
-    listSkillPlans: vi.fn().mockResolvedValue([]),
+    listSkillApprovals: vi.fn().mockResolvedValue([]),
     importSkillZip: vi.fn().mockResolvedValue(null),
     toggleSkill: vi.fn().mockResolvedValue(undefined),
     uninstallSkill: vi.fn().mockResolvedValue(undefined),
@@ -32,7 +32,7 @@ vi.mock('react-i18next', () => ({
 
 import {
   cleanupUnusedSkills, getSkillCleanupPolicy, importSkillZip, isDesktopRuntime,
-  listSkillCleanupLog, listSkillFiles, listSkillPlans, listSkillRuns, listSkills,
+  listSkillCleanupLog, listSkillFiles, listSkillApprovals, listSkillRuns, listSkills,
   previewSkillCleanup, runSkillScript, setSkillCleanupPolicy, setSkillScriptsAllowed,
   skillBulkAction, toggleSkill, uninstallSkill,
 } from '../../api/client'
@@ -58,7 +58,7 @@ const mocks = vi.mocked({
   importSkillZip, isDesktopRuntime, listSkills, listSkillRuns, toggleSkill,
   uninstallSkill, setSkillScriptsAllowed, listSkillFiles, runSkillScript,
   skillBulkAction, getSkillCleanupPolicy, setSkillCleanupPolicy,
-  previewSkillCleanup, cleanupUnusedSkills, listSkillCleanupLog, listSkillPlans,
+  previewSkillCleanup, cleanupUnusedSkills, listSkillCleanupLog, listSkillApprovals,
 })
 
 beforeEach(() => {
@@ -66,7 +66,7 @@ beforeEach(() => {
   mocks.isDesktopRuntime.mockReturnValue(true)
   mocks.listSkills.mockResolvedValue([skill])
   mocks.listSkillRuns.mockResolvedValue([])
-  mocks.listSkillPlans.mockResolvedValue([])
+  mocks.listSkillApprovals.mockResolvedValue([])
   mocks.importSkillZip.mockResolvedValue(skill)
   mocks.toggleSkill.mockResolvedValue(undefined)
   mocks.uninstallSkill.mockResolvedValue(undefined)
