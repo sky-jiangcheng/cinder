@@ -514,6 +514,9 @@ func upgradeSchema(db *sql.DB) error {
 		// files without ever putting zip contents into the database.
 		{id: 36, fn: EnsureSkills},
 		{id: 37, fn: EnsureSkillsS2},
+		// v38: branch-plan approval cards, confirmation decisions and the
+		// report directory each approved plan binds to (S2 #8-#10).
+		{id: 38, fn: EnsureSkillPlans},
 	}
 
 	for _, m := range migrations {

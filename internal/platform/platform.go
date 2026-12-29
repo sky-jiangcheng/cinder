@@ -195,6 +195,12 @@ func GetSkillsDir() string {
 	return filepath.Join(filepath.Dir(GetDbPath()), "skills")
 }
 
+// GetReportsDir returns the root for timestamped skill review reports
+// (<dataDir>/skill-reports/), beside the frozen data directory.
+func GetReportsDir() string {
+	return filepath.Join(filepath.Dir(GetDbPath()), "skill-reports")
+}
+
 // GetPluginsDir was removed with the yaegi script-plugin runtime (C11 方案B):
 // there are no user plugin directories anymore. The legacy-data rename it used
 // to trigger defensively is already guaranteed by GetDbPath, the only DB-path

@@ -244,6 +244,10 @@ var bindingSurfaces = map[string]BindingSurface{
 	"ListSkillFiles":         {SurfaceDesktopOnly, "", "inspects package assets in the settings management panel; the agent twin is the internal skill_list_files tool"},
 	"RunSkillScript":         {SurfaceDesktopOnly, "", "runs a human-triggered script from the settings management panel; the agent twin is the internal skill_run_script tool"},
 	"ListSkillRuns":          {SurfaceDesktopOnly, "", "reads the script execution audit log for the settings management panel"},
+	"PrepareSkillPlan":       {SurfaceDesktopOnly, "", "runs only the read-only branch_plan.py and opens a human confirmation card; never fetches or updates repositories"},
+	"ListSkillPlans":         {SurfaceDesktopOnly, "", "reads branch-plan approval cards for the settings approval gate"},
+	"ConfirmSkillPlan":       {SurfaceDesktopOnly, "", "records the human branch-plan approval decision; a human gate that unlocks further skill scripts"},
+	"WriteSkillReport":       {SurfaceDesktopOnly, "", "writes the four whitelisted report files from an approved plan; report provenance must be human-confirmed"},
 
 	// ---- AI ------------------------------------------------------------------
 	"AskAI":                         {SurfaceDesktopOnly, "", "the agent-facing twin is repotory_ask, which has no binding (served straight off the service)"},
@@ -367,6 +371,7 @@ var bindingWrites = map[string]bool{
 	// imported skill packages (metadata in SQLite)
 	"ImportSkillZip": true, "ToggleSkill": true, "UninstallSkill": true,
 	"SetSkillScriptsAllowed": true, "RunSkillScript": true,
+	"PrepareSkillPlan": true, "ConfirmSkillPlan": true, "WriteSkillReport": true,
 	// embeddings
 	"RebuildEmbeddings": true, "RebuildPageEmbeddings": true,
 	// review

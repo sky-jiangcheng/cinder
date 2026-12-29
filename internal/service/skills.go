@@ -449,7 +449,11 @@ func (s *Service) skillBodyBlock(name string) string {
 		}
 		return fmt.Sprintf("%s (package path: %s, read with skill_read_file)", sub[1], target)
 	})
-	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files. Never invoke shell python commands: use skill_run_script for scripts/*.py.\n%s\n", name, rewritten)
+	gate := ""
+	if s.skillHasBranchPlan(name) {
+		gate = " This package has a branch-plan confirmation gate: run only scripts/branch_plan.py until the user confirms an approval card in Settings → Memory & Integrations → Skill packages; no git updates or source review before confirmation."
+	}
+	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files. Never invoke shell python commands: use skill_run_script for scripts/*.py.%s\n%s\n", name, gate, rewritten)
 }
 
 // SkillRunResult is the bounded outcome of one S2 script execution.
@@ -528,6 +532,18 @@ func (s *Service) SkillRunScript(ctx context.Context, name, script string, args 
 	clean := path.Clean(strings.ReplaceAll(strings.TrimSpace(script), "\\", "/"))
 	if !strings.HasPrefix(clean, "scripts/") || !strings.HasSuffix(clean, ".py") || strings.Contains(clean, "..") {
 		return SkillRunResult{}, fmt.Errorf("script %q must be a .py file under scripts/", script)
+	}
+	// SKILL.md §1: until a human confirms a branch-plan approval card in
+	// Settings, a branch-plan skill may only run its read-only planner. This is
+	// enforced here, not only in the prompt.
+	if clean != "scripts/branch_plan.py" && s.skillHasBranchPlan(name) {
+		approved, err := s.hasApprovedSkillPlan(name)
+		if err != nil {
+			return SkillRunResult{}, err
+		}
+		if !approved {
+			return SkillRunResult{}, fmt.Errorf("skill %q requires a confirmed branch-plan approval card in Settings before running %s", name, clean)
+		}
 	}
 	target := filepath.Join(dir, filepath.FromSlash(clean))
 	check, err := filepath.Rel(dir, target)

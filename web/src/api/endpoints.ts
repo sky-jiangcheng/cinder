@@ -50,6 +50,8 @@ import type {
   ScanStatus,
   SearchHit,
   SkillRecord,
+  SkillPlanRecord,
+  SkillReportResult,
   SkillRunRecord,
   SkillRunResult,
   SourceStatus,
@@ -1430,4 +1432,28 @@ export function runSkillScript(name: string, script: string, args: string[]): Pr
 /** Recent audited skill script executions. */
 export function listSkillRuns(limit = 10): Promise<SkillRunRecord[]> {
   return call<SkillRunRecord[]>({ method: 'ListSkillRuns', args: [limit] })
+}
+
+/** Run the read-only branch planner and open a pending approval card. */
+export function prepareSkillPlan(
+  name: string, workbook: string, workspace: string, project: string,
+): Promise<SkillPlanRecord> {
+  return call<SkillPlanRecord>({ method: 'PrepareSkillPlan', args: [name, workbook, workspace, project] })
+}
+
+/** List branch-plan approval cards, newest first. */
+export function listSkillPlans(project = '', limit = 20): Promise<SkillPlanRecord[]> {
+  return call<SkillPlanRecord[]>({ method: 'ListSkillPlans', args: [project, limit] })
+}
+
+/** Approve or reject one pending card with a JSON decision object. */
+export function confirmSkillPlan(id: number, decision: Record<string, unknown>): Promise<SkillPlanRecord> {
+  return call<SkillPlanRecord>({ method: 'ConfirmSkillPlan', args: [id, JSON.stringify(decision)] })
+}
+
+/** Write index.html, findings.json, coverage.csv and manifest.json for an approved plan. */
+export function writeSkillReport(
+  planId: number, findingsJson: string, coverageCsv: string, repoFactsJson: string,
+): Promise<SkillReportResult> {
+  return call<SkillReportResult>({ method: 'WriteSkillReport', args: [planId, findingsJson, coverageCsv, repoFactsJson] })
 }

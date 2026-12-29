@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"repotory/internal/aiclient"
@@ -1389,4 +1390,44 @@ func (a *App) RunSkillScript(name, script string, args []string) (*service.Skill
 // ListSkillRuns returns recent audited script executions.
 func (a *App) ListSkillRuns(limit int) ([]db.SkillRunRecord, error) {
 	return a.svc.ListSkillRuns(limit)
+}
+
+// PrepareSkillPlan runs the package's read-only branch_plan.py and stores the
+// pending approval card shown in Settings (S2 #8).
+func (a *App) PrepareSkillPlan(skill, workbook, workspace, project string) (*db.SkillPlanRecord, error) {
+	rec, err := a.svc.SkillPreparePlan(a.context(), skill, workbook, workspace, project)
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// ListSkillPlans returns recent branch-plan approval cards.
+func (a *App) ListSkillPlans(project string, limit int) ([]db.SkillPlanRecord, error) {
+	return a.svc.SkillListPlans(project, limit)
+}
+
+// ConfirmSkillPlan records the human decision on one pending card. decisionJSON
+// is a JSON object carrying approved, pull_latest, save_mode, summary,
+// workspace_status, ack_differences and branches.
+func (a *App) ConfirmSkillPlan(id int64, decisionJSON string) (*db.SkillPlanRecord, error) {
+	var decision map[string]any
+	if err := json.Unmarshal([]byte(decisionJSON), &decision); err != nil {
+		return nil, fmt.Errorf("invalid decision JSON: %w", err)
+	}
+	rec, err := a.svc.SkillConfirmPlan(id, decision)
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// WriteSkillReport generates the four whitelisted report files in a fresh
+// timestamped directory from one approved plan (S2 #9-#10).
+func (a *App) WriteSkillReport(planID int64, findingsJSON, coverageCSV, repoFactsJSON string) (*service.SkillReportResult, error) {
+	res, err := a.svc.SkillWriteReport(planID, findingsJSON, coverageCSV, repoFactsJSON)
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
 }

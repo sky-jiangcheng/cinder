@@ -7,6 +7,7 @@
 ## [Unreleased]
 
 ### 新增
+- **Skill 分支计划审批卡、manifest 与报告落盘白名单 S2 #8-#10（ADR-0094）**：schema v38 `skill_plans` 以 `branch_plan.py` 原始输出为唯一事实源，一次性记录人工确认决定；未批准或开启新一轮 pending 时，服务层锁定除只读清单脚本外的全部包内脚本。设置页「技能包」新增审批卡（分支差异显式确认、拟审分支、拉取、工作区状态、保存方式、确认摘要）与报告面板。`SkillWriteReport` 仅写 `index.html / findings.json / coverage.csv / manifest.json` 到时间戳独立目录，敏感值脱敏、HTML 与 findings.json 同源，`manifest.json` 由已批准卡派生，缺失 git 动态事实标 `unknown` 不编造。新增四条桌面专属绑定，MCP 工具面与 `CoreVersion` 不变。
 - **Skill 包受限脚本执行与设置页管理 S2 #7（ADR-0093）**：导入兼容根目录平铺 zip 并忽略 macOS `__MACOSX` / `._*` 元数据，真实 `codex-security-review.zip` 无需重打包即可导入。schema v37 为 `skills` 增 `allow_scripts`（默认关、逐包授权、升级不覆盖）并新增 `skill_runs` 审计表；`SkillRunScript` / `skill_run_script` 仅执行已授权包内 `scripts/*.py`，直调 python3 无 shell、cwd 锁包根、最小环境变量不继承 API Key、60 秒超时与输出封顶，每次调用留痕。设置页「记忆与集成 → 技能包」扩展为导入、启停、脚本授权、文件浏览、脚本运行与审计的完整管理面板；MCP 工具面与 `CoreVersion` 不变。实测授权后 `branch_plan.py` 成功输出项目行、工作簿 SHA256 与分支差异。
 
 ## [2.59.0] - 2026-12-29

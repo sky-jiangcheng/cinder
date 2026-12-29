@@ -51,6 +51,10 @@ type Service struct {
 	// runtime — the platform data dir is used — and set only by tests.
 	skillsDir string
 
+	// reportsDir overrides where timestamped skill review reports land. Empty
+	// at runtime — the platform data dir is used — and set only by tests.
+	reportsDir string
+
 	// Audit owns the ADR-0030 audit/review plugin: the declared surface, the
 	// optional single-writer forwarder (ADR-0058) and every audit row. The
 	// recorder holds its own state, so the service no longer carries the

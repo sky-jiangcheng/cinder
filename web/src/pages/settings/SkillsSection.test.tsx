@@ -9,6 +9,7 @@ vi.mock('../../api/client', async (importOriginal) => {
     isDesktopRuntime: vi.fn(() => true),
     listSkills: vi.fn().mockResolvedValue([]),
     listSkillRuns: vi.fn().mockResolvedValue([]),
+    listSkillPlans: vi.fn().mockResolvedValue([]),
     importSkillZip: vi.fn().mockResolvedValue(null),
     toggleSkill: vi.fn().mockResolvedValue(undefined),
     uninstallSkill: vi.fn().mockResolvedValue(undefined),

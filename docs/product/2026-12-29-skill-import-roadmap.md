@@ -1,6 +1,6 @@
 # Cinder 桌面导入外部 zip Skill 并由 Cinder 自执行 —— 分阶段路线图
 
-> 状态：S1 已落地（2026-12-29，ADR-0092）；S2 的 #7「受限脚本执行 + 设置页 skill 管理」已落地（2026-12-29，ADR-0093）；S2 的 #8~#10 与 S3 仍为规划
+> 状态：S1 已落地（2026-12-29，ADR-0092）；S2 全部 #7~#10 已落地（2026-12-29，ADR-0093 / ADR-0094）；仅 S3 仍为规划
 > 范围：仅 Cinder 仓库。目标是把 `codex-security-review` 这类标准 Agent Skills 包（`SKILL.md` 的 YAML frontmatter + 正文 + 相对路径的 `scripts/`、`references/`）导入桌面，在 Cinder 对话台内跑通「读清单 → 用户确认 → 审查 → 报告」。
 > 方向决策：由 **Cinder 自己运行**导入的 Skill，而不是导入后分发给其他 Agent 运行。
 
@@ -30,18 +30,18 @@
 
 ---
 
-## S2 · 受限脚本 + 用户确认闸门（#7 已落地 2026-12-29，ADR-0093；#8~#10 待办）
+## S2 · 受限脚本 + 用户确认闸门 ✅ 已落地（2026-12-29，ADR-0093 / ADR-0094）
 
 | # | Todo | 验收标准 |
 |---|---|---|
 | 7 ✅ | `skill_run_script`：默认关闭、逐 skill opt-in；`exec.Command` 直调 `python3` + 脚本绝对路径 + 参数切片（不经 shell）、cwd 锁在 skill 根、超时与输出上限、最小环境变量（**不继承 AI API Key**）、审计日志 | `python scripts/branch_plan.py --project pay` 能真实跑出项目行与工作簿 SHA256 |
-| 8 | `ConfirmSkillPlan` UI 审批卡：项目 / 仓库路径 / 清单分支 vs 实际分支差异 / 拟审分支 / 是否拉取 / 工作区状态 / 保存方式；未确认前只许只读清单脚本，禁止 git 与源码审查 | 对应该 SKILL 第一节「不可跳过的用户确认」硬要求；交互语言与现有审批闸门同构 |
-| 9 | Cinder 生成 `manifest.json`（工作簿路径与哈希、确认摘要、来源 URL、批准分支、完整提交 SHA、拉取结果、工作区补丁哈希） | 不依赖模型手写，版本可追溯 |
-| 10 | 报告落盘白名单（`index.html / findings.json / coverage.csv / manifest.json`），时间戳独立目录不覆盖历史，敏感值脱敏；机器明细与 HTML 同源 | 对应 SKILL 第六节结束条件 |
+| 8 ✅ | `ConfirmSkillPlan` UI 审批卡：项目 / 仓库路径 / 清单分支 vs 实际分支差异 / 拟审分支 / 是否拉取 / 工作区状态 / 保存方式；未确认前只许只读清单脚本，禁止 git 与源码审查 | 对应该 SKILL 第一节「不可跳过的用户确认」硬要求；交互语言与现有审批闸门同构 |
+| 9 ✅ | Cinder 生成 `manifest.json`（工作簿路径与哈希、确认摘要、来源 URL、批准分支、完整提交 SHA、拉取结果、工作区补丁哈希） | 不依赖模型手写，版本可追溯 |
+| 10 ✅ | 报告落盘白名单（`index.html / findings.json / coverage.csv / manifest.json`），时间戳独立目录不覆盖历史，敏感值脱敏；机器明细与 HTML 同源 | 对应 SKILL 第六节结束条件 |
 
 **#7 落地记录（2026-12-29）**：真实 `codex-security-review.zip` 实测直接导入（扁平根 + `__MACOSX` 兼容）；schema v37 `skills.allow_scripts` 默认关、导入/升级不覆盖，`skill_runs` 记录每次执行；`SkillRunScript` 仅 `scripts/*.py`、无 shell、不继承 API Key、60s 超时；设置页「记忆与集成 → 技能包」提供授权开关、文件浏览、运行面板与审计列表。实测授权后 `branch_plan.py --workbook … --workspace … --project pay` 输出项目行、`workbook_sha256` 与分支差异，未授权时拒绝。
 
-**依赖提示**：#8~#10 的审批卡与清单格式按已到手的 `scripts/branch_plan.py` 输出契约实现，不凭猜扩展。
+**#8~#10 落地记录（2026-12-29）**：schema v38 `skill_plans` 存 `branch_plan.py` 原始输出与一次性人工决定；服务层在最新审批卡 `approved` 前锁定除 `branch_plan.py` 外的全部包内脚本。设置页提供审批卡（分支差异显式确认、拟审分支、是否拉取、工作区状态、保存方式、确认摘要）与报告生成面板。`SkillWriteReport` 从已批准卡派生 `manifest.json`，仅写四个白名单文件到时间戳独立目录，脱敏敏感值，HTML 与 `findings.json` 同源。真实 zip 端到端实测通过。受控 git 事实采集与更新仍属 S3，当前缺失的仓库级动态事实在 manifest 中标 `unknown` 且 `repo_facts_complete=false`。
 
 ---
 

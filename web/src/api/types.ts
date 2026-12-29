@@ -1265,3 +1265,25 @@ export interface SkillRunRecord {
   source: string
   created_at: string
 }
+
+/** One branch-plan approval card. plan_json is the verbatim branch_plan.py output. */
+export interface SkillPlanRecord {
+  id: number
+  skill: string
+  project: string
+  workbook: string
+  workbook_sha256: string
+  plan_json: string
+  status: 'pending' | 'approved' | 'rejected'
+  decision_json: string
+  report_dir: string
+  created_at: string
+  decided_at: string
+}
+
+/** Result of writing the four whitelisted review report files. */
+export interface SkillReportResult {
+  dir: string
+  files: string[]
+  manifest: string
+}

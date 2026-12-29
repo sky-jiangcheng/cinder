@@ -6,6 +6,7 @@ import {
   type SkillRecord, type SkillRunRecord, type SkillRunResult,
 } from '../../api/client'
 import s from './SkillsSection.module.css'
+import SkillPlanPanel from './SkillPlanPanel'
 
 interface Props {
   showMessage: (msg: string) => void
@@ -230,6 +231,8 @@ export default function SkillsSection({ showMessage }: Props) {
       {active && !active.allow_scripts && (
         <p className="form-hint">{t('settings.skillsRunNeedPermission')}</p>
       )}
+
+      <SkillPlanPanel skills={skills} showMessage={showMessage} />
 
       <div className={s.audit}>
         <h4 className="settings-group-title">{t('settings.skillsRunAudit')}</h4>

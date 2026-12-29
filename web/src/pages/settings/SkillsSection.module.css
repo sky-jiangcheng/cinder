@@ -146,3 +146,53 @@
   color: var(--text-muted);
   flex-wrap: wrap;
 }
+
+.planCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm, 4px);
+  background: var(--bg-secondary);
+}
+
+.planForm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.planForm input[type='text'],
+.planForm textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 12px;
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+
+.table th,
+.table td {
+  border: 1px solid var(--border-subtle);
+  padding: 5px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.diff {
+  margin-left: 6px;
+  color: var(--warning, #e5a00d);
+  font-size: 10px;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
