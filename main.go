@@ -101,11 +101,15 @@ func main() {
 		app.WithOpener(func(ctx context.Context, rawURL string) {
 			wailsruntime.BrowserOpenURL(ctx, rawURL)
 		}),
-		app.WithPicker(func(ctx context.Context, title, filter string) (string, error) {
-			return wailsruntime.OpenFileDialog(ctx, wailsruntime.OpenDialogOptions{
-				Title:   title,
-				Filters: []wailsruntime.FileFilter{{DisplayName: filter, Pattern: "*.zip"}},
-			})
+		app.WithPicker(func(ctx context.Context, title, filter, pattern string, dir bool) (string, error) {
+			if dir {
+				return wailsruntime.OpenDirectoryDialog(ctx, wailsruntime.OpenDialogOptions{Title: title})
+			}
+			opts := wailsruntime.OpenDialogOptions{Title: title}
+			if pattern != "" {
+				opts.Filters = []wailsruntime.FileFilter{{DisplayName: filter, Pattern: pattern}}
+			}
+			return wailsruntime.OpenFileDialog(ctx, opts)
 		}),
 	)
 

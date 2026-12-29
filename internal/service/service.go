@@ -273,6 +273,11 @@ func (s *Service) Startup() {
 		// work beyond one config read every five minutes.
 		s.startWikiReviewTicker()
 
+		// Optional idle cleanup for unused skill packages (default OFF).
+		// One config read per hour when disabled; never deletes anything
+		// without an explicit policy opt-in, and always moves to local trash.
+		s.startSkillCleanupTicker()
+
 		// Async compile jobs (ADR-0016). Recovery runs before the worker, so a job
 		// left 'running' by a dead process is marked failed and never picked up as
 		// if it knew where it stopped.

@@ -17,6 +17,7 @@ type SkillRecord struct {
 	AllowScripts bool   `json:"allow_scripts"`
 	CreatedAt    string `json:"created_at"`
 	UpdatedAt    string `json:"updated_at"`
+	LastUsedAt   string `json:"last_used_at"`
 }
 
 // SkillRunRecord is one audited script invocation (S2). Output is an excerpt,
@@ -33,7 +34,7 @@ type SkillRunRecord struct {
 	CreatedAt  string `json:"created_at"`
 }
 
-const skillSelectCols = `name, description, version, sha256, enabled, allow_scripts, created_at, updated_at`
+const skillSelectCols = `name, description, version, sha256, enabled, allow_scripts, created_at, updated_at, last_used_at`
 
 // EnsureSkills creates the skills metadata table (schema v36).
 func EnsureSkills(database *sql.DB) error {
@@ -164,12 +165,22 @@ type skillScanner interface {
 func scanSkill(row skillScanner) (SkillRecord, error) {
 	var r SkillRecord
 	var enabled, allow int
-	if err := row.Scan(&r.Name, &r.Description, &r.Version, &r.SHA256, &enabled, &allow, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	var lastUsed sql.NullString
+	if err := row.Scan(&r.Name, &r.Description, &r.Version, &r.SHA256, &enabled, &allow, &r.CreatedAt, &r.UpdatedAt, &lastUsed); err != nil {
 		return SkillRecord{}, err
 	}
 	r.Enabled = enabled != 0
 	r.AllowScripts = allow != 0
+	r.LastUsedAt = lastUsed.String
 	return r, nil
+}
+
+// TouchSkillUsed records the most recent time a package was loaded or run.
+// It drives idle-based cleanup; failures are ignored by callers so bookkeeping
+// never blocks a skill invocation.
+func TouchSkillUsed(database *sql.DB, name string) error {
+	_, err := database.Exec(`UPDATE skills SET last_used_at = CURRENT_TIMESTAMP WHERE name = ?`, name)
+	return err
 }
 
 // SetSkillEnabled flips a skill's enabled flag without touching its assets.

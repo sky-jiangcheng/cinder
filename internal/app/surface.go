@@ -257,6 +257,14 @@ var bindingSurfaces = map[string]BindingSurface{
 	"SetSkillProgress":          {SurfaceDesktopOnly, "", "records human review progress used for coverage.csv and resume"},
 	"ResumeSkillPlan":           {SurfaceDesktopOnly, "", "reads remaining and blocked repositories from persisted progress"},
 	"SendSkillReportToInbox":    {SurfaceDesktopOnly, "", "files a written report as an inbox todo via the existing todo writer"},
+	// Skill management console: bulk maintenance and optional idle cleanup.
+	"PickPath":              {SurfaceDesktopOnly, "", "opens the desktop file/folder picker for skill workbench paths"},
+	"GetSkillCleanupPolicy": {SurfaceDesktopOnly, "", "reads the default-off idle cleanup policy"},
+	"SetSkillCleanupPolicy": {SurfaceDesktopOnly, "", "human maintenance opt-in for scheduled idle cleanup; never enabled implicitly"},
+	"PreviewSkillCleanup":   {SurfaceDesktopOnly, "", "read-only preview of skills matching the cleanup rule or an explicit selection"},
+	"CleanupUnusedSkills":   {SurfaceDesktopOnly, "", "moves selected or idle skill packages to local trash; a human-gate maintenance action"},
+	"SkillBulkAction":       {SurfaceDesktopOnly, "", "batch enable/disable/revoke/cleanup of skill packages from the settings console"},
+	"ListSkillCleanupLog":   {SurfaceDesktopOnly, "", "reads the skill removal audit trail"},
 
 	// ---- AI ------------------------------------------------------------------
 	"AskAI":                         {SurfaceDesktopOnly, "", "the agent-facing twin is repotory_ask, which has no binding (served straight off the service)"},
@@ -383,6 +391,7 @@ var bindingWrites = map[string]bool{
 	"PrepareSkillPlan": true, "ConfirmSkillPlan": true, "WriteSkillReport": true,
 	"SetSkillGitUpdatesEnabled": true, "RunSkillControlledUpdate": true,
 	"SetSkillProgress": true, "SendSkillReportToInbox": true,
+	"SetSkillCleanupPolicy": true, "CleanupUnusedSkills": true, "SkillBulkAction": true,
 	// embeddings
 	"RebuildEmbeddings": true, "RebuildPageEmbeddings": true,
 	// review

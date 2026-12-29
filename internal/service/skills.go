@@ -434,6 +434,7 @@ func (s *Service) skillBodyBlock(name string) string {
 	if err != nil {
 		return ""
 	}
+	_ = db.TouchSkillUsed(s.db, name)
 	if len(md) > skillMaxPromptBytes {
 		md = md[:skillMaxPromptBytes] + "\n[SKILL.md truncated]\n"
 	}
@@ -615,6 +616,7 @@ func (s *Service) SkillRunScript(ctx context.Context, name, script string, args 
 		Skill: name, Script: clean, Args: string(argsJSON), ExitCode: res.ExitCode,
 		Output: excerpt, DurationMs: res.DurationMs, Source: source,
 	})
+	_ = db.TouchSkillUsed(s.db, name)
 
 	if err != nil && !errors.As(err, &exitErr) {
 		if res.TimedOut {

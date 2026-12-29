@@ -16,6 +16,8 @@ vi.mock('../../api/client', () => ({
   resumeSkillPlan: vi.fn(),
   getProjects: vi.fn(),
   sendSkillReportToInbox: vi.fn(),
+  isDesktopRuntime: vi.fn(() => false),
+  pickPath: vi.fn(),
 }))
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -54,7 +56,7 @@ const approved: SkillPlanRecord = {
 }
 const skills: SkillRecord[] = [{
   name: 'codex-security-review', description: '', version: '', sha256: 'b'.repeat(64),
-  enabled: true, allow_scripts: true, created_at: '', updated_at: '',
+  enabled: true, allow_scripts: true, created_at: '', updated_at: '', last_used_at: '',
 }]
 const mocks = vi.mocked({
   prepareSkillPlan, listSkillPlans, confirmSkillPlan, writeSkillReport,

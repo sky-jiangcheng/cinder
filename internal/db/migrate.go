@@ -520,6 +520,9 @@ func upgradeSchema(db *sql.DB) error {
 		// v39: per-repository review progress and controlled git update audit
 		// (S3 #11-#12).
 		{id: 39, fn: EnsureSkillPlanRepos},
+		// v40: last-used tracking and removal audit for the skill management
+		// console (bulk maintenance and optional idle cleanup).
+		{id: 40, fn: EnsureSkillCleanup},
 	}
 
 	for _, m := range migrations {

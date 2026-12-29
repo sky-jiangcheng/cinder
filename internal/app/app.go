@@ -33,7 +33,7 @@ type Opener func(ctx context.Context, rawURL string)
 // Picker opens a native file dialog and returns the selected path, or "" when
 // the user cancels. Like Opener it lives at the desktop entry point so this
 // package never imports the Wails runtime.
-type Picker func(ctx context.Context, title, filter string) (string, error)
+type Picker func(ctx context.Context, title, filter, pattern string, dir bool) (string, error)
 
 // Option configures an App at construction time.
 type Option func(*App)

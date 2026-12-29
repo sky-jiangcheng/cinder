@@ -1238,6 +1238,53 @@ export interface SkillRecord {
   allow_scripts: boolean
   created_at: string
   updated_at: string
+  last_used_at: string
+}
+
+/** Optional scheduled cleanup policy for unused skill packages (default OFF). */
+export interface SkillCleanupPolicy {
+  enabled: boolean
+  idle_days: number
+  only_disabled: boolean
+  interval_hours: number
+  whitelist: string[]
+}
+
+/** One skill matching a cleanup preview. */
+export interface SkillCleanupCandidate {
+  name: string
+  description: string
+  enabled: boolean
+  allow_scripts: boolean
+  last_used_at: string
+  created_at: string
+  idle_days: number
+  reason: string
+}
+
+/** Result of moving skills to the local trash directory. */
+export interface SkillCleanupResult {
+  cleaned: string[]
+  trash_dir: string
+  failed: Record<string, string>
+}
+
+/** Result of a bulk enable/disable/revoke/cleanup action. */
+export interface SkillBulkResult {
+  succeeded: string[]
+  failed: Record<string, string>
+  cleaned?: string[]
+  trash_dir?: string
+}
+
+/** One audited skill removal. */
+export interface SkillCleanupLogRecord {
+  id: number
+  skill_name: string
+  action: string
+  reason: string
+  trash_path: string
+  created_at: string
 }
 
 /** Bounded result of one S2 restricted skill script execution. */

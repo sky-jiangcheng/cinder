@@ -1343,7 +1343,7 @@ func (a *App) ImportSkillZip() (*db.SkillRecord, error) {
 	if a.picker == nil || a.ctx == nil {
 		return nil, fmt.Errorf("skill import requires the desktop file dialog")
 	}
-	zipPath, err := a.picker(a.ctx, "选择技能包 zip", "Zip 文件 (*.zip)")
+	zipPath, err := a.picker(a.ctx, "选择技能包 zip", "Zip 文件 (*.zip)", "*.zip", false)
 	if err != nil || zipPath == "" {
 		return nil, err
 	}
@@ -1475,4 +1475,86 @@ func (a *App) ResumeSkillPlan(planID int64) (map[string]any, error) {
 // reusing the existing todo writer (ADR-0091, S3 #13).
 func (a *App) SendSkillReportToInbox(planID int64, projectID int64) (*domain.Todo, error) {
 	return a.svc.SkillSendReportToInbox(planID, projectID)
+}
+
+// PickPath opens a native file or folder picker for skill workbench paths.
+// kind is "dir" for a directory, anything else for a file.
+func (a *App) PickPath(kind string) (string, error) {
+	if a.picker == nil || a.ctx == nil {
+		return "", fmt.Errorf("path selection requires the desktop file dialog")
+	}
+	if kind == "dir" {
+		return a.picker(a.ctx, "选择文件夹", "", "", true)
+	}
+	return a.picker(a.ctx, "选择文件", "所有文件", "*", false)
+}
+
+// GetSkillCleanupPolicy returns the optional idle-cleanup policy (default OFF).
+func (a *App) GetSkillCleanupPolicy() (*service.SkillCleanupPolicy, error) {
+	p, err := a.svc.SkillCleanupPolicy()
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// SetSkillCleanupPolicy validates and saves the cleanup policy JSON object.
+func (a *App) SetSkillCleanupPolicy(policyJSON string) (*service.SkillCleanupPolicy, error) {
+	p, err := a.svc.SetSkillCleanupPolicy(policyJSON)
+	if err != nil {
+		return nil, err
+	}
+	return &p, nil
+}
+
+// PreviewSkillCleanup computes candidates for the policy or a JSON name list.
+func (a *App) PreviewSkillCleanup(namesJSON string) ([]service.SkillCleanupCandidate, error) {
+	names, err := parseSkillNameList(namesJSON)
+	if err != nil {
+		return nil, err
+	}
+	return a.svc.SkillCleanupPreview(names)
+}
+
+// CleanupUnusedSkills moves matching packages to local trash. An empty
+// namesJSON runs the configured policy; a JSON name list cleans those skills.
+func (a *App) CleanupUnusedSkills(namesJSON string) (*service.SkillCleanupResult, error) {
+	names, err := parseSkillNameList(namesJSON)
+	if err != nil {
+		return nil, err
+	}
+	res, err := a.svc.SkillCleanupRun(len(names) == 0, names)
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// SkillBulkAction applies enable/disable/revoke_scripts/cleanup to a batch.
+func (a *App) SkillBulkAction(action, namesJSON string) (*service.SkillBulkResult, error) {
+	names, err := parseSkillNameList(namesJSON)
+	if err != nil {
+		return nil, err
+	}
+	res, err := a.svc.SkillBulkAction(action, names)
+	if err != nil {
+		return nil, err
+	}
+	return &res, nil
+}
+
+// ListSkillCleanupLog returns recent removal records for the management UI.
+func (a *App) ListSkillCleanupLog(limit int) ([]db.SkillCleanupLogRecord, error) {
+	return a.svc.ListSkillCleanupLog(limit)
+}
+
+func parseSkillNameList(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(raw), &names); err != nil {
+		return nil, fmt.Errorf("invalid skill name list JSON: %w", err)
+	}
+	return names, nil
 }

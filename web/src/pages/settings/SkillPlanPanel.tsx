@@ -2,9 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   confirmSkillPlan, getProjects, listSkillGitUpdates, listSkillProgress,
-  listSkillPlans, prepareSkillPlan, resumeSkillPlan, runSkillControlledUpdate,
-  sendSkillReportToInbox, setSkillGitUpdatesEnabled, setSkillProgress,
-  skillGitUpdatesEnabled, writeSkillReport,
+  isDesktopRuntime, listSkillPlans, pickPath, prepareSkillPlan, resumeSkillPlan,
+  runSkillControlledUpdate, sendSkillReportToInbox, setSkillGitUpdatesEnabled,
+  setSkillProgress, skillGitUpdatesEnabled, writeSkillReport,
   type Project, type SkillGitUpdateRecord, type SkillPlanRecord,
   type SkillRecord, type SkillRepoProgress, type SkillReportResult,
   type SkillResumeSummary,
@@ -82,28 +82,42 @@ function PlanApprovalForm({ plan, branches, onConfirm }: {
 
   return (
     <div className={s.planForm}>
-      {hasDiff && (
+      <div className={s.formGrid}>
+        {hasDiff && (
+          <label className={`${s.check} ${s.fieldWide}`}>
+            <input type="checkbox" checked={ackDiff} onChange={(e) => setAckDiff(e.target.checked)} />
+            {t('settings.skillsPlanAckDiff')}
+          </label>
+        )}
         <label className={s.check}>
-          <input type="checkbox" checked={ackDiff} onChange={(e) => setAckDiff(e.target.checked)} />
-          {t('settings.skillsPlanAckDiff')}
+          <input type="checkbox" checked={pullLatest} onChange={(e) => setPullLatest(e.target.checked)} />
+          {t('settings.skillsPlanPull')}
         </label>
-      )}
-      <label className={s.check}>
-        <input type="checkbox" checked={pullLatest} onChange={(e) => setPullLatest(e.target.checked)} />
-        {t('settings.skillsPlanPull')}
-      </label>
-      <input
-        type="text" value={workspaceStatus} onChange={(e) => setWorkspaceStatus(e.target.value)}
-        placeholder={t('settings.skillsPlanWorkspaceStatus')} aria-label={t('settings.skillsPlanWorkspaceStatus')}
-      />
-      <input
-        type="text" value={saveMode} onChange={(e) => setSaveMode(e.target.value)}
-        placeholder={t('settings.skillsPlanSaveMode')} aria-label={t('settings.skillsPlanSaveMode')}
-      />
-      <input
-        type="text" value={summary} onChange={(e) => setSummary(e.target.value)}
-        placeholder={t('settings.skillsPlanSummary')} aria-label={t('settings.skillsPlanSummary')}
-      />
+        <div className={`${s.field} ${s.fieldWide}`}>
+          <label className={s.fieldLabel} htmlFor="skill-plan-workspace-status">{t('settings.skillsPlanWorkspaceStatus')}</label>
+          <input
+            id="skill-plan-workspace-status"
+            type="text" value={workspaceStatus} onChange={(e) => setWorkspaceStatus(e.target.value)}
+            placeholder={t('settings.skillsPlanWorkspaceStatus')} aria-label={t('settings.skillsPlanWorkspaceStatus')}
+          />
+        </div>
+        <div className={s.field}>
+          <label className={s.fieldLabel} htmlFor="skill-plan-save-mode">{t('settings.skillsPlanSaveMode')}</label>
+          <input
+            id="skill-plan-save-mode"
+            type="text" value={saveMode} onChange={(e) => setSaveMode(e.target.value)}
+            placeholder={t('settings.skillsPlanSaveMode')} aria-label={t('settings.skillsPlanSaveMode')}
+          />
+        </div>
+        <div className={s.field}>
+          <label className={s.fieldLabel} htmlFor="skill-plan-summary">{t('settings.skillsPlanSummary')}</label>
+          <input
+            id="skill-plan-summary"
+            type="text" value={summary} onChange={(e) => setSummary(e.target.value)}
+            placeholder={t('settings.skillsPlanSummary')} aria-label={t('settings.skillsPlanSummary')}
+          />
+        </div>
+      </div>
       <div className={s.panelRow}>
         <button
           type="button" className="btn btn-primary btn-sm" disabled={!ready}
@@ -134,6 +148,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
   const [project, setProject] = useState('')
   const [preparing, setPreparing] = useState(false)
   const [error, setError] = useState('')
+  const [picking, setPicking] = useState<'workbook' | 'workspace' | ''>('')
   const [branches, setBranches] = useState<Record<string, string>>({})
 
   const [findings, setFindings] = useState('{\n  "findings": []\n}')
@@ -199,6 +214,17 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
   const plan = selected ? parsePlan(selected.plan_json) : null
   const decision = selected ? parseDecision(selected.decision_json) : {}
   const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
+
+  const handlePick = (kind: 'workbook' | 'workspace') => {
+    setError('')
+    setPicking(kind)
+    pickPath(kind === 'workbook' ? 'file' : 'dir')
+      .then((p) => {
+        if (p) (kind === 'workbook' ? setWorkbook : setWorkspace)(p)
+      })
+      .catch(fail)
+      .finally(() => setPicking(''))
+  }
 
   const handlePrepare = () => {
     setError('')
@@ -287,25 +313,62 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
         {t('settings.skillsGitUpdates')}
       </label>
 
+      <div className={s.formGrid}>
+        <div className={s.field}>
+          <label className={s.fieldLabel} htmlFor="skill-plan-skill">{t('settings.skillsPlanSkill')}</label>
+          <select id="skill-plan-skill" value={skill} onChange={(e) => setSkill(e.target.value)} aria-label={t('settings.skillsPlanSkill')}>
+            <option value="">{t('settings.skillsPlanSkill')}</option>
+            {scriptSkills.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
+          </select>
+        </div>
+        <div className={s.field}>
+          <label className={s.fieldLabel} htmlFor="skill-plan-project">{t('settings.skillsPlanProject')}</label>
+          <input
+            id="skill-plan-project"
+            type="text" value={project} onChange={(e) => setProject(e.target.value)}
+            placeholder={t('settings.skillsPlanProject')} aria-label={t('settings.skillsPlanProject')}
+          />
+        </div>
+        <div className={`${s.field} ${s.fieldWide}`}>
+          <label className={s.fieldLabel} htmlFor="skill-plan-workbook">{t('settings.skillsPlanWorkbook')}</label>
+          <div className={s.fieldRow}>
+            <input
+              id="skill-plan-workbook"
+              type="text" value={workbook} onChange={(e) => setWorkbook(e.target.value)}
+              placeholder={t('settings.skillsPlanWorkbook')} aria-label={t('settings.skillsPlanWorkbook')}
+            />
+            {isDesktopRuntime() && (
+              <button
+                type="button" className="btn btn-secondary btn-sm" disabled={picking !== ''}
+                onClick={() => handlePick('workbook')} aria-label={t('settings.skillsPickFile')}
+              >
+                {t('settings.skillsBrowse')}
+              </button>
+            )}
+          </div>
+        </div>
+        <div className={`${s.field} ${s.fieldWide}`}>
+          <label className={s.fieldLabel} htmlFor="skill-plan-workspace">{t('settings.skillsPlanWorkspace')}</label>
+          <div className={s.fieldRow}>
+            <input
+              id="skill-plan-workspace"
+              type="text" value={workspace} onChange={(e) => setWorkspace(e.target.value)}
+              placeholder={t('settings.skillsPlanWorkspace')} aria-label={t('settings.skillsPlanWorkspace')}
+            />
+            {isDesktopRuntime() && (
+              <button
+                type="button" className="btn btn-secondary btn-sm" disabled={picking !== ''}
+                onClick={() => handlePick('workspace')} aria-label={t('settings.skillsPickDir')}
+              >
+                {t('settings.skillsBrowse')}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
       <div className={s.panelRow}>
-        <select value={skill} onChange={(e) => setSkill(e.target.value)} aria-label={t('settings.skillsPlanSkill')}>
-          <option value="">{t('settings.skillsPlanSkill')}</option>
-          {scriptSkills.map((r) => <option key={r.name} value={r.name}>{r.name}</option>)}
-        </select>
-        <input
-          type="text" value={workbook} onChange={(e) => setWorkbook(e.target.value)}
-          placeholder={t('settings.skillsPlanWorkbook')} aria-label={t('settings.skillsPlanWorkbook')}
-        />
-        <input
-          type="text" value={workspace} onChange={(e) => setWorkspace(e.target.value)}
-          placeholder={t('settings.skillsPlanWorkspace')} aria-label={t('settings.skillsPlanWorkspace')}
-        />
-        <input
-          type="text" value={project} onChange={(e) => setProject(e.target.value)}
-          placeholder={t('settings.skillsPlanProject')} aria-label={t('settings.skillsPlanProject')}
-        />
         <button
-          type="button" className="btn btn-secondary btn-sm" onClick={handlePrepare}
+          type="button" className="btn btn-primary btn-sm" onClick={handlePrepare}
           disabled={!skill || !workbook || !workspace || !project || preparing}
         >
           {preparing ? t('settings.skillsPlanPreparing') : t('settings.skillsPlanPrepare')}
@@ -337,6 +400,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
               </div>
               <div className={s.meta}>{t('settings.skillsPlanWorkbook')}: {selected.workbook}</div>
 
+              <div className={s.tableWrap}>
               <table className={s.table}>
                 <thead>
                   <tr>
@@ -371,6 +435,7 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
                   ))}
                 </tbody>
               </table>
+              </div>
 
               {selected.status === 'pending' ? (
                 <PlanApprovalForm key={selected.id} plan={plan} branches={branches} onConfirm={(d) => handleConfirm(true, d)} />
@@ -428,18 +493,30 @@ export default function SkillPlanPanel({ skills, showMessage }: Props) {
                         </div>
                       )}
 
-                      <textarea
-                        rows={4} value={findings} onChange={(e) => setFindings(e.target.value)}
-                        placeholder={t('settings.skillsReportFindings')} aria-label={t('settings.skillsReportFindings')}
-                      />
-                      <textarea
-                        rows={2} value={coverage} onChange={(e) => setCoverage(e.target.value)}
-                        placeholder={t('settings.skillsReportCoverage')} aria-label={t('settings.skillsReportCoverage')}
-                      />
-                      <textarea
-                        rows={2} value={repoFacts} onChange={(e) => setRepoFacts(e.target.value)}
-                        placeholder={t('settings.skillsReportFacts')} aria-label={t('settings.skillsReportFacts')}
-                      />
+                      <div className={s.field}>
+                        <label className={s.fieldLabel} htmlFor="skill-report-findings">{t('settings.skillsReportFindings')}</label>
+                        <textarea
+                          id="skill-report-findings"
+                          rows={4} value={findings} onChange={(e) => setFindings(e.target.value)}
+                          placeholder={t('settings.skillsReportFindings')} aria-label={t('settings.skillsReportFindings')}
+                        />
+                      </div>
+                      <div className={s.field}>
+                        <label className={s.fieldLabel} htmlFor="skill-report-coverage">{t('settings.skillsReportCoverage')}</label>
+                        <textarea
+                          id="skill-report-coverage"
+                          rows={2} value={coverage} onChange={(e) => setCoverage(e.target.value)}
+                          placeholder={t('settings.skillsReportCoverage')} aria-label={t('settings.skillsReportCoverage')}
+                        />
+                      </div>
+                      <div className={s.field}>
+                        <label className={s.fieldLabel} htmlFor="skill-report-facts">{t('settings.skillsReportFacts')}</label>
+                        <textarea
+                          id="skill-report-facts"
+                          rows={2} value={repoFacts} onChange={(e) => setRepoFacts(e.target.value)}
+                          placeholder={t('settings.skillsReportFacts')} aria-label={t('settings.skillsReportFacts')}
+                        />
+                      </div>
                       <div className={s.panelRow}>
                         <button type="button" className="btn btn-primary btn-sm" onClick={handleReport}>
                           {t('settings.skillsReportWrite')}

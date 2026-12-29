@@ -2,15 +2,18 @@ import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   importSkillZip, isDesktopRuntime, listSkillFiles, listSkillRuns, listSkills,
-  runSkillScript, setSkillScriptsAllowed, toggleSkill, uninstallSkill,
-  type SkillRecord, type SkillRunRecord, type SkillRunResult,
+  runSkillScript, setSkillScriptsAllowed, skillBulkAction, toggleSkill,
+  uninstallSkill, type SkillRecord, type SkillRunRecord, type SkillRunResult,
 } from '../../api/client'
 import s from './SkillsSection.module.css'
+import SkillCleanupPanel from './SkillCleanupPanel'
 import SkillPlanPanel from './SkillPlanPanel'
 
 interface Props {
   showMessage: (msg: string) => void
 }
+
+type Filter = 'all' | 'enabled' | 'disabled' | 'scripts'
 
 // Splits a command-line-style argument string into argv without a shell.
 function splitArgs(line: string): string[] {
@@ -33,11 +36,18 @@ export default function SkillsSection({ showMessage }: Props) {
   const [argsText, setArgsText] = useState('')
   const [running, setRunning] = useState(false)
   const [result, setResult] = useState<SkillRunResult | null>(null)
+  const [selected, setSelected] = useState<string[]>([])
+  const [query, setQuery] = useState('')
+  const [filter, setFilter] = useState<Filter>('all')
   const desktop = isDesktopRuntime()
 
   const load = useCallback(() => {
     Promise.all([listSkills(), listSkillRuns(8)])
-      .then(([all, recent]) => { setSkills(all); setRuns(recent) })
+      .then(([all, recent]) => {
+        setSkills(all)
+        setRuns(recent)
+        setSelected((prev) => prev.filter((n) => all.some((r) => r.name === n)))
+      })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
   }, [])
 
@@ -74,6 +84,7 @@ export default function SkillsSection({ showMessage }: Props) {
 
   const handleUninstall = (name: string) => {
     setError('')
+    if (!window.confirm(t('settings.skillsUninstallConfirm', { name }))) return
     uninstallSkill(name)
       .then(() => {
         showMessage(t('settings.skillsUninstalled', { name }))
@@ -104,6 +115,42 @@ export default function SkillsSection({ showMessage }: Props) {
     setError('')
   }
 
+  const toggleSelect = (name: string) => {
+    setSelected((prev) => prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name])
+  }
+
+  const visible = skills.filter((r) => {
+    if (filter === 'enabled' && !r.enabled) return false
+    if (filter === 'disabled' && r.enabled) return false
+    if (filter === 'scripts' && !r.allow_scripts) return false
+    if (query.trim()) {
+      const q = query.trim().toLowerCase()
+      return (r.name + ' ' + r.description).toLowerCase().includes(q)
+    }
+    return true
+  })
+  const allVisibleSelected = visible.length > 0 && visible.every((r) => selected.includes(r.name))
+
+  const handleBulk = (action: 'enable' | 'disable' | 'revoke_scripts' | 'cleanup') => {
+    if (selected.length === 0) return
+    setError('')
+    if (action === 'cleanup' &&
+        !window.confirm(t('settings.skillsBulkCleanupConfirm', { count: selected.length }))) return
+    setBusy(true)
+    skillBulkAction(action, selected)
+      .then((res) => {
+        showMessage(t('settings.skillsBulkDone', {
+          count: res.succeeded.length, failed: Object.keys(res.failed).length,
+        }))
+        setSelected([])
+        if (expanded && res.succeeded.includes(expanded)) { setExpanded(''); setFiles([]) }
+        if (runner && res.succeeded.includes(runner)) { setRunner(''); setScript(''); setResult(null) }
+        load()
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .finally(() => setBusy(false))
+  }
+
   const active = skills.find((r) => r.name === runner)
   const scripts = files.filter((f) => f.startsWith('scripts/') && f.endsWith('.py'))
 
@@ -120,99 +167,166 @@ export default function SkillsSection({ showMessage }: Props) {
       })
   }
 
+  const lastUsed = (rec: SkillRecord) => rec.last_used_at
+    ? t('settings.skillsLastUsed', { at: rec.last_used_at.slice(0, 16).replace('T', ' ') })
+    : t('settings.skillsNeverUsed')
+
   return (
     <section className="settings-group">
       <h3 className="settings-group-title">{t('settings.groupSkills')}</h3>
       <p className="form-hint">{t('settings.skillsDesc')}</p>
-      <div className="form-group">
-        <button
-          type="button"
-          className="btn btn-secondary btn-sm"
-          onClick={handleImport}
-          disabled={!desktop || busy}
-        >
-          {busy ? t('settings.skillsImporting') : t('settings.skillsImport')}
-        </button>
-        {!desktop && <p className="form-hint">{t('settings.skillsDesktopOnly')}</p>}
+
+      <div className={s.toolbar}>
+        <div className={s.toolbarLeft}>
+          <button
+            type="button" className="btn btn-primary btn-sm"
+            onClick={handleImport} disabled={!desktop || busy}
+          >
+            {busy ? t('settings.skillsImporting') : t('settings.skillsImport')}
+          </button>
+          {!desktop && <p className="form-hint">{t('settings.skillsDesktopOnly')}</p>}
+        </div>
+        <div className={s.toolbarRight}>
+          <input
+            type="text" value={query} onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('settings.skillsSearch')} aria-label={t('settings.skillsSearch')}
+          />
+          <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)}
+            aria-label={t('settings.skillsFilter')}>
+            <option value="all">{t('settings.skillsFilterAll')}</option>
+            <option value="enabled">{t('settings.skillsFilterEnabled')}</option>
+            <option value="disabled">{t('settings.skillsFilterDisabled')}</option>
+            <option value="scripts">{t('settings.skillsFilterScripts')}</option>
+          </select>
+        </div>
       </div>
+
       {error && <p className="form-hint" role="alert">{error}</p>}
       {skills.length === 0 ? (
         <p className="form-hint">{t('settings.skillsEmpty')}</p>
       ) : (
-        <ul className={s.list}>
-          {skills.map((rec) => (
-            <li key={rec.name} className={s.item}>
-              <div className={s.row}>
-                <div className={s.info}>
-                  <div className={s.title}>
-                    <span>{rec.name}</span>
-                    {rec.version && <span className={s.meta}>{rec.version}</span>}
-                    <span className={`${s.badge} ${rec.allow_scripts ? s.badgeOn : ''}`}>
-                      {rec.allow_scripts ? t('settings.skillsScriptAllow') : t('settings.skillsScriptForbid')}
-                    </span>
-                  </div>
-                  {rec.description && <span className={s.desc}>{rec.description}</span>}
-                  <span className={s.meta}>SHA256 {rec.sha256.slice(0, 12)}</span>
-                </div>
-                <div className={s.actions}>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleToggle(rec)}>
-                    {rec.enabled ? t('settings.skillsDisable') : t('settings.skillsEnable')}
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleToggleScripts(rec)}>
-                    {rec.allow_scripts ? t('settings.skillsScriptRevoke') : t('settings.skillsScriptGrant')}
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleViewFiles(rec)}>
-                    {expanded === rec.name ? t('settings.skillsFilesHide') : t('settings.skillsFiles')}
-                  </button>
-                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleUninstall(rec.name)}>
-                    {t('settings.skillsUninstall')}
-                  </button>
-                </div>
-              </div>
-              {expanded === rec.name && (
-                <div className={s.files}>
-                  {files.map((f) => (
-                    f.startsWith('scripts/') && f.endsWith('.py') ? (
-                      <button key={f} type="button" className={s.fileBtn} onClick={() => handlePickScript(rec.name, f)}>
-                        {f}
+        <>
+          {selected.length > 0 && (
+            <div className={s.selectionBar}>
+              <strong>{t('settings.skillsSelected', { count: selected.length })}</strong>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={() => setSelected([])}>
+                {t('settings.skillsClearSelection')}
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => handleBulk('enable')}>
+                {t('settings.skillsBulkEnable')}
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => handleBulk('disable')}>
+                {t('settings.skillsBulkDisable')}
+              </button>
+              <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => handleBulk('revoke_scripts')}>
+                {t('settings.skillsBulkRevokeScripts')}
+              </button>
+              <button type="button" className={`btn btn-secondary btn-sm ${s.danger}`} disabled={busy} onClick={() => handleBulk('cleanup')}>
+                {t('settings.skillsBulkCleanup')}
+              </button>
+            </div>
+          )}
+          <ul className={s.list}>
+            {visible.length > 0 && (
+              <li className={s.item}>
+                <label className={s.check}>
+                  <input
+                    type="checkbox" className={s.rowCheck} checked={allVisibleSelected}
+                    onChange={() => setSelected(allVisibleSelected
+                      ? selected.filter((n) => !visible.some((r) => r.name === n))
+                      : Array.from(new Set([...selected, ...visible.map((r) => r.name)])))}
+                  />
+                  {t('settings.skillsSelectAll')}
+                </label>
+              </li>
+            )}
+            {visible.map((rec) => (
+              <li key={rec.name} className={s.item}>
+                <div className={s.rowMain}>
+                  <input
+                    type="checkbox" className={s.rowCheck}
+                    checked={selected.includes(rec.name)}
+                    onChange={() => toggleSelect(rec.name)}
+                    aria-label={`${t('settings.skillsSelectSkill')} ${rec.name}`}
+                  />
+                  <div className={s.rowBody}>
+                    <div className={s.rowBadges}>
+                      <strong>{rec.name}</strong>
+                      {rec.version && <span className={s.meta}>{rec.version}</span>}
+                      <span className={`${s.badge} ${rec.enabled ? s.badgeOn : ''}`}>
+                        {rec.enabled ? t('settings.skillsEnable') : t('settings.skillsDisable')}
+                      </span>
+                      <span className={`${s.badge} ${rec.allow_scripts ? s.badgeOn : ''}`}>
+                        {rec.allow_scripts ? t('settings.skillsScriptAllow') : t('settings.skillsScriptForbid')}
+                      </span>
+                    </div>
+                    {rec.description && <div className={s.desc}>{rec.description}</div>}
+                    <div className={s.meta}>SHA256 {rec.sha256.slice(0, 12)} · {lastUsed(rec)}</div>
+                    <div className={s.rowActions}>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleToggle(rec)}>
+                        {rec.enabled ? t('settings.skillsDisable') : t('settings.skillsEnable')}
                       </button>
-                    ) : <span key={f}>{f}</span>
-                  ))}
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleToggleScripts(rec)}>
+                        {rec.allow_scripts ? t('settings.skillsScriptRevoke') : t('settings.skillsScriptGrant')}
+                      </button>
+                      <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleViewFiles(rec)}>
+                        {expanded === rec.name ? t('settings.skillsFilesHide') : t('settings.skillsFiles')}
+                      </button>
+                      <button type="button" className={`btn btn-secondary btn-sm ${s.danger}`} onClick={() => handleUninstall(rec.name)}>
+                        {t('settings.skillsUninstall')}
+                      </button>
+                    </div>
+                  </div>
                 </div>
-              )}
-            </li>
-          ))}
-        </ul>
+                {expanded === rec.name && (
+                  <div className={s.files}>
+                    {files.map((f) => (
+                      f.startsWith('scripts/') && f.endsWith('.py') ? (
+                        <button key={f} type="button" className={s.fileBtn} onClick={() => handlePickScript(rec.name, f)}>
+                          {f}
+                        </button>
+                      ) : <span key={f}>{f}</span>
+                    ))}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
 
       {active && active.allow_scripts && (
         <div className={s.panel}>
           <strong>{t('settings.skillsRunPanel')} · {active.name}</strong>
-          <div className={s.panelRow}>
-            <label className="form-hint" htmlFor="skill-script-select">{t('settings.skillsRunScript')}</label>
-            <select
-              id="skill-script-select"
-              value={script}
-              onChange={(e) => { setScript(e.target.value); setResult(null) }}
-            >
-              {(scripts.length > 0 ? scripts : [script].filter(Boolean)).map((f) => (
-                <option key={f} value={f}>{f}</option>
-              ))}
-            </select>
+          <div className={s.formGrid}>
+            <div className={s.field}>
+              <label className={s.fieldLabel} htmlFor="skill-script-select">{t('settings.skillsRunScript')}</label>
+              <select
+                id="skill-script-select"
+                value={script}
+                onChange={(e) => { setScript(e.target.value); setResult(null) }}
+              >
+                {(scripts.length > 0 ? scripts : [script].filter(Boolean)).map((f) => (
+                  <option key={f} value={f}>{f}</option>
+                ))}
+              </select>
+            </div>
+            <div className={s.field}>
+              <label className={s.fieldLabel} htmlFor="skill-script-args">{t('settings.skillsRunArgs')}</label>
+              <input
+                id="skill-script-args"
+                type="text"
+                value={argsText}
+                onChange={(e) => setArgsText(e.target.value)}
+                placeholder={t('settings.skillsRunArgs')}
+                aria-label={t('settings.skillsRunArgs')}
+              />
+            </div>
           </div>
-          <input
-            type="text"
-            value={argsText}
-            onChange={(e) => setArgsText(e.target.value)}
-            placeholder={t('settings.skillsRunArgs')}
-            aria-label={t('settings.skillsRunArgs')}
-          />
           <div className={s.panelRow}>
             <button
-              type="button"
-              className="btn btn-primary btn-sm"
-              onClick={handleRun}
-              disabled={!script || running}
+              type="button" className="btn btn-primary btn-sm"
+              onClick={handleRun} disabled={!script || running}
             >
               {running ? t('settings.skillsRunning') : t('settings.skillsRun')}
             </button>
@@ -232,7 +346,12 @@ export default function SkillsSection({ showMessage }: Props) {
         <p className="form-hint">{t('settings.skillsRunNeedPermission')}</p>
       )}
 
-      <SkillPlanPanel skills={skills} showMessage={showMessage} />
+      <SkillCleanupPanel showMessage={showMessage} onChanged={load} />
+
+      <details className={s.collapsible} open>
+        <summary>{t('settings.skillsPlanSection')}</summary>
+        <SkillPlanPanel skills={skills} showMessage={showMessage} />
+      </details>
 
       <div className={s.audit}>
         <h4 className="settings-group-title">{t('settings.skillsRunAudit')}</h4>

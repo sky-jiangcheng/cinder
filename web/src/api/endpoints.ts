@@ -50,6 +50,11 @@ import type {
   ScanStatus,
   SearchHit,
   SkillRecord,
+  SkillCleanupPolicy,
+  SkillCleanupCandidate,
+  SkillCleanupResult,
+  SkillCleanupLogRecord,
+  SkillBulkResult,
   SkillPlanRecord,
   SkillReportResult,
   SkillRepoProgress,
@@ -1496,4 +1501,39 @@ export function resumeSkillPlan(planId: number): Promise<SkillResumeSummary> {
 /** File a written report into the existing inbox todo queue (S3 #13). */
 export function sendSkillReportToInbox(planId: number, projectId: number): Promise<Todo | null> {
   return call<Todo | null>({ method: 'SendSkillReportToInbox', args: [planId, projectId] })
+}
+
+/** Opens a native file or directory picker in the desktop runtime. */
+export function pickPath(kind: 'file' | 'dir'): Promise<string> {
+  return call<string>({ method: 'PickPath', args: [kind] })
+}
+
+/** Reads the default-off scheduled cleanup policy. */
+export function getSkillCleanupPolicy(): Promise<SkillCleanupPolicy> {
+  return call<SkillCleanupPolicy>({ method: 'GetSkillCleanupPolicy' })
+}
+
+/** Saves the scheduled cleanup policy. */
+export function setSkillCleanupPolicy(policy: SkillCleanupPolicy): Promise<SkillCleanupPolicy> {
+  return call<SkillCleanupPolicy>({ method: 'SetSkillCleanupPolicy', args: [JSON.stringify(policy)] })
+}
+
+/** Previews skills matching the policy, or an explicit name list. */
+export function previewSkillCleanup(names: string[] = []): Promise<SkillCleanupCandidate[]> {
+  return call<SkillCleanupCandidate[]>({ method: 'PreviewSkillCleanup', args: [names.length ? JSON.stringify(names) : ''] })
+}
+
+/** Moves policy-matched or explicitly selected skills to local trash. */
+export function cleanupUnusedSkills(names: string[] = []): Promise<SkillCleanupResult> {
+  return call<SkillCleanupResult>({ method: 'CleanupUnusedSkills', args: [names.length ? JSON.stringify(names) : ''] })
+}
+
+/** Applies one bulk action to a list of skills. */
+export function skillBulkAction(action: string, names: string[]): Promise<SkillBulkResult> {
+  return call<SkillBulkResult>({ method: 'SkillBulkAction', args: [action, JSON.stringify(names)] })
+}
+
+/** Returns recent skill cleanup audit rows. */
+export function listSkillCleanupLog(limit = 10): Promise<SkillCleanupLogRecord[]> {
+  return call<SkillCleanupLogRecord[]>({ method: 'ListSkillCleanupLog', args: [limit] })
 }
