@@ -509,6 +509,10 @@ func upgradeSchema(db *sql.DB) error {
 		// current formula's shape, let the FTS/embed triggers re-index. See
 		// migrate_v35.go for the full contract; idempotent by predicate.
 		{id: 35, fn: migrateV35CleanLegacySessionLogs},
+		// v36: imported skill packages. SQLite stores metadata only; assets
+		// live under the data directory's skills/<name>/ so upgrades replace
+		// files without ever putting zip contents into the database.
+		{id: 36, fn: EnsureSkills},
 	}
 
 	for _, m := range migrations {

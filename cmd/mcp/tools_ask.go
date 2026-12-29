@@ -124,7 +124,7 @@ func registerAskTool(mcpServer *server.MCPServer, svc *service.Service) {
 		// Stream the answer to the client while it forms. onToolCall /
 		// onToolResult are no-ops: this tool reports the final answer and its
 		// sources, not the model's tool chatter.
-		answer, err := svc.AskAIWithEvidenceStream(ctx, projectID, query, service.DefaultEvidenceBudget, askHistoryFromArgs(args["history"]),
+		answer, err := svc.AskAIWithEvidenceStream(ctx, projectID, query, service.DefaultEvidenceBudget, askHistoryFromArgs(args["history"]), "",
 			func(delta string) {
 				params := map[string]any{"delta": delta}
 				if requestID != "" {

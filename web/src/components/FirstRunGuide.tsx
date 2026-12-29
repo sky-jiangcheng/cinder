@@ -134,7 +134,7 @@ export default function FirstRunGuide() {
                     : t('onboarding.aiMissing')}
               </p>
               {aiReady === false && (
-                <Link to="/settings?tab=ai" className="btn btn-primary" onClick={finish}>
+                <Link to="/settings?tab=model" className="btn btn-primary" onClick={finish}>
                   {t('onboarding.aiConfigure')}
                 </Link>
               )}
@@ -149,7 +149,7 @@ export default function FirstRunGuide() {
                 {actions.map(key => (
                   <Link
                     key={key}
-                    to={key === 'ask' ? '/' : key === 'scan' ? '/settings?tab=scan' : '/dashboard'}
+                    to={key === 'ask' ? '/' : key === 'scan' ? '/settings?tab=workspace' : '/dashboard'}
                     className={s.action}
                     onClick={finish}
                   >

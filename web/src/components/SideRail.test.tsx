@@ -59,15 +59,21 @@ beforeEach(() => {
 })
 
 describe('SideRail', () => {
-  it('shows every entry name and its group label unfolded', () => {
+  it('shows the four workspace entries and a direct Settings link at the foot', () => {
     renderRail()
     expect(screen.getByText('工作区')).toBeTruthy()
-    expect(screen.getByText('审查')).toBeTruthy()
-    expect(screen.getByText('系统')).toBeTruthy()
-    // Seven entries, each named on screen — no tooltip needed to read them.
-    for (const label of ['首页', '收件箱', '仪表盘', '知识库', '审核', '代码审查', '设置']) {
+    expect(screen.queryByText('审查')).toBeNull()
+    expect(screen.queryByText('系统')).toBeNull()
+    for (const label of ['首页', '收件箱', '仪表盘', '知识库']) {
       expect(screen.getByText(label)).toBeTruthy()
     }
+    expect(screen.getByRole('link', { name: '设置' }).getAttribute('href')).toBe('/settings')
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('marks the Settings link active on /settings', () => {
+    renderRail('/settings')
+    expect(screen.getByRole('link', { name: '设置' }).getAttribute('aria-current')).toBe('page')
   })
 
   it('marks the entry the route belongs to', () => {

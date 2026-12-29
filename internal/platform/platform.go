@@ -188,6 +188,13 @@ func migrateLegacyDbFile(dir string) {
 	}
 }
 
+// GetSkillsDir returns the root directory for imported skill packages
+// (<dataDir>/skills/<name>/). It sits beside repotory.db because the data
+// directory is a frozen identifier (ADR-0049), not a display name.
+func GetSkillsDir() string {
+	return filepath.Join(filepath.Dir(GetDbPath()), "skills")
+}
+
 // GetPluginsDir was removed with the yaegi script-plugin runtime (C11 方案B):
 // there are no user plugin directories anymore. The legacy-data rename it used
 // to trigger defensively is already guaranteed by GetDbPath, the only DB-path

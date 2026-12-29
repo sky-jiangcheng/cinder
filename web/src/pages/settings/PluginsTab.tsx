@@ -5,6 +5,7 @@ import {
   updateConfig, type SourceStatus, type ImportPreview,
 } from '../../api/client'
 import CodeText from '../../components/CodeText'
+import SkillsSection from './SkillsSection'
 
 // Imported as `css`, not the usual `s`: this file maps sources.map((s) => ...), which
 // would shadow the module object inside the callback.
@@ -394,6 +395,8 @@ export default function PluginsTab({ initialAutoImport, initialClaudeCapture, in
           </div>
         </div>
       </section>
+
+      <SkillsSection showMessage={showMessage} />
     </div>
   )
 }

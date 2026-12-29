@@ -47,6 +47,10 @@ type Service struct {
 	// set only by tests, for the same reason as backupDir.
 	liveDbPath string
 
+	// skillsDir overrides where imported skill packages are unpacked. Empty at
+	// runtime — the platform data dir is used — and set only by tests.
+	skillsDir string
+
 	// Audit owns the ADR-0030 audit/review plugin: the declared surface, the
 	// optional single-writer forwarder (ADR-0058) and every audit row. The
 	// recorder holds its own state, so the service no longer carries the
@@ -166,6 +170,7 @@ func NewWithDeps(database *sql.DB, provider git.Provider, runtime *pluginruntime
 	s.registerDashboardTools(s.toolRegistry)
 	s.registerDashboardToolsExtra(s.toolRegistry)
 	s.registerCodeTools(s.toolRegistry)
+	s.registerSkillTools(s.toolRegistry)
 	// Every finished download is written to disk, so a bundle the user
 	// downloaded stays reachable after a restart (update_state.go). The hook
 	// itself is installed when a download STARTS: it carries the state file's

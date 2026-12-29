@@ -47,7 +47,7 @@ describe('first-run guide', () => {
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.next' }))
     expect(screen.getByText('onboarding.startTitle')).toBeTruthy()
     expect(localStorage.getItem(ONBOARD_SCENARIO_KEY)).toBe('code')
-    expect(screen.getByRole('link', { name: /onboarding.action.scan/ }).getAttribute('href')).toBe('/settings?tab=scan')
+    expect(screen.getByRole('link', { name: /onboarding.action.scan/ }).getAttribute('href')).toBe('/settings?tab=workspace')
 
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.done' }))
     expect(screen.queryByRole('dialog')).toBeNull()
@@ -79,7 +79,7 @@ describe('first-run guide', () => {
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.next' }))
     expect(await screen.findByText('onboarding.aiMissing')).toBeTruthy()
     await waitFor(() => {
-      expect(screen.getByRole('link', { name: 'onboarding.aiConfigure' }).getAttribute('href')).toBe('/settings?tab=ai')
+      expect(screen.getByRole('link', { name: 'onboarding.aiConfigure' }).getAttribute('href')).toBe('/settings?tab=model')
     })
   })
 })

@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
+import { getCurrentLanguage, setLanguage } from '../../i18n'
 import {
   applyDensity,
   applyPalette,
@@ -37,6 +38,11 @@ const DENSITY_OPTIONS: { value: Density; labelKey: string; descKey: string }[] =
   { value: 'compact', labelKey: 'settings.densities.compact', descKey: 'settings.densities.compactDesc' },
 ]
 
+const LANGUAGE_OPTIONS: { value: string; labelKey: string; glyph: string; descKey: string }[] = [
+  { value: 'zh-CN', labelKey: 'settings.languageZh', glyph: 'ZH', descKey: 'settings.languageDesc' },
+  { value: 'en', labelKey: 'settings.languageEn', glyph: 'EN', descKey: 'settings.languageDesc' },
+]
+
 /**
  * A miniature of the app drawn in one palette × mode combination.
  *
@@ -60,6 +66,7 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
   const { t } = useTranslation()
   const [palette, setPalette] = useState<Palette>(getStoredPalette)
   const [density, setDensity] = useState<Density>(getStoredDensity)
+  const [language, setLanguageState] = useState(getCurrentLanguage)
 
   const handleModeChange = (mode: ThemeMode) => {
     onThemeChange(mode)
@@ -80,6 +87,12 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
     storeDensity(next)
     applyDensity(next)
     showMessage(t('settings.themeApplied'))
+  }
+
+  const handleLanguageChange = (next: string) => {
+    setLanguage(next)
+    setLanguageState(next)
+    showMessage(t('settings.languageApplied'))
   }
 
   return (
@@ -157,6 +170,27 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
               <span />
               <span />
               <span />
+            </div>
+            <div className={s.info}>
+              <span className={s.label}>{t(opt.labelKey)}</span>
+              <span className={s.desc}>{t(opt.descKey)}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <h3 className={s.groupTitle}>{t('settings.languageTitle')}</h3>
+      <p className={s.groupDesc}>{t('settings.languageDesc')}</p>
+      <div className={s.options} role="group" aria-label={t('settings.languageTitle')}>
+        {LANGUAGE_OPTIONS.map(opt => (
+          <button
+            key={opt.value}
+            className={language === opt.value ? `${s.option} ${s.optionActive}` : s.option}
+            aria-pressed={language === opt.value}
+            onClick={() => handleLanguageChange(opt.value)}
+          >
+            <div className={s.swatchSlot}>
+              <span className={s.langGlyph} aria-hidden="true">{opt.glyph}</span>
             </div>
             <div className={s.info}>
               <span className={s.label}>{t(opt.labelKey)}</span>

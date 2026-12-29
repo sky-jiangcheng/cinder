@@ -1,9 +1,114 @@
-.body {
+/* Inbox uses the same two-column section structure as Settings (ADR-0089):
+   a sticky 196px vertical list on the left, the selected queue on the right.
+   Todos and the approval queue are worked in place — no detour to the
+   dashboard's project detail. */
+
+.layout {
+  display: flex;
+  gap: 28px;
+  align-items: flex-start;
+}
+
+.navColumn {
+  flex: none;
+  width: 196px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  position: sticky;
+  top: 0;
+}
+
+.nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.navItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--row-h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-subhead);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.navItem:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.navItem[aria-selected='true'] {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.navItem:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.navLinks {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.navGroupLabel {
+  padding: 0 10px 4px;
+  font-size: 11px;
+  color: var(--text-tertiary);
+}
+
+.navLink {
+  text-decoration: none;
+}
+
+.navCount {
+  margin-left: auto;
+  min-width: 20px;
+  text-align: center;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.panel {
+  flex: 1;
+  min-width: 0;
+  max-width: var(--form-max);
   display: flex;
   flex-direction: column;
   gap: 12px;
-  width: 100%;
-  max-width: var(--form-max);
+}
+
+.panelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panelHeadActions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
 }
 
 .summary {
@@ -15,111 +120,310 @@
 .failed {
   font-size: 13px;
   color: var(--warning);
-  margin: 0 0 8px;
+  margin: 0;
 }
 
-.list {
-  list-style: none;
-  margin: 0;
+.empty {
+  padding: 20px;
+  font-size: 13px;
+  color: var(--text-tertiary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.refresh,
+.settingsLink {
+  border: none;
+  background: none;
   padding: 0;
-  /* One sheet with rules between rows, not five floating cards. Five 1px
-     outlined boxes with 8px gaps read as five buttons competing for a click;
-     a single surface with hairline dividers reads as one queue. */
+  font: inherit;
+  font-size: 12px;
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.refresh:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.group {
   background: var(--bg-secondary);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
-.row + .row {
-  border-top: 1px solid var(--border-subtle);
-}
-
-.row a {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 16px;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-primary);
-  text-decoration: none;
-  transition: background var(--transition-fast);
-}
-
-.row a:hover {
-  background: var(--bg-hover);
-}
-
-/* The todo row is an expander, not a jump: there is no global todo page, so
-   the projects themselves are the only destinations that can act on a todo. */
-.rowButton {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 13px 16px;
-  border: none;
-  border-radius: 0;
-  background: transparent;
-  color: var(--text-primary);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--transition-fast);
-}
-
-.rowButton:hover {
-  background: var(--bg-hover);
-}
-
-.buttonEnd {
+.groupTitle {
   display: flex;
   align-items: center;
   gap: 8px;
+  margin: 0;
+  padding: 10px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  border-bottom: 1px solid var(--border-subtle);
 }
 
-.subList {
+.todoList,
+.reviewList {
   list-style: none;
   margin: 0;
-  padding: 0 16px 12px 32px;
-  display: grid;
-  gap: 4px;
+  padding: 0;
 }
 
-.subList a {
+.todoAdd {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+}
+
+.todoAdd .form-input {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.todoAdd select.form-input {
+  flex: none;
+  width: 160px;
+}
+
+.todoRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.todoRow:hover {
+  background: var(--bg-hover);
+}
+
+.todoCompleted .todoTitle {
+  color: var(--text-tertiary);
+  text-decoration: line-through;
+}
+
+.rowLast {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.todoTitle {
+  flex: 1;
+  min-width: 0;
+}
+
+.rowActions {
+  display: flex;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+/* Cards shared by merge / jobs / code review tabs: one sheet with rules,
+   matching the approval and todo lists above. */
+.cardList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+
+.cardItem {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 7px 10px;
-  border: none;
-  border-radius: var(--radius-sm);
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-  text-decoration: none;
+  padding: 12px 14px;
+  font-size: 13px;
 }
 
-.subList a:hover {
-  background: var(--bg-active);
+.cardItem + .cardItem {
+  border-top: 1px solid var(--border-subtle);
 }
 
-.subEmpty {
-  padding: 8px 12px;
+.cardMain {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.cardTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardMeta {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.cardNote {
+  margin: 0;
   font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.cardError {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warning);
+}
+
+.statusTag,
+.severityTag {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--bg-tertiary);
+  color: var(--text-secondary);
+}
+
+.status_failed,
+.severity_high {
+  background: var(--danger-soft, rgba(220, 80, 80, 0.14));
+  color: var(--danger, #d9534f);
+}
+
+.status_running,
+.status_queued,
+.severity_medium {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.status_completed,
+.severity_low {
+  background: var(--success-soft);
+  color: var(--success);
+}
+
+.mergeDirection {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-mono);
+}
+
+.severityFilter {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.severityFilter button {
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  border-radius: var(--radius-sm);
+  padding: 3px 9px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.severityFilter .severityActive {
+  background: var(--bg-selected);
+  color: var(--text-primary);
+}
+
+.findingList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.findingRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  font-size: 12px;
+}
+
+.findingRow + .findingRow {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.findingRule {
+  font-family: var(--font-mono);
+  color: var(--text-primary);
+}
+
+.findingMeta {
+  color: var(--text-tertiary);
+  margin-left: auto;
+}
+
+.reviewItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--bg-secondary);
+}
+
+.reviewItem:first-child {
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+}
+
+.reviewItem:last-child {
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.reviewInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.reviewMeta {
+  font-size: 11px;
   color: var(--text-tertiary);
 }
 
-.count {
-  min-width: 28px;
-  text-align: center;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
+.reviewActions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 900px) {
+  .layout {
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .navColumn {
+    position: static;
+    width: 100%;
+  }
 }

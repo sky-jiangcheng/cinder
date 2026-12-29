@@ -8,14 +8,13 @@ import ErrorBanner from '../components/ErrorBanner'
 import Icon from '../components/Icon'
 import NoteSection from '../components/NoteSection'
 import PageShell from '../components/PageShell'
-import TodoSection from '../components/TodoSection'
 import { useProjectDetail } from '../hooks/useProjectDetail'
 import { copyText } from '../utils/clipboard'
 import { getAgentInstructionsStatus, installAgentInstructions } from '../api/endpoints'
 import type { AgentInstructionsStatus as AgentInstructionsStatusData } from '../api/types'
 import s from './ProjectDetail.module.css'
 
-const TAB_KEYS = ['overview', 'commits', 'notes', 'todos'] as const
+const TAB_KEYS = ['overview', 'commits', 'notes'] as const
 type DetailTab = typeof TAB_KEYS[number]
 
 function ProjectDetailPage() {
@@ -38,6 +37,10 @@ function ProjectDetailPage() {
   // Derive the tab from the URL so a back/forward or another deep link switches
   // it without a stale local copy. A ?noteId= link opens on notes.
   const rawTab = searchParams.get('tab')
+  // Todos moved to the Inbox (ADR-0091); old deep links redirect there.
+  useEffect(() => {
+    if (rawTab === 'todos') navigate(`/inbox?tab=todos&project=${id}`, { replace: true })
+  }, [rawTab, id, navigate])
   const tab: DetailTab =
     rawTab === 'repos' ? 'commits'
     : rawTab && TAB_KEYS.includes(rawTab as DetailTab) ? (rawTab as DetailTab)
@@ -418,14 +421,6 @@ function ProjectDetailPage() {
              saved there. */
           <div className={s.gridColumn}>
             <NoteSection key={`notes-${id}`} projectId={Number(id)} autoNew={searchParams.get('newNote') === '1'} focusNoteId={focusNoteId} />
-          </div>
-        )}
-
-        {tab === 'todos' && (
-          /* Same column as notes: a checklist whose checkbox and delete button
-             sit 1100px apart is a checklist nobody scans. */
-          <div className={s.readingColumn}>
-            <TodoSection key={`todos-${id}`} projectId={Number(id)} />
           </div>
         )}
       </div>

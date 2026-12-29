@@ -53,12 +53,11 @@ function load<T>(run: () => Promise<T>, onValue: (value: T) => void, onFailure: 
 /** Same landing rule as the inline knowledge cards in HomeKnowledgeAssistant. */
 function cardHref(item: EvidenceItem): string {
   if (item.type === 'page') return `/wiki/${item.id}`
-  // A note reads on its own page (ADR-0078). A todo has no per-row address —
-  // ProjectDetail only focuses ?noteId= — so it keeps landing on the project's
-  // todos tab.
+  // A note reads on its own page (ADR-0078). A todo lives in the Inbox's
+  // todos tab (ADR-0091), focused on its project via ?project=.
   if (item.type === 'note') return `/note/${item.id}`
   const pid = item.project_id && item.project_id > 0 ? item.project_id : 0
-  return `/project/${pid}?tab=todos`
+  return `/inbox?tab=todos${pid ? `&project=${pid}` : ''}`
 }
 
 // Compact, useful meta under a project name in the rail: counts, not the raw

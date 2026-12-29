@@ -163,7 +163,7 @@ describe('askAIWithEvidenceStream (browser/standalone, SSE)', () => {
 
     expect(fetchMock).toHaveBeenCalledWith('/api/ai/ask-stream', expect.objectContaining({
       method: 'POST',
-      body: JSON.stringify({ project_id: 9, question: 'how does this work?', history: [] }),
+      body: JSON.stringify({ project_id: 9, question: 'how does this work?', history: [], skill_name: '' }),
     }))
     expect(deltas.join('')).toBe('你好')
     expect(done).toEqual({ reply: '你好', truncated: false })
@@ -212,6 +212,25 @@ describe('askAIWithEvidenceStream (browser/standalone, SSE)', () => {
 })
 
 describe('askAIWithEvidenceStream (Wails)', () => {
+  it('forwards the selected skill name to StartAskStream', async () => {
+    const appMethod = vi.fn().mockResolvedValue({ stream_id: 'ask-skill' })
+      ;(window as unknown as { go: { app: { App: { StartAskStream: typeof appMethod } } } }).go = {
+        app: { App: { StartAskStream: appMethod } },
+      }
+      ;(window as unknown as { runtime: { EventsOn: () => () => void } }).runtime = {
+        EventsOn: () => () => {},
+      }
+    askAIWithEvidenceStream(9, 'q', [], {
+      onDelta: () => {},
+      onToolCall: () => {},
+      onToolResult: () => {},
+      onDone: () => {},
+      onError: () => {},
+    }, 'demo-skill')
+    await new Promise((r) => setTimeout(r, 0))
+    expect(appMethod).toHaveBeenCalledWith(9, 'q', [], 'demo-skill')
+  })
+
   it('replays backend events tagged with the stream id', async () => {
     // The binding resolves with a stream id; the runtime then delivers events.
     const appMethod = vi.fn().mockResolvedValue({ stream_id: 'ask-123' })
@@ -246,7 +265,7 @@ describe('askAIWithEvidenceStream (Wails)', () => {
         listener!({ stream_id: 'ask-123', done: true, reply: '归来', evidence: { items: [], dropped: 0, elapsed_ms: 0, truncated: false }, truncated: false })
       }, 0)
     })
-    expect(appMethod).toHaveBeenCalledWith(9, 'q', [])
+    expect(appMethod).toHaveBeenCalledWith(9, 'q', [], '')
     expect(deltas.join('')).toBe('归来')
     expect(doneReply).toBe('归来')
     expect(errs).toHaveLength(0)

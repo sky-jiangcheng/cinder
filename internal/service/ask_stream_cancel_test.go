@@ -51,7 +51,7 @@ func TestCancelAskStreamClosesTheProviderConnection(t *testing.T) {
 
 	var mu sync.Mutex
 	var events []map[string]any
-	res, err := svc.StartAskStream(context.Background(), 0, "q", nil, func(_ string, payload any) {
+	res, err := svc.StartAskStream(context.Background(), 0, "q", nil, "", func(_ string, payload any) {
 		m, ok := payload.(map[string]any)
 		if !ok {
 			return

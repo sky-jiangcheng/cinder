@@ -1,112 +1,131 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { describe, expect, it, vi, beforeEach, beforeAll } from 'vitest'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
+import i18n from '../i18n'
 import { renderReady } from '../test/renderReady'
 
-// Partial mock: only the five queues the inbox counts. The digest card is
-// mocked out too — it owns a separate workflow and would need its own storage
-// setup for no benefit to a destination test.
 vi.mock('../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../api/client')>()
   return {
     ...actual,
     getTodoCounts: vi.fn(),
     getProjects: vi.fn(),
+    listTodos: vi.fn(),
+    createTodo: vi.fn(),
+    toggleTodo: vi.fn(),
+    deleteTodo: vi.fn(),
+    reorderTodos: vi.fn(),
     listPendingWikiPages: vi.fn(),
+    approveWikiPage: vi.fn(),
+    rejectWikiPage: vi.fn(),
     findMergeCandidates: vi.fn(),
+    mergeWikiPages: vi.fn(),
     listCompileJobs: vi.fn(),
+    cancelCompileJob: vi.fn(),
+    startCompileJob: vi.fn(),
+    startLintJob: vi.fn(),
     latestReviewReport: vi.fn(),
   }
 })
 
-// The labels come back as their own keys, so the assertions read as
-// "this count goes there" rather than as translation assertions.
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key,
-  }),
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  return { ...actual, useTranslation: () => ({ t: (key: string) => key }) }
+})
+
+vi.mock('../components/WeeklyDigest', () => ({
+  default: () => null,
 }))
 
-vi.mock('../components/WeeklyDigest', () => ({ default: () => null }))
-
 import {
-  findMergeCandidates, getProjects, getTodoCounts, latestReviewReport, listCompileJobs,
-  listPendingWikiPages, type MergeCandidateReport, type Project, type ReviewSnapshot,
+  getTodoCounts, getProjects, listTodos, toggleTodo,
+  listPendingWikiPages, approveWikiPage, findMergeCandidates,
+  listCompileJobs, latestReviewReport,
+  type WikiPendingPage,
 } from '../api/client'
 import Inbox from './Inbox'
 
-const mockTodos = vi.mocked(getTodoCounts)
-const mockProjects = vi.mocked(getProjects)
-const mockPending = vi.mocked(listPendingWikiPages)
-const mockMerge = vi.mocked(findMergeCandidates)
-const mockJobs = vi.mocked(listCompileJobs)
-const mockReport = vi.mocked(latestReviewReport)
+const renderInbox = (route = '/inbox') =>
+  renderReady(<Inbox />, { initialEntries: [route] })
 
-// The review page is one route with five queues: the ?view= parameter is the
-// only thing that distinguishes them. A bare "/review" means "pending", so
-// these hrefs are the contract this test protects.
-const DESTINATIONS: Array<[string, string]> = [
-  ['pending', '/review'],
-  ['merge', '/review?view=merge'],
-  ['jobs', '/review?view=jobs'],
-  ['code', '/code-review'],
-]
+beforeAll(() => { i18n.changeLanguage('zh-CN') })
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(getTodoCounts).mockResolvedValue([{ project_id: 3, count: 1, total: 1 }])
+  vi.mocked(getProjects).mockResolvedValue([{ id: 3, name: 'CBiMoney' } as never])
+  vi.mocked(listTodos).mockResolvedValue([
+    { id: 7, project_id: 3, title: '修一下 CI', completed: false, priority: 0, sort_order: 0,
+      created_at: '', updated_at: '' },
+  ])
+  vi.mocked(toggleTodo).mockResolvedValue(undefined)
+  vi.mocked(listPendingWikiPages).mockResolvedValue([])
+  vi.mocked(approveWikiPage).mockResolvedValue(undefined)
+  vi.mocked(findMergeCandidates).mockResolvedValue({ candidates: [] } as never)
+  vi.mocked(listCompileJobs).mockResolvedValue([])
+  vi.mocked(latestReviewReport).mockResolvedValue({ findings: [] } as never)
+})
 
-// A row link's accessible name is its label followed by the count ("pending 0").
-// Matching on that name — rather than on a DOM ancestor — is what keeps the
-// assertion honest about WHICH count links WHERE, and it stays clear of direct
-// node access. The pattern is anchored so a future nav link such as "Code
-// review" cannot satisfy the "code" row.
-const linkNamed = (label: string) => new RegExp(`^${label}\\s*\\d*$`)
-
-describe('Inbox — a count links to the queue it counts', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    mockTodos.mockResolvedValue([
-      { project_id: 4, count: 2, total: 2 },
-      { project_id: 9, count: 1, total: 1 },
+describe('Inbox — settings-style two-column action surface (ADR-0091)', () => {
+  it('shows five in-place tabs and works todos without linking to project detail', async () => {
+    renderInbox()
+    const tabs = await screen.findAllByRole('tab')
+    expect(tabs.map(x => x.textContent)).toEqual([
+      'inbox.todosTab1', 'inbox.reviewTab0', 'inbox.mergeTab0', 'inbox.jobsTab0', 'inbox.codeTab0',
     ])
-    mockProjects.mockResolvedValue([
-      { id: 4, name: 'Alpha' },
-      { id: 9, name: 'Beta' },
-    ] as Project[])
-    mockPending.mockResolvedValue([])
-    mockMerge.mockResolvedValue({ candidates: [] } as unknown as MergeCandidateReport)
-    mockJobs.mockResolvedValue([])
-    mockReport.mockResolvedValue({ findings: [] } as unknown as ReviewSnapshot)
+    expect(await screen.findByText('修一下 CI')).toBeTruthy()
+    expect(screen.queryByRole('link', { name: /CBiMoney/ })).toBeNull()
+    expect(screen.getByPlaceholderText('todo.addPlaceholder')).toBeTruthy()
+    fireEvent.click(screen.getByRole('checkbox'))
+    await waitFor(() => expect(toggleTodo).toHaveBeenCalledWith(7))
   })
 
-  it('deep-links merge suggestions and failed jobs past the pending tab', async () => {
-    await renderReady(<Inbox />)
-    for (const [label, href] of DESTINATIONS) {
-      const link = await screen.findByRole('link', { name: linkNamed(label) })
-      expect(link.getAttribute('href')).toBe(href)
-    }
+  it('collects the approval queue into the Review tab', async () => {
+    vi.mocked(listPendingWikiPages).mockResolvedValue([{
+      page: { id: 11, project_id: 3, title: '待审知识页', slug: 's', content: '', status: 'pending',
+        created_at: '', updated_at: '' },
+    } as unknown as WikiPendingPage])
+    renderInbox()
+    fireEvent.click(await screen.findByRole('tab', { name: /inbox.reviewTab/ }))
+    expect(await screen.findByText('待审知识页')).toBeTruthy()
+    fireEvent.click(screen.getByText('inbox.approve'))
+    await waitFor(() => expect(approveWikiPage).toHaveBeenCalledWith(11))
   })
 
-  it('expands todos into one link per project, not a dashboard detour', async () => {
-    await renderReady(<Inbox />)
-    const toggle = await screen.findByRole('button', { name: /todos/ })
-    // No global todo route exists: a jump here would land on an unrelated
-    // landing page. The row has to open the projects that own the todos.
-    expect(toggle.getAttribute('aria-expanded')).toBe('false')
-    fireEvent.click(toggle)
-    expect(toggle.getAttribute('aria-expanded')).toBe('true')
-    // Each project line is a link to that project's todos tab; the project
-    // name is the link's accessible-name prefix, the count follows it.
-    const alpha = await screen.findByRole('link', { name: linkNamed('Alpha') })
-    const beta = await screen.findByRole('link', { name: linkNamed('Beta') })
-    expect(alpha.getAttribute('href')).toBe('/project/4?tab=todos')
-    expect(beta.getAttribute('href')).toBe('/project/9?tab=todos')
+  it('keeps merge suggestions and failed jobs as in-place tabs with full-workflow links', async () => {
+    vi.mocked(findMergeCandidates).mockResolvedValue({
+      candidates: [{ loser_id: 1, loser_slug: 'old', winner_id: 2, winner_slug: 'new',
+        score: 0.9, signals: ['title-overlap'], shared_notes: 2, project_id: 3 }],
+    } as never)
+    vi.mocked(listCompileJobs).mockResolvedValue([
+      { id: 9, project_id: 3, status: 'failed', kind: 'compile', error: 'interrupted_by_restart',
+        notes_total: 8, notes_done: 2 } as never,
+    ])
+    renderInbox()
+    fireEvent.click(await screen.findByRole('tab', { name: /inbox.mergeTab/ }))
+    expect(await screen.findByText('old')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'inbox.mergeOpenFull' }).getAttribute('href')).toBe('/review?view=merge')
+
+    fireEvent.click(screen.getByRole('tab', { name: /inbox.jobsTab/ }))
+    expect(await screen.findByText('review.error')).toBeTruthy()
+    expect(screen.getByText('review.retryJob')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'inbox.jobsOpenFull' }).getAttribute('href')).toBe('/review?view=jobs')
+  })
+
+  it('renders code review findings grouped by file in the code tab', async () => {
+    vi.mocked(latestReviewReport).mockResolvedValue({
+      findings: [{ id: 5, repo_path: '/repo', file_path: 'a.go', line: 12, rule: 'nil-deref',
+        severity: 'high', verdict: 'unverified' }],
+    } as never)
+    renderInbox()
+    fireEvent.click(await screen.findByRole('tab', { name: /inbox.codeTab/ }))
+    expect(await screen.findByText('a.go')).toBeTruthy()
+    expect(screen.getByText('nil-deref')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'inbox.codeOpenFull' }).getAttribute('href')).toBe('/code-review')
   })
 
   it('says the counts are not reliable when a queue cannot be read', async () => {
-    mockPending.mockRejectedValueOnce(new Error('binding unavailable'))
-    await renderReady(<Inbox />)
-    // The page exists to answer "what needs a decision", and "nothing" is the
-    // one wrong answer it can give. A dead binding still renders its row, but
-    // the page has to say the number is a guess rather than present the zero.
-    expect(await screen.findByText(/读取失败/)).toBeTruthy()
-    expect(screen.getByRole('link', { name: linkNamed('pending') })).toBeTruthy()
+    vi.mocked(listPendingWikiPages).mockRejectedValue(new Error('boom'))
+    renderInbox()
+    expect(await screen.findByText('inbox.unreadable')).toBeTruthy()
   })
 })

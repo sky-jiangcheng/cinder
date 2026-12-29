@@ -806,7 +806,7 @@ func (a *App) AskAI(projectID int64, question string) (string, error) {
 // evidence it used, so the panel can render refs and offer 存为页面. AskAI stays
 // as the plain path (and as the no-evidence fallback inside this one).
 func (a *App) AskAIWithEvidence(projectID int64, question string) (*service.EvidenceAnswer, error) {
-	return a.svc.AskAIWithEvidence(context.Background(), projectID, question, service.DefaultEvidenceBudget, nil)
+	return a.svc.AskAIWithEvidence(context.Background(), projectID, question, service.DefaultEvidenceBudget, nil, "")
 }
 
 // GetReviewConfig returns the daily-review settings (ADR-0053 D5).
@@ -916,8 +916,8 @@ type AskStreamResult = service.AskStreamResult
 // the backend remembers because the panel is the one holding the conversation:
 // the same questions reopened from local storage must continue the same way,
 // and a second window must not inherit the first one's context.
-func (a *App) StartAskStream(projectID int64, question string, history []service.AskTurn) (*AskStreamResult, error) {
-	return a.svc.StartAskStream(a.ctx, projectID, question, history, a.emitEvent)
+func (a *App) StartAskStream(projectID int64, question string, history []service.AskTurn, skillName string) (*AskStreamResult, error) {
+	return a.svc.StartAskStream(a.ctx, projectID, question, history, skillName, a.emitEvent)
 }
 
 // CancelAskStream stops an in-flight StartAskStream by the id it returned.
@@ -1333,4 +1333,37 @@ func (a *App) IntegrityReport() *integrity.Report {
 // deliberately desktop-only; the vote only retunes future retrieval ranking.
 func (a *App) RecordAnswerFeedback(question, answer string, vote int, refs []string) error {
 	return a.svc.RecordAnswerFeedback(question, answer, vote, refs)
+}
+
+// ImportSkillZip opens the desktop file dialog and imports the chosen skill
+// package. Cancelling the dialog returns (nil, nil). S1 imports and reads only:
+// no script execution is exposed here.
+func (a *App) ImportSkillZip() (*db.SkillRecord, error) {
+	if a.picker == nil || a.ctx == nil {
+		return nil, fmt.Errorf("skill import requires the desktop file dialog")
+	}
+	zipPath, err := a.picker(a.ctx, "选择技能包 zip", "Zip 文件 (*.zip)")
+	if err != nil || zipPath == "" {
+		return nil, err
+	}
+	rec, err := a.svc.ImportSkillZip(zipPath)
+	if err != nil {
+		return nil, err
+	}
+	return &rec, nil
+}
+
+// ListSkills returns imported skill metadata.
+func (a *App) ListSkills(enabledOnly bool) ([]db.SkillRecord, error) {
+	return a.svc.ListSkills(enabledOnly)
+}
+
+// ToggleSkill enables or disables one imported skill package.
+func (a *App) ToggleSkill(name string, enabled bool) error {
+	return a.svc.ToggleSkill(name, enabled)
+}
+
+// UninstallSkill removes an imported skill's metadata and assets.
+func (a *App) UninstallSkill(name string) error {
+	return a.svc.UninstallSkill(name)
 }

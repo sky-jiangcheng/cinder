@@ -38,10 +38,20 @@ export const NAV_ENTRIES: NavEntry[] = [
   { to: '/inbox', labelKey: 'nav.inbox', titleKey: 'inbox.title', icon: 'layers', group: 'workspace', active: p => p.startsWith('/inbox') },
   { to: '/dashboard', labelKey: 'nav.dashboard', icon: 'grid', group: 'workspace', active: p => p.startsWith('/dashboard') || p.startsWith('/project') },
   { to: '/knowledge', labelKey: 'nav.knowledge', icon: 'book', group: 'workspace', active: p => p.startsWith('/knowledge') || p.startsWith('/wiki') },
+]
+
+// The three secondary destinations are no longer top-level rows in the rail
+// (ADR-0089): the rail foot is one direct Settings link, Review lives in the
+// Inbox's Review tab, Code Review is linked from Settings' left list. These
+// entries stay here so entryForPath can still resolve top-bar titles and deep
+// links (/settings, /review, /code-review) keep working.
+export const SYSTEM_ENTRIES: NavEntry[] = [
+  { to: '/settings', labelKey: 'nav.settings', icon: 'settings', group: 'system', active: p => p.startsWith('/settings') },
   { to: '/review', labelKey: 'nav.review', icon: 'check', group: 'review', active: p => p.startsWith('/review') },
   { to: '/code-review', labelKey: 'nav.codeReview', icon: 'shield', group: 'review', active: p => p.startsWith('/code-review') },
-  { to: '/settings', labelKey: 'nav.settings', icon: 'settings', group: 'system', active: p => p.startsWith('/settings') },
 ]
+
+const ALL_ENTRIES = [...NAV_ENTRIES, ...SYSTEM_ENTRIES]
 
 /**
  * The entry a path belongs to.
@@ -51,5 +61,5 @@ export const NAV_ENTRIES: NavEntry[] = [
  * answer anything.
  */
 export function entryForPath(pathname: string): NavEntry {
-  return NAV_ENTRIES.find(e => e.active(pathname)) ?? NAV_ENTRIES[0]
+  return ALL_ENTRIES.find(e => e.active(pathname)) ?? NAV_ENTRIES[0]
 }

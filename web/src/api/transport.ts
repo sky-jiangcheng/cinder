@@ -209,15 +209,16 @@ function wailAskStream(
   projectId: number,
   question: string,
   history: AskHistoryTurn[],
+  skillName: string,
   handlers: AskStreamHandlers,
 ): () => void {
   let disposed = false
   let off: (() => void) | null = null
   let streamID: string | null = null
-  // Three positional arguments, not a request object: the Wails binding for
-  // StartAskStream takes (projectID, question, history), and a wrapper that
-  // reshapes it here would be a second contract to keep in step.
-  wail<{ stream_id: string }>('StartAskStream', projectId, question, history)
+  // Positional arguments, not a request object: the Wails binding for
+  // StartAskStream takes (projectID, question, history, skillName), and a
+  // wrapper that reshapes it here would be a second contract to keep in step.
+  wail<{ stream_id: string }>('StartAskStream', projectId, question, history, skillName)
     .then(({ stream_id }) => {
       streamID = stream_id
       if (disposed) {
@@ -292,13 +293,14 @@ function httpAskStream(
   projectId: number,
   question: string,
   history: AskHistoryTurn[],
+  skillName: string,
   handlers: AskStreamHandlers,
 ): () => void {
   const ctrl = new AbortController()
   fetch(`${BASE}/ai/ask-stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ project_id: projectId, question, history }),
+    body: JSON.stringify({ project_id: projectId, question, history, skill_name: skillName }),
     signal: ctrl.signal,
   })
     .then(async (res) => {
@@ -363,9 +365,10 @@ export function askAIWithEvidenceStream(
   question: string,
   history: AskHistoryTurn[],
   handlers: AskStreamHandlers,
+  skillName = '',
 ): () => void {
-  if (isWails()) return wailAskStream(projectId, question, history, handlers)
-  return httpAskStream(projectId, question, history, handlers)
+  if (isWails()) return wailAskStream(projectId, question, history, skillName, handlers)
+  return httpAskStream(projectId, question, history, skillName, handlers)
 }
 
 // --- Wails runtime events -----------------------------------------------------

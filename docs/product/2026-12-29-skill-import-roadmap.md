@@ -1,0 +1,59 @@
+# Cinder 桌面导入外部 zip Skill 并由 Cinder 自执行 —— 分阶段路线图
+
+> 状态：S1 已落地（2026-12-29，ADR-0092）；S2 / S3 仍为规划，待真实 zip 到手后逐项 opt-in
+> 范围：仅 Cinder 仓库。目标是把 `codex-security-review` 这类标准 Agent Skills 包（`SKILL.md` 的 YAML frontmatter + 正文 + 相对路径的 `scripts/`、`references/`）导入桌面，在 Cinder 对话台内跑通「读清单 → 用户确认 → 审查 → 报告」。
+> 方向决策：由 **Cinder 自己运行**导入的 Skill，而不是导入后分发给其他 Agent 运行。
+
+## 贯穿边界
+
+- 新增工具全部**服务内部注册，不进 MCP 面**（延续 ADR-0079 的代码读取工具边界）。
+- frontmatter 里的 `allowed-tools` 只是写给模型的说明，**不是沙箱**；权限全部在 Go binding 层强制。
+- 解包 / 脚本执行 / git 更新 / 报告写盘四件事**各自独立 opt-in**，不与「导入成功」绑定。
+- 不碰用户业务工作树：禁止 `reset --hard` / `clean -fd`；审查期间不改业务源码。
+
+---
+
+## S1 · 导入与装载（零执行权限）✅ 已落地（2026-12-29，ADR-0092）
+
+| # | Todo | 验收标准 |
+|---|---|---|
+| 1 | `internal/db/skills.go` 元数据表 + `~/Library/Application Support/Cinder/skills/<name>/` 资产目录 | SQLite 只存元数据，文件不进库，延续现有分层 |
+| 2 | Wails `runtime.OpenFileDialog` 选 zip + 安全解包：防 zip-slip（绝对路径 / `..` / 符号链接）、文件数与解压体积上限、后缀白名单（`.md/.py/.json/.yaml/.csv/.html/.txt`，禁 `.sh/.exe/.dylib`）、frontmatter `name` 与顶层目录一致、记录 SHA256 | 恶意/畸形 zip 被拒且有明确报错，导入可追溯可升级 |
+| 3 | `ImportSkillZip` / `ListSkills` / `ToggleSkill` / `UninstallSkill` Wails 绑定（1–3 行委托 `internal/service`） | 导入、启停、卸载闭环 |
+| 4 | 设置页「记忆与集成」下新增「技能包」区块（保持 ADR-0090 的 7 项结构不膨胀） | 可见已导入包、版本、启用状态、卸载入口 |
+| 5 | 对话台「选用技能」chip + `evidenceMessagesWithPrefetch` 渐进注入（`name + description` 常驻，选中才注入 `SKILL.md`，相对链接改写为包内路径说明） | 不把几百行清单常驻 prompt，符合目标 skill「按需加载参考、不无差别加载」的要求 |
+| 6 | 服务内部工具 `skill_list_files` / `skill_read_file`（限包根目录内、大小封顶、越界拒绝） | 能按需读 `references/*.md`，**无任何脚本执行** |
+
+**S1 完成态**：导入这份 zip 后，Cinder 能列出 `SKILL.md`、`scripts/`、`references/`；对话台选中后能按它的方法论问答、按需读参考文档；零执行风险。
+
+**落地记录（2026-12-29）**：schema v36 `skills` 表 + `<dataDir>/skills/<name>/`（冻结标识 `repotory` 目录，不新造 `Cinder` 目录）；`Picker` 注入延续 `WithEmitter` / `WithOpener`，`internal/app` 不 import Wails runtime；四条绑定全部 `SurfaceDesktopOnly`，无 MCP 工具与 `CoreVersion` 变更；`skill_list_files` / `skill_read_file` 仅服务内部注册。验证：`go test ./...`、前端 85 文件 675 例 + build + lint、8 个门禁脚本全绿。
+
+---
+
+## S2 · 受限脚本 + 用户确认闸门
+
+| # | Todo | 验收标准 |
+|---|---|---|
+| 7 | `skill_run_script`：默认关闭、逐 skill opt-in；`exec.Command` 直调 `python3` + 脚本绝对路径 + 参数切片（不经 shell）、cwd 锁在 skill 根、超时与输出上限、最小环境变量（**不继承 AI API Key**）、审计日志 | `python scripts/branch_plan.py --project pay` 能真实跑出项目行与工作簿 SHA256 |
+| 8 | `ConfirmSkillPlan` UI 审批卡：项目 / 仓库路径 / 清单分支 vs 实际分支差异 / 拟审分支 / 是否拉取 / 工作区状态 / 保存方式；未确认前只许只读清单脚本，禁止 git 与源码审查 | 对应该 SKILL 第一节「不可跳过的用户确认」硬要求；交互语言与现有审批闸门同构 |
+| 9 | Cinder 生成 `manifest.json`（工作簿路径与哈希、确认摘要、来源 URL、批准分支、完整提交 SHA、拉取结果、工作区补丁哈希） | 不依赖模型手写，版本可追溯 |
+| 10 | 报告落盘白名单（`index.html / findings.json / coverage.csv / manifest.json`），时间戳独立目录不覆盖历史，敏感值脱敏；机器明细与 HTML 同源 | 对应 SKILL 第六节结束条件 |
+
+**依赖提示**：S2 的参数白名单与清单格式**需拿到真实 zip 后**对着 `scripts/branch_plan.py` 与 `references/` 定，不凭猜实现。
+
+---
+
+## S3 · 受控 git 更新与编排
+
+| # | Todo | 验收标准 |
+|---|---|---|
+| 11 | `internal/core/git` Provider 增受控 `Fetch / Checkout`，默认关闭；只拉确认过的分支、保留本地修改、失败标阻塞不回退 master/main | 守住目标 SKILL 自身红线 |
+| 12 | 跨仓库审查进度（覆盖矩阵 / `coverage.csv` 可视化）与中断恢复 | 大范围可分批，但每批保留总进度 |
+| 13 | 审查报告可选接入收件箱待处理项 | 与现有收件箱体系衔接，不复制写入逻辑 |
+
+---
+
+## 归档约定
+
+- 本规划只记录 Cinder 侧改动；其他项目自身的体验改进各自归其仓库，不在此互相夹带。
+- 每阶段完成后按 Cinder 既有约定补 ADR 与中英 i18n / 门禁验证；阶段开始以真实 zip 到手与 S1 验收为前提。

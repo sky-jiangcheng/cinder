@@ -746,7 +746,7 @@ var askRefPattern = regexp.MustCompile(`\s?\[[PN][0-9]+\]`)
 // streaming claim is "same answer, delivered sooner", which requires identical
 // prompts).
 func (s *Service) evidenceMessages(ctx context.Context, projectID int64, question, ev string, history []AskTurn) []aiclient.Message {
-	return s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev, history, s.prefetchBlock(ctx, projectID, question))
+	return s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev, history, s.prefetchBlock(ctx, projectID, question), "")
 }
 
 // prefetchBlock is the single entry point for the SERVER-side pre-fetches: the
@@ -763,7 +763,7 @@ func (s *Service) prefetchBlock(ctx context.Context, projectID int64, question s
 // a caller that ALSO needs it (the grounding gate in ai_grounding.go) does not run
 // the git sweep twice for one ask. evidenceMessages keeps the old shape for callers
 // - and the tests - that only want the assembled message list.
-func (s *Service) evidenceMessagesWithPrefetch(ctx context.Context, projectID int64, question, ev string, history []AskTurn, prefetch string) []aiclient.Message {
+func (s *Service) evidenceMessagesWithPrefetch(ctx context.Context, projectID int64, question, ev string, history []AskTurn, prefetch, skillName string) []aiclient.Message {
 	// Normalized ONCE, here: the cap and the clipping are prompt budget, and a
 	// caller-supplied 30-turn history is not something each transport should be
 	// trusted to have already trimmed.
@@ -783,7 +783,7 @@ func (s *Service) evidenceMessagesWithPrefetch(ctx context.Context, projectID in
 	// contract matters as much as the list: some providers train models to
 	// emit calls as inline text, which only reaches execution when the model
 	// understands the call→result→continue round-trip.
-	messages = append(messages, aiclient.Message{Role: "system", Content: s.toolHeader() + prefetch + s.contextBlock(ctx, projectID, ev) + historyHeader(history)})
+	messages = append(messages, aiclient.Message{Role: "system", Content: s.toolHeader() + s.skillCatalogBlock() + s.skillBodyBlock(skillName) + prefetch + s.contextBlock(ctx, projectID, ev) + historyHeader(history)})
 	messages = append(messages, historyMessages(history)...)
 	messages = append(messages, aiclient.Message{Role: "user", Content: question})
 	return messages
@@ -933,7 +933,7 @@ func (s *Service) contextBlock(ctx context.Context, projectID int64, ev string) 
 // messages before the new question, which is what makes a follow-up ("and that
 // one?") answerable — retrieval alone only finds what the words match, and the
 // words of a follow-up match nothing.
-func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, question string, budget EvidenceBudget, history []AskTurn) (*EvidenceAnswer, error) {
+func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, question string, budget EvidenceBudget, history []AskTurn, skillName string) (*EvidenceAnswer, error) {
 	question = strings.TrimSpace(question)
 	if question == "" {
 		return nil, fmt.Errorf("question is required")
@@ -944,7 +944,7 @@ func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, questi
 	}
 	ev := s.GatherEvidence(ctx, projectID, question, budget)
 	prefetch := s.prefetchBlock(ctx, projectID, question)
-	messages := s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev.Render(), history, prefetch)
+	messages := s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev.Render(), history, prefetch, skillName)
 
 	rec := newRecordingCaller(s.toolRegistry)
 	reply, finishReason, err := aitools.Ask(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), rec, aiAskTimeout)
@@ -976,6 +976,7 @@ func (s *Service) AskAIWithEvidenceStream(
 	question string,
 	budget EvidenceBudget,
 	history []AskTurn,
+	skillName string,
 	onDelta func(string),
 	onToolCall func(id, name, args string),
 	onToolResult func(id, content string),
@@ -990,7 +991,7 @@ func (s *Service) AskAIWithEvidenceStream(
 	}
 	ev := s.GatherEvidence(ctx, projectID, question, budget)
 	prefetch := s.prefetchBlock(ctx, projectID, question)
-	messages := s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev.Render(), history, prefetch)
+	messages := s.evidenceMessagesWithPrefetch(ctx, projectID, question, ev.Render(), history, prefetch, skillName)
 
 	rec := newRecordingCaller(s.toolRegistry)
 	reply, reason, err := aitools.AskStream(ctx, cfg.provider(), messages, s.toolRegistry.Definitions(), rec, onDelta, onToolCall, onToolResult, aiAskTimeout)
@@ -1035,7 +1036,7 @@ func uiToolResult(content string) string {
 // each time, so a follow-up ("and staging?") reached it with nothing to attach
 // "and" to. The panel now sends the tail it is showing, and this is where it
 // enters the prompt.
-func (s *Service) StartAskStream(ctx context.Context, projectID int64, question string, history []AskTurn, emit func(string, any)) (*AskStreamResult, error) {
+func (s *Service) StartAskStream(ctx context.Context, projectID int64, question string, history []AskTurn, skillName string, emit func(string, any)) (*AskStreamResult, error) {
 	if ctx == nil {
 		ctx = s.bgCtx
 	}
@@ -1080,7 +1081,7 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 			return
 		}
 		ans, err := s.AskAIWithEvidenceStream(
-			streamCtx, projectID, question, DefaultEvidenceBudget, history,
+			streamCtx, projectID, question, DefaultEvidenceBudget, history, skillName,
 			func(delta string) {
 				send(map[string]any{"type": "delta", "delta": delta})
 			},

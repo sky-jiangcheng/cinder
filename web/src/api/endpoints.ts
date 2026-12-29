@@ -49,6 +49,7 @@ import type {
   RepoCommit,
   ScanStatus,
   SearchHit,
+  SkillRecord,
   SourceStatus,
   StatusBarData,
   Summary,
@@ -1387,4 +1388,24 @@ export function exportMemoryPack(): Promise<string> {
 /** Import a pack into one existing project. Content hashes and slugs dedupe. */
 export function importMemoryPack(projectId: number, payload: string): Promise<ImportResult> {
   return call<ImportResult>({ method: 'ImportMemoryPack', args: [projectId, payload] })
+}
+
+/** Open the desktop zip picker and import a skill package. null = cancelled. */
+export function importSkillZip(): Promise<SkillRecord | null> {
+  return call<SkillRecord | null>({ method: 'ImportSkillZip' })
+}
+
+/** List imported skill packages. */
+export function listSkills(enabledOnly = false): Promise<SkillRecord[]> {
+  return call<SkillRecord[]>({ method: 'ListSkills', args: [enabledOnly] })
+}
+
+/** Enable or disable a skill package without deleting its assets. */
+export function toggleSkill(name: string, enabled: boolean): Promise<void> {
+  return call<void>({ method: 'ToggleSkill', args: [name, enabled] })
+}
+
+/** Remove a skill package's metadata and assets. */
+export function uninstallSkill(name: string): Promise<void> {
+  return call<void>({ method: 'UninstallSkill', args: [name] })
 }

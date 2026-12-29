@@ -1227,3 +1227,14 @@ export interface IntegrityReport {
   score: number
   verdict: string
 }
+
+/** Metadata for one imported skill package; assets live on disk, not in SQLite. */
+export interface SkillRecord {
+  name: string
+  description: string
+  version: string
+  sha256: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}

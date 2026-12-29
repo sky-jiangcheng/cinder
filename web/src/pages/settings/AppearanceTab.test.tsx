@@ -2,11 +2,15 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key,
-  }),
-}))
+vi.mock('react-i18next', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('react-i18next')>()
+  return {
+    ...actual,
+    useTranslation: () => ({
+      t: (key: string, opts?: { defaultValue?: string }) => opts?.defaultValue ?? key,
+    }),
+  }
+})
 
 import AppearanceTab from './AppearanceTab'
 
@@ -27,13 +31,25 @@ beforeEach(() => {
 })
 
 describe('AppearanceTab', () => {
-  it('offers palette, mode and density as three separate groups', () => {
+  it('offers palette, mode, density and language as four separate groups', () => {
     renderTab()
     expect(screen.getByText('settings.paletteTitle')).toBeTruthy()
     expect(screen.getByText('settings.modeTitle')).toBeTruthy()
     expect(screen.getByText('settings.densityTitle')).toBeTruthy()
-    // 2 palettes + 3 modes + 2 densities
-    expect(screen.getAllByRole('button')).toHaveLength(7)
+    expect(screen.getByText('settings.languageTitle')).toBeTruthy()
+    // 2 palettes + 3 modes + 2 densities + 2 languages
+    expect(screen.getAllByRole('button')).toHaveLength(9)
+  })
+
+  it('switches the interface language from settings', () => {
+    const { showMessage } = renderTab()
+    fireEvent.click(screen.getByText('settings.languageEn'))
+    expect(localStorage.getItem('repotory-language')).toBe('en')
+    expect(document.documentElement.getAttribute('lang')).toBe('en')
+    expect(showMessage).toHaveBeenCalledWith('settings.languageApplied')
+    // Restore for the remaining cases.
+    fireEvent.click(screen.getByText('settings.languageZh'))
+    expect(localStorage.getItem('repotory-language')).toBe('zh-CN')
   })
 
   it('applies and stores the chosen palette', () => {

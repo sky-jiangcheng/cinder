@@ -93,6 +93,18 @@
   display: flex;
 }
 
+.langGlyph {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .swatch {
   position: relative;
   width: 100%;

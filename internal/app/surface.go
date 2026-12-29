@@ -235,6 +235,12 @@ var bindingSurfaces = map[string]BindingSurface{
 	"ListSessionLogTimeline":     {SurfaceDesktopOnly, "", "knowledge page's timeline view over imported session logs (kind=log); the same reader shape as ListHandoffTimeline and no agent capability either"},
 	"RebuildEmbeddings":          {SurfaceDesktopOnly, "", "bulk sends note text to a configured endpoint; the gate lives in settings, not in an agent call"},
 
+	// ---- imported skill packages (S1: import/read only, no execution) --------
+	"ImportSkillZip": {SurfaceDesktopOnly, "", "opens the desktop file dialog; importing a zip is a human decision and S1 exposes no script execution"},
+	"ListSkills":     {SurfaceDesktopOnly, "", "settings/conversation skill picker; reading metadata is not an agent capability"},
+	"ToggleSkill":    {SurfaceDesktopOnly, "", "enabling a skill changes what gets injected into the desktop conversation, not the knowledge base"},
+	"UninstallSkill": {SurfaceDesktopOnly, "", "removes local skill assets; a human-gate maintenance action"},
+
 	// ---- AI ------------------------------------------------------------------
 	"AskAI":                         {SurfaceDesktopOnly, "", "the agent-facing twin is repotory_ask, which has no binding (served straight off the service)"},
 	"AskAIWithEvidence":             {SurfaceDesktopOnly, "", "AI ask panel; agents use repotory_ask"},
@@ -354,6 +360,8 @@ var bindingWrites = map[string]bool{
 	"TriggerKnowledgeImport": true, "TriggerAllKnowledgeImports": true,
 	"ImportClaudeMemory": true, "CaptureClaudeHandoff": true, "CreateHandoff": true,
 	"ImportMemoryPack": true,
+	// imported skill packages (metadata in SQLite)
+	"ImportSkillZip": true, "ToggleSkill": true, "UninstallSkill": true,
 	// embeddings
 	"RebuildEmbeddings": true, "RebuildPageEmbeddings": true,
 	// review

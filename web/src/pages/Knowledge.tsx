@@ -667,10 +667,9 @@ function NotesBody({
                               to={
                                 h.type === 'note'
                                   /* A note hit opens the note itself (ADR-0078).
-                                     A todo still lands on its project's todos tab
-                                     — there is no per-todo route. */
+                                     A todo now lives in the Inbox (ADR-0091). */
                                   ? `/note/${h.id}`
-                                  : `/project/${h.project_id}?tab=todos`
+                                  : `/inbox?tab=todos${h.project_id > 0 ? `&project=${h.project_id}` : ''}`
                               }
                               state={h.type === 'note' ? { from: backToNotes } : undefined}
                               className={s.hitItem}

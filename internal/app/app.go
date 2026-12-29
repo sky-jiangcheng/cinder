@@ -30,6 +30,11 @@ type Emitter func(ctx context.Context, event string, data any)
 // Opener opens a URL in the user's system browser.
 type Opener func(ctx context.Context, rawURL string)
 
+// Picker opens a native file dialog and returns the selected path, or "" when
+// the user cancels. Like Opener it lives at the desktop entry point so this
+// package never imports the Wails runtime.
+type Picker func(ctx context.Context, title, filter string) (string, error)
+
 // Option configures an App at construction time.
 type Option func(*App)
 
@@ -44,13 +49,20 @@ func WithOpener(o Opener) Option {
 	return func(a *App) { a.open = o }
 }
 
+// WithPicker sets the native file picker. Without one, ImportSkillZip reports
+// that the desktop file dialog is unavailable.
+func WithPicker(p Picker) Option {
+	return func(a *App) { a.picker = p }
+}
+
 // App is the main application struct whose public methods are exposed to the
 // frontend via Wails Bind. The ctx is set during OnStartup.
 type App struct {
 	ctx  context.Context
 	svc  *service.Service
-	emit Emitter
-	open Opener
+	emit   Emitter
+	open   Opener
+	picker Picker
 	// writers carries the single-writer contract (ADR-0058). Nil on the
 	// desktop binary — it IS the writer by construction and every binding
 	// executes locally. The headless server installs one, and the

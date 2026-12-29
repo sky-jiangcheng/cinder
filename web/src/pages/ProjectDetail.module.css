@@ -144,16 +144,10 @@
 
    Overview and commits are deliberately NOT capped: they are grids and a
    two-pane reader that get better with width, which is why the cap lives on
-   the tab's wrapper here instead of inside NoteSection/TodoSection. */
-.readingColumn {
-  width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
-}
+   the tab's wrapper here instead of inside NoteSection. */
 
 /* Notes switched from a document column to a card grid: fixed-size cards are
-   scanned, not read line by line, so the tab takes the content width and lets
-   the grid decide its column count. TodoSection still uses .readingColumn. */
+   scanned, not read line by line, so the tab takes the content width. */
 .gridColumn {
   width: 100%;
 }

@@ -10,12 +10,13 @@
 // common case (recognising a section by name) cost a hover. Both widths ship:
 // the labels are the default, and the fold is remembered per machine.
 //
-// The seven entries are the whole top level (ADR-0038 decision 1): Home is the
-// console that both asks and searches, Knowledge holds notes and pages, and
-// the dashboard owns every number. The search page and the wiki list are not
-// entries any more — they are a mode and a view inside those two.
+// Four primary entries (ADR-0088, 补注 ADR-0089): Settings / Review / Code
+// Review are no longer top-level rows or a bottom-of-rail popover — the rail
+// has one direct Settings link at its foot, and Review + Code Review live
+// inside the Settings page's left nav. The search page and the wiki list are
+// a mode and a view inside Knowledge and Home, not entries.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import Icon from './Icon'
@@ -24,7 +25,6 @@ import { NAV_ENTRIES, NAV_GROUPS } from './navEntries'
 import { getUpdateState, subscribeUpdateState } from '../api/updateStatus'
 import { reviewNotifyCount } from '../api/client'
 import { isDigestUnread, loadDigest, onDigestChange, readDigestConfig } from '../api/digest'
-import { getCurrentLanguage, setLanguage } from '../i18n'
 import { useRailCollapsed } from '../hooks/railLayout'
 import s from './SideRail.module.css'
 
@@ -33,20 +33,17 @@ export default function SideRail() {
   const { pathname } = useLocation()
   // Fold state is shared with the window bar's panel switch via the store.
   const collapsed = useRailCollapsed()
-  const [langOpen, setLangOpen] = useState(false)
-  const langRef = useRef<HTMLDivElement>(null)
-  const currentLang = getCurrentLanguage()
 
-  // A newer release exists -> a dot on the Settings icon. The dot is a
+  // A newer release exists -> a dot on the Settings link. The dot is a
   // pointer, not a nag: the Settings → Updates tab carries the detail.
   const [updateState, setUpdateState] = useState(getUpdateState())
 
   useEffect(() => subscribeUpdateState(setUpdateState), [])
 
-  // Unread review findings -> the same dot on the Code Review icon. The
-  // threshold is the user's own setting and is applied by the backend; this
-  // side only decides whether to draw it. Zero means "do not disturb", and a
-  // failed call means the same — navigation must not depend on it.
+  // Unread review findings -> the same dot on the Settings link, since Review
+  // and Code Review now live inside Settings (ADR-0089). The threshold is the
+  // user's own setting and is applied by the backend; this side only decides
+  // whether to draw it. Zero means "do not disturb".
   const [reviewDot, setReviewDot] = useState(0)
 
   useEffect(() => {
@@ -78,14 +75,14 @@ export default function SideRail() {
     return () => { cancelled = true; off() }
   }, [pathname])
 
-  useEffect(() => {
-    if (!langOpen) return
-    const handler = (e: MouseEvent) => {
-      if (langRef.current && !langRef.current.contains(e.target as Node)) setLangOpen(false)
-    }
-    document.addEventListener('mousedown', handler)
-    return () => document.removeEventListener('mousedown', handler)
-  }, [langOpen])
+  const settingsDot =
+    updateState.phase === 'available'
+      ? t('nav.updateAvailable', { version: updateState.info?.latest ?? '' })
+      : reviewDot > 0
+        ? t('nav.reviewNeedsAttention', { count: reviewDot })
+        : ''
+
+  const settingsLabel = t('nav.settings')
 
   return (
     <nav className={s.rail} data-collapsed={collapsed || undefined} aria-label={t('nav.main')}>
@@ -102,81 +99,52 @@ export default function SideRail() {
       </Link>
 
       <div className={s.groups}>
-        {NAV_GROUPS.map(group => (
-          <div className={s.group} key={group.key}>
-            <div className={s.groupLabel}>{t(group.labelKey)}</div>
-            {NAV_ENTRIES.filter(e => e.group === group.key).map(entry => {
-              const label = t(entry.labelKey)
-              const isActive = entry.active(pathname)
-              return (
-                <Link
-                  key={entry.to}
-                  to={entry.to}
-                  className={`${s.item} ${isActive ? s.itemActive : ''}`}
-                  // Folded, the label is not rendered, so the accessible name
-                  // has to come from here; unfolded it would only duplicate
-                  // the visible text.
-                  aria-label={collapsed ? label : undefined}
-                  aria-current={isActive ? 'page' : undefined}
-                  data-tip={label}
-                >
-                  <Icon name={entry.icon} size={16} />
-                  <span className={s.itemLabel}>{label}</span>
-                  {entry.to === '/settings' && updateState.phase === 'available' && (
-                    <span
-                      className={s.updateDot}
-                      title={t('nav.updateAvailable', { version: updateState.info?.latest ?? '' })}
-                    />
-                  )}
-                  {entry.to === '/code-review' && reviewDot > 0 && (
-                    <span className={s.updateDot} title={t('nav.reviewNeedsAttention', { count: reviewDot })} />
-                  )}
-                  {entry.to === '/inbox' && digestDot && (
-                    <span className={s.updateDot} title={t('nav.digestUnread')} />
-                  )}
-                </Link>
-              )
-            })}
-          </div>
-        ))}
+        {NAV_GROUPS.map(group => {
+          const entries = NAV_ENTRIES.filter(e => e.group === group.key)
+          if (entries.length === 0) return null
+          return (
+            <div className={s.group} key={group.key}>
+              <div className={s.groupLabel}>{t(group.labelKey)}</div>
+              {entries.map(entry => {
+                const label = t(entry.labelKey)
+                const isActive = entry.active(pathname)
+                return (
+                  <Link
+                    key={entry.to}
+                    to={entry.to}
+                    className={`${s.item} ${isActive ? s.itemActive : ''}`}
+                    // Folded, the label is not rendered, so the accessible name
+                    // has to come from here; unfolded it would only duplicate
+                    // the visible text.
+                    aria-label={collapsed ? label : undefined}
+                    aria-current={isActive ? 'page' : undefined}
+                    data-tip={label}
+                  >
+                    <Icon name={entry.icon} size={16} />
+                    <span className={s.itemLabel}>{label}</span>
+                    {entry.to === '/inbox' && digestDot && (
+                      <span className={s.updateDot} title={t('nav.digestUnread')} />
+                    )}
+                  </Link>
+                )
+              })}
+            </div>
+          )
+        })}
       </div>
 
       <div className={s.railFoot}>
-        <div className={s.switcher} ref={langRef}>
-          <button
-            type="button"
-            className={s.item}
-            onClick={() => setLangOpen(v => !v)}
-            aria-label={collapsed ? t('nav.language') : undefined}
-            aria-expanded={langOpen}
-            data-tip={t('nav.language')}
-          >
-            <Icon name="globe" size={16} />
-            <span className={s.itemLabel}>{t('nav.language')}</span>
-          </button>
-          {langOpen && (
-            <div className={s.menu} role="menu">
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={currentLang === 'zh-CN'}
-                className={`${s.menuItem} ${currentLang === 'zh-CN' ? s.menuItemActive : ''}`}
-                onClick={() => { setLanguage('zh-CN'); setLangOpen(false) }}
-              >
-                <span>中文</span>
-              </button>
-              <button
-                type="button"
-                role="menuitemradio"
-                aria-checked={currentLang === 'en'}
-                className={`${s.menuItem} ${currentLang === 'en' ? s.menuItemActive : ''}`}
-                onClick={() => { setLanguage('en'); setLangOpen(false) }}
-              >
-                <span>English</span>
-              </button>
-            </div>
-          )}
-        </div>
+        <Link
+          to="/settings"
+          className={`${s.item} ${pathname.startsWith('/settings') ? s.itemActive : ''}`}
+          aria-label={collapsed ? settingsLabel : undefined}
+          aria-current={pathname.startsWith('/settings') ? 'page' : undefined}
+          data-tip={settingsLabel}
+        >
+          <Icon name="settings" size={16} />
+          <span className={s.itemLabel}>{settingsLabel}</span>
+          {settingsDot && <span className={s.updateDot} title={settingsDot} />}
+        </Link>
       </div>
     </nav>
   )

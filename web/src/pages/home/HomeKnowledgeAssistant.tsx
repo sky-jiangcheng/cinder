@@ -12,9 +12,11 @@ import {
   fileAnswerAsPage,
   getConfig,
   listAllTags,
+  listSkills,
   recordAnswerFeedback,
   type AskHistoryTurn,
   type Project,
+  type SkillRecord,
   type Evidence,
   type EvidenceItem,
   type SearchHit,
@@ -258,7 +260,7 @@ export function knowledgeHref(item: EvidenceItem, fallbackProjectId: number): st
   if (item.type === 'page') return `/wiki/${item.id}`
   if (item.type === 'note') return `/note/${item.id}`
   const pid = item.project_id && item.project_id > 0 ? item.project_id : fallbackProjectId
-  return `/project/${pid}?tab=todos`
+  return `/inbox?tab=todos${pid > 0 ? `&project=${pid}` : ''}`
 }
 
 // Where a just-filed Q&A page sends its author. A filed page lands in the
@@ -363,11 +365,11 @@ export function reconcileCitedCards(msg: DialogueMessage): DialogueMessage {
   return { ...msg, knowledgeCards: citedEvidenceItems(msg.content, msg.knowledgeCards ?? []) }
 }
 
-/** 一条检索命中的落点：笔记直接到它自己的详情页（ADR-0078），待办落到待办页签。 */
+/** 一条检索命中的落点：笔记直接到它自己的详情页（ADR-0078），待办落到收件箱待办页签。 */
 export function hitHref(hit: SearchHit): string {
   if (hit.type === 'note') return `/note/${hit.id}`
   if (!hit.project_id || hit.project_id <= 0) return '/knowledge'
-  return `/project/${hit.project_id}?tab=todos`
+  return `/inbox?tab=todos&project=${hit.project_id}`
 }
 
 // --- 输入区 -------------------------------------------------------------------
@@ -478,6 +480,22 @@ export default function HomeKnowledgeAssistant({
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [messages, setMessages] = useState<DialogueMessage[]>(loadDialogue)
   const [tags, setTags] = useState<string[]>([])
+  const [skills, setSkills] = useState<SkillRecord[]>([])
+  const [selectedSkill, setSelectedSkill] = useState('')
+
+  // Only enabled packages appear in the picker. Their name + description are
+  // listed in every prompt; SKILL.md is injected only when one is selected.
+  useEffect(() => {
+    let cancelled = false
+    listSkills(true)
+      .then((list) => {
+        if (cancelled) return
+        setSkills(list)
+        setSelectedSkill(cur => (list.some(sk => sk.name === cur) ? cur : ''))
+      })
+      .catch(() => { /* skill loading is optional; the console works without it */ })
+    return () => { cancelled = true }
+  }, [])
 
   // Debounced: an active stream updates messages once per delta, and writing
   // the full snapshot on every token would dominate the stream.
@@ -773,7 +791,7 @@ export default function HomeKnowledgeAssistant({
             message: errText,
           })
         },
-      })
+      }, selectedSkill)
       cancelStreamRef.current = cancel
     } else {
       // Local knowledge search fallback. There is no stream to abort, but the
@@ -1000,23 +1018,40 @@ export default function HomeKnowledgeAssistant({
   // footer's left side speaks only when there is something to warn about.
   const inputFooter = (
     <>
-      {configured === false ? (
-        <span className={s.fallbackNotice}>
-          <Icon name="warning" size={13} />
-          <span>
-            {t('home.fallbackHint', { defaultValue: '未配置 AI 端点，当前使用本地索引检索。' })}{' '}
-            <button type="button" className={s.settingsLink} onClick={onGoToSettings}>
-              {t('home.goToSettings', { defaultValue: '前往设置' })}
-            </button>
+      <span className={s.footerLeft}>
+        {skills.length > 0 && (
+          <span className={s.skillChips}>
+            <span className={s.skillPickerLabel}>{t('home.skillPicker', { defaultValue: '选用技能' })}</span>
+            {skills.map(sk => (
+              <button
+                key={sk.name}
+                type="button"
+                className={`${s.skillChip} ${selectedSkill === sk.name ? s.skillChipOn : ''}`}
+                aria-pressed={selectedSkill === sk.name}
+                title={sk.description}
+                onClick={() => setSelectedSkill(cur => (cur === sk.name ? '' : sk.name))}
+              >
+                {sk.name}
+              </button>
+            ))}
           </span>
-        </span>
-      ) : input.length > 0 ? (
-        <span className={s.inputCount}>
-          {t('home.draftChars', { chars: input.length, defaultValue: `${input.length} 字` })}
-        </span>
-      ) : (
-        <span />
-      )}
+        )}
+        {configured === false ? (
+          <span className={s.fallbackNotice}>
+            <Icon name="warning" size={13} />
+            <span>
+              {t('home.fallbackHint', { defaultValue: '未配置 AI 端点，当前使用本地索引检索。' })}{' '}
+              <button type="button" className={s.settingsLink} onClick={onGoToSettings}>
+                {t('home.goToSettings', { defaultValue: '前往设置' })}
+              </button>
+            </span>
+          </span>
+        ) : input.length > 0 ? (
+          <span className={s.inputCount}>
+            {t('home.draftChars', { chars: input.length, defaultValue: `${input.length} 字` })}
+          </span>
+        ) : null}
+      </span>
       <span className={s.keyHint}>
         {t('home.enterToSend', { defaultValue: 'Enter 发送 · Shift+Enter 换行' })}
       </span>

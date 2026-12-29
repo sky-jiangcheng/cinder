@@ -206,7 +206,7 @@ describe('knowledgeHref', () => {
 
   it('lands a todo on the todos tab — a todo id is not a note id', () => {
     const href = knowledgeHref(item({ type: 'todo', kind: 'todo', project_id: 3, id: 12 }), 0)
-    expect(href).toBe('/project/3?tab=todos')
+    expect(href).toBe('/inbox?tab=todos&project=3')
     expect(href).not.toContain('noteId')
   })
 
@@ -214,7 +214,7 @@ describe('knowledgeHref', () => {
     // A note is addressed by its id alone (ADR-0078), so a hit with no project
     // still lands on the note rather than on a guessed project's notes tab.
     expect(knowledgeHref(item({ project_id: 0 }), 9)).toBe('/note/7')
-    expect(knowledgeHref(item({ type: 'todo', kind: 'todo', project_id: 0 }), 9)).toBe('/project/9?tab=todos')
+    expect(knowledgeHref(item({ type: 'todo', kind: 'todo', project_id: 0 }), 9)).toBe('/inbox?tab=todos&project=9')
   })
 
   it('sends a page to its wiki entry, not to the project list', () => {
