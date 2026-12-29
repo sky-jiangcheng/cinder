@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [2.58.3] - 2026-12-29
+
+### 修复
+- **Intel macOS 改在 Intel runner 构建签名**：此前 `darwin-amd64` 任务跑在 Apple Silicon 的 `macos-latest` 镜像，交叉编译出的内嵌 server 在签名阶段被 codesign 判为未签名；发布矩阵把 Intel 目标切到 `macos-26-intel`，避免在 Apple Silicon runner 上跨架构构建和签名 x86_64 二进制。
+
 ## [2.58.2] - 2026-12-28
 
 ### 修复
