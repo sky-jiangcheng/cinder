@@ -1,6 +1,6 @@
 # Cinder 桌面导入外部 zip Skill 并由 Cinder 自执行 —— 分阶段路线图
 
-> 状态：S1 已落地（2026-12-29，ADR-0092）；S2 全部 #7~#10 已落地（2026-12-29，ADR-0093 / ADR-0094）；S3 全部 #11~#13 已落地（2026-12-29，ADR-0095）
+> 状态：S1 已落地（2026-12-29，ADR-0092）；S2 全部 #7~#10 已落地（2026-12-29，ADR-0093 / ADR-0094）；S3 全部 #11~#13 已落地（2026-12-29，ADR-0095）；S4 已落地（ADR-0096）；S5 已落地（ADR-0097）；S6 已落地（2026-12-29，ADR-0098）
 > 范围：仅 Cinder 仓库。目标是把 `codex-security-review` 这类标准 Agent Skills 包（`SKILL.md` 的 YAML frontmatter + 正文 + 相对路径的 `scripts/`、`references/`）导入桌面，在 Cinder 对话台内跑通「读清单 → 用户确认 → 审查 → 报告」。
 > 方向决策：由 **Cinder 自己运行**导入的 Skill，而不是导入后分发给其他 Agent 运行。
 
@@ -75,6 +75,18 @@
 | 18 ✅ | 对话输入框提供可发现的技能选择入口 | 输入框内可见可点，已选包名显示在按钮上，选中包随提问提交 |
 
 **S5 落地记录（2026-12-29）**：新增 TabKey `skills`（位于「记忆与集成」与「模型与检索」之间），`SkillsSection` 更名 `SkillsTab` 并从 `.settings-group` 提升为顶层 `.settings-section` 卡片（删去与 Tab 导航项重复的分组标题），「记忆与集成」不再渲染技能区块；后端绑定、MCP 工具面、`CoreVersion` 与 schema 均不变。对话台新增 `SkillPicker`：触发按钮置于输入框内、发送按钮左侧，点击展开固定定位面板（已启用包 + 描述 + 脚本授权徽标 + 跳转设置入口），旧页脚 chip 组与样式删除，选中包名随 `skill_name` 提交。另修受限脚本执行的 Windows 编码问题：子进程环境增 `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1`，消除 cp1252 代码页下中文输出的 `UnicodeEncodeError`（`windows-latest` CI 判红根因）。
+
+---
+
+## S6 · 对话台技能工作区、报告生成与上下文压缩 ✅ 已落地（2026-12-29，ADR-0098）
+
+| # | 目标 | 验收 |
+|---|---|---|
+| 19 ✅ | 信息压缩能力：技能工作区（写/读/列）+ `skill_read_file` 行窗口 + 工具结果自动压缩 | 长材料沉淀为工作区文件，单结果 >12 KiB 压成头尾、累计 >48 KiB 收紧旧结果，`MaxRounds` 8→12 |
+| 20 ✅ | 文件生成能力：`skill_write_file` 与 `skill_write_report`（复用 `SkillWriteReport` 白名单/脱敏/服务端 manifest），`skill_prepare_plan` 在对话里建 pending 审批卡 | 报告四文件真实落盘到 `<dataDir>/skill-reports/…`，审批卡未批准时拒绝；产物随 `done` 载荷透传到对话台展示 |
+| 21 ✅ | 提示词与 UI：`skillBodyBlock` / `toolHeader` 注入文件沉淀指引；对话台「生成文件」区与技能工具过程行名称 | 选中技能后模型知道用文件承载压缩信息与报告，回答下方可见生成文件路径 |
+
+**S6 落地记录（2026-12-29）**：新增 `<dataDir>/skill-workspaces/<skill>/`（路径拒绝 `..`/盘符、文本扩展名白名单、单文件 256 KiB、工作区 8 MiB / 200 文件、原子写、卸载清理）与 `skill_write_file` / `skill_read_workspace_file` / `skill_list_workspace_files`；`skill_prepare_plan` 复用 `SkillPreparePlan` 建 pending 卡但不批准；`skill_write_report` 复用 `SkillWriteReport` 且要求最新审批卡为 `approved`。`aitools` 循环新增 `MaxToolResultBytes=12 KiB` 头尾压缩与 `MaxToolContextBytes=48 KiB` 旧结果收缩，`MaxRounds=12`，golden 夹具重生成。`EvidenceAnswer.Artifacts` 随 Wails 事件与 HTTP SSE `done` 透传，对话台新增 `ArtifactsList` 与技能工具名 i18n；schema、绑定、MCP 工具面与 `CoreVersion` 不变。
 
 ---
 

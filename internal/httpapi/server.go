@@ -179,6 +179,7 @@ func (h *handler) aiAskStream(w http.ResponseWriter, r *http.Request) {
 		"done":      true,
 		"reply":     ans.Reply,
 		"evidence":  ans.Evidence,
+		"artifacts": ans.Artifacts,
 		"truncated": ans.Truncated,
 	})
 }

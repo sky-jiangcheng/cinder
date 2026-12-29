@@ -20,6 +20,7 @@ import {
   type Evidence,
   type EvidenceItem,
   type SearchHit,
+  type SkillArtifact,
 } from '../../api/client'
 import { useRenderedMarkdown } from '../../hooks/useRenderedMarkdown'
 import { renderMarkdown, splitThinking } from '../../utils/markdown'
@@ -72,6 +73,8 @@ export interface DialogueMessage {
   feedback?: -1 | 1
   /** The ask's tool activity, DSH-style: one folded row per call, shown above the answer. */
   steps?: ToolStep[]
+  /** Files the model generated during the ask (skill workspace files / report dir). */
+  artifacts?: SkillArtifact[]
 }
 
 /**
@@ -759,6 +762,7 @@ export default function HomeKnowledgeAssistant({
                     ...m,
                     isStreaming: false,
                     content: res.reply,
+                    artifacts: res.artifacts && res.artifacts.length > 0 ? res.artifacts : undefined,
                     truncated: res.truncated ?? false,
                     evidence: res.evidence,
                     projectCards: matchedProjs,
@@ -1301,6 +1305,8 @@ export default function HomeKnowledgeAssistant({
                           </div>
                         )}
 
+                        {msg.artifacts && !msg.isStreaming && <ArtifactsList artifacts={msg.artifacts} />}
+
                         {msg.localFallback && (
                           <span className={s.localBadge}>
                             {t('home.localMatchNotice', { defaultValue: '这是关键词匹配，不是答案' })}
@@ -1469,6 +1475,44 @@ export function AssistantAnswerBody({ content, warningTitle }: { content: string
   )
 }
 
+// --- 产物文件 -----------------------------------------------------------------
+
+/**
+ * Files the model generated during the ask — skill workspace files and review
+ * report directories (ADR-0098). They render under the answer so a long task's
+ * deliverables stay visible even when the reply only summarizes them.
+ */
+export function ArtifactsList({ artifacts }: { artifacts: SkillArtifact[] }) {
+  const { t } = useTranslation()
+  if (artifacts.length === 0) return null
+  return (
+    <div className={s.artifacts} role="group" aria-label={t('home.artifactsTitle')}>
+      <div className={s.artifactsTitle}>{t('home.artifactsTitle')}</div>
+      <ul className={s.artifactsList}>
+        {artifacts.map((a, i) => (
+          <li key={`${a.kind}-${a.dir ?? ''}-${a.path ?? ''}-${i}`} className={s.artifactRow}>
+            <Icon name="file-text" size={12} />
+            {a.kind === 'report' ? (
+              <span className={s.artifactBody}>
+                <strong>{t('home.artifactReport')}</strong>
+                {a.dir && <code className={s.artifactPath}>{a.dir}</code>}
+                {a.files && a.files.length > 0 && (
+                  <span className={s.artifactFiles}>{a.files.join(' · ')}</span>
+                )}
+              </span>
+            ) : (
+              <span className={s.artifactBody}>
+                <strong>{a.path ?? a.skill}</strong>
+                {a.dir && <code className={s.artifactPath}>{a.dir}</code>}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 // --- 过程行 -------------------------------------------------------------------
 
 /**
@@ -1539,11 +1583,19 @@ const TOOL_NAME_KEYS: Record<string, string> = {
   grep_code: 'ai.toolNameGrepCode',
   read_source_file: 'ai.toolNameReadFile',
   list_repo_files: 'ai.toolNameListFiles',
+  skill_list_files: 'ai.toolNameSkillListFiles',
+  skill_read_file: 'ai.toolNameSkillReadFile',
+  skill_run_script: 'ai.toolNameSkillRunScript',
+  skill_prepare_plan: 'ai.toolNameSkillPreparePlan',
+  skill_write_file: 'ai.toolNameSkillWriteFile',
+  skill_read_workspace_file: 'ai.toolNameSkillReadWorkspaceFile',
+  skill_list_workspace_files: 'ai.toolNameSkillListWorkspaceFiles',
+  skill_write_report: 'ai.toolNameSkillWriteReport',
 }
 
 function toolStepIcon(name: string): 'search' | 'file-text' | 'grid' | 'zap' {
   if (name === 'grep_code' || name === 'search_notes') return 'search'
-  if (name === 'read_source_file' || name === 'list_repo_files') return 'file-text'
+  if (name === 'read_source_file' || name === 'list_repo_files' || name.startsWith('skill_')) return 'file-text'
   if (name === 'list_projects') return 'grid'
   return 'zap'
 }
@@ -1572,9 +1624,13 @@ export function toolStepSummary(name: string, args?: string): string {
           ? ['query']
           : name === 'list_repo_files'
             ? ['dir']
-            : name === 'query_daily_stats'
-              ? ['date']
-              : ['date', 'query', 'pattern', 'file_path']
+            : name === 'skill_write_file' || name === 'skill_read_workspace_file'
+              ? ['path']
+              : name === 'skill_prepare_plan'
+                ? ['project', 'workbook']
+                : name === 'query_daily_stats'
+                  ? ['date']
+                  : ['date', 'query', 'pattern', 'file_path', 'path']
   const keys = [...preferred, ...Object.keys(parsed).filter(k => !STEP_NOISY_KEYS.has(k)), ...STEP_NOISY_KEYS]
   for (const key of keys) {
     const value = parsed[key]

@@ -700,6 +700,10 @@ func resolveAgainstEvidence(ev *Evidence, refs []string) []EvidenceItem {
 type EvidenceAnswer struct {
 	Reply    string    `json:"reply"`
 	Evidence *Evidence `json:"evidence"`
+	// Artifacts lists the workspace files and report directories the model
+	// generated during this ask, so the console can render deliverables
+	// separately from the reply text (ADR-0098).
+	Artifacts []SkillArtifact `json:"artifacts,omitempty"`
 	// Truncated is true when the server cut the reply off (finish_reason
 	// "length") rather than the model finishing. The interactive panel is the
 	// one place where the difference is fully visible — a half-sentence answer
@@ -891,6 +895,9 @@ func (s *Service) toolHeader() string {
 		}
 		b.WriteString("\nEmit a call the standard way your provider does it (the tools field, a ")
 		b.WriteString("＜tool_call＞ block, or a DSML invoke block). All of them reach the executor.\n")
+		b.WriteString("Long documents, drafts and intermediate findings belong in files, not in the chat reply: ")
+		b.WriteString("use skill_write_file to compress material into the skill workspace and link the files in your answer; ")
+		b.WriteString("oversized tool results are automatically compressed to head+tail, so persist what you need to keep.\n")
 		b.WriteString("If a question asks for commit volume without naming a repo, do NOT ask the ")
 		b.WriteString("user to pick one: call list_projects first, then query_daily_stats with the ")
 		b.WriteString("project's root_path. If a Live measurements block is already present, its ")
@@ -955,6 +962,7 @@ func (s *Service) AskAIWithEvidence(ctx context.Context, projectID int64, questi
 	return &EvidenceAnswer{
 		Reply:     reply,
 		Evidence:  ev,
+		Artifacts: rec.artifacts,
 		Truncated: truncatedHint(string(finishReason)) != "",
 	}, nil
 }
@@ -1002,6 +1010,7 @@ func (s *Service) AskAIWithEvidenceStream(
 	return &EvidenceAnswer{
 		Reply:     reply,
 		Evidence:  ev,
+		Artifacts: rec.artifacts,
 		Truncated: truncatedHint(string(reason)) != "",
 	}, nil
 }
@@ -1106,6 +1115,7 @@ func (s *Service) StartAskStream(ctx context.Context, projectID int64, question 
 			"done":      true,
 			"reply":     ans.Reply,
 			"evidence":  ans.Evidence,
+			"artifacts": ans.Artifacts,
 			"truncated": ans.Truncated,
 		})
 	})

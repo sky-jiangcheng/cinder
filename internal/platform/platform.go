@@ -201,6 +201,14 @@ func GetReportsDir() string {
 	return filepath.Join(filepath.Dir(GetDbPath()), "skill-reports")
 }
 
+// GetSkillWorkspacesDir returns the root for per-skill conversation
+// workspaces (<dataDir>/skill-workspaces/<name>/). The model writes condensed
+// working notes and deliverables here through skill_write_file, so long skill
+// tasks leave artifacts on disk instead of only prose in the chat transcript.
+func GetSkillWorkspacesDir() string {
+	return filepath.Join(filepath.Dir(GetDbPath()), "skill-workspaces")
+}
+
 // GetPluginsDir was removed with the yaegi script-plugin runtime (C11 方案B):
 // there are no user plugin directories anymore. The legacy-data rename it used
 // to trigger defensively is already guaranteed by GetDbPath, the only DB-path

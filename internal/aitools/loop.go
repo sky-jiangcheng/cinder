@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"repotory/internal/aiclient"
 )
@@ -35,9 +36,91 @@ type Caller interface {
 // MaxRounds bounds the number of model-tool-model iterations. Five proved
 // tight once inline-DSML models could actually execute their calls (2026-12-15:
 // the parse fix turned tool chains from "raw markup as the answer" into real
-// multi-round work, and quick models burned the cap regularly); eight keeps
-// the runaway-tool-call guard while leaving room for a 3-4 tool investigation.
-const MaxRounds = 8
+// multi-round work, and quick models burned the cap regularly); eight kept the
+// runaway-tool-call guard while leaving room for a 3-4 tool investigation.
+// Skill tasks (read references, inspect sources, save notes, write the report)
+// routinely need more steps, so the bound moved to twelve while tool-result
+// compression keeps the context cost of the extra rounds flat (ADR-0098).
+const MaxRounds = 12
+
+// MaxToolResultBytes bounds one tool result handed back to the model. A
+// 256 KiB reference read would otherwise eat a quarter of a large context in
+// one call; oversized results are compressed to head+tail with an explicit
+// marker telling the model how to re-request a narrower slice or keep details
+// in the skill workspace.
+const MaxToolResultBytes = 12 << 10
+
+const (
+	toolResultHeadBytes = 8 << 10
+	toolResultTailBytes = 4 << 10
+	// MaxToolContextBytes bounds the sum of tool-result bytes kept in one
+	// message list. Past it, the oldest results (all but the newest two) are cut
+	// to a short head, so extra rounds cannot grow the prompt without bound.
+	MaxToolContextBytes      = 48 << 10
+	compactedResultHeadBytes = 1 << 10
+)
+
+// cutRunesToBytes cuts s to at most max BYTES without splitting a multi-byte
+// character. A byte budget is what a context window costs, but a cut inside a
+// rune would hand the model invalid UTF-8.
+func cutRunesToBytes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
+}
+
+// compactToolResult compresses an oversized tool result to head+tail with an
+// explicit marker, so the model sees both ends and knows how to get the rest.
+func compactToolResult(content string) string {
+	if len(content) <= MaxToolResultBytes {
+		return content
+	}
+	head := cutRunesToBytes(content, toolResultHeadBytes)
+	tailStart := len(content) - toolResultTailBytes
+	for tailStart < len(content) && !utf8.RuneStart(content[tailStart]) {
+		tailStart++
+	}
+	tail := content[tailStart:]
+	marker := fmt.Sprintf("\n[tool result compressed: %d bytes total. Kept the first %d bytes and last %d bytes; middle omitted. Re-request a narrower range, or save what you need into the skill workspace with skill_write_file.]\n",
+		len(content), len(head), len(tail))
+	return head + marker + tail
+}
+
+// compactToolContext trims older tool results once their total exceeds the
+// per-conversation budget. The two newest results stay intact; older ones keep
+// a short head plus a marker so the model can re-run the tool or read the
+// workspace file when it needs the detail again.
+func compactToolContext(messages []aiclient.Message) {
+	total := 0
+	idxs := make([]int, 0, len(messages))
+	for i := range messages {
+		if messages[i].Role == "tool" {
+			total += len(messages[i].Content)
+			idxs = append(idxs, i)
+		}
+	}
+	if total <= MaxToolContextBytes || len(idxs) <= 2 {
+		return
+	}
+	for _, i := range idxs[:len(idxs)-2] {
+		if total <= MaxToolContextBytes {
+			return
+		}
+		c := messages[i].Content
+		if len(c) <= compactedResultHeadBytes {
+			continue
+		}
+		head := cutRunesToBytes(c, compactedResultHeadBytes)
+		trimmed := head + fmt.Sprintf("\n[older tool result compacted: %d bytes; re-run the tool or read the workspace file if needed]\n", len(c))
+		total -= len(c) - len(trimmed)
+		messages[i].Content = trimmed
+	}
+}
 
 // finalRoundInstruction rides the forced text-only round as a user message.
 // tool_choice "none" only constrains the provider's NATIVE tool_calls field;
@@ -229,11 +312,13 @@ func Ask(ctx context.Context, p Provider, messages []aiclient.Message, tools []a
 				b, _ := json.Marshal(result)
 				content = string(b)
 			}
+			content = compactToolResult(content)
 			messages = append(messages, aiclient.Message{
 				Role:       "tool",
 				Content:    content,
 				ToolCallID: calls[i].ID,
 			})
+			compactToolContext(messages)
 		}
 	}
 }
@@ -438,6 +523,7 @@ func AskStream(
 				b, _ := json.Marshal(result)
 				content = string(b)
 			}
+			content = compactToolResult(content)
 			if onToolResult != nil {
 				// The content string, not the raw result object: on a failed
 				// Call the object is nil, and the failure the model saw (the
@@ -449,6 +535,7 @@ func AskStream(
 				Content:    content,
 				ToolCallID: tc.ID,
 			})
+			compactToolContext(messages)
 		}
 	}
 }

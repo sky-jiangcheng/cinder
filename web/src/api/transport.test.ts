@@ -170,6 +170,27 @@ describe('askAIWithEvidenceStream (browser/standalone, SSE)', () => {
     expect(errs).toHaveLength(0)
   })
 
+  it('carries artifacts from the done frame', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      body: sseStream([
+        'data: {"done":true,"reply":"报告已生成","evidence":{"items":[],"dropped":0,"elapsed_ms":1,"truncated":false},"artifacts":[{"kind":"report","skill":"demo","dir":"/data/skill-reports/pay/1","files":["index.html"]}],"truncated":false}\n\n',
+      ]),
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    let artifacts: unknown = null
+    await new Promise<void>((resolve) => {
+      askAIWithEvidenceStream(1, 'q', [], {
+        onDelta: () => {},
+        onToolCall: () => {},
+        onToolResult: () => {},
+        onDone: ans => { artifacts = ans.artifacts; resolve() },
+        onError: () => resolve(),
+      })
+    })
+    expect(artifacts).toEqual([{ kind: 'report', skill: 'demo', dir: '/data/skill-reports/pay/1', files: ['index.html'] }])
+  })
+
   it('reports the backend error frame instead of done', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
       ok: true,

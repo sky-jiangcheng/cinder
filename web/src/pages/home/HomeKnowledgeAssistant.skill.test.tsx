@@ -18,7 +18,7 @@ const mockT = (key: string, opts?: { defaultValue?: string }) => opts?.defaultVa
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockT }) }))
 
 import { getConfig, listAllTags, listSkills, askAIWithEvidenceStream } from '../../api/client'
-import HomeKnowledgeAssistant from './HomeKnowledgeAssistant'
+import HomeKnowledgeAssistant, { ArtifactsList } from './HomeKnowledgeAssistant'
 
 const skill = {
   name: 'codex-security-review',
@@ -81,5 +81,24 @@ describe('HomeKnowledgeAssistant skill picker', () => {
     )
     await waitFor(() => expect(listSkills).toHaveBeenCalled())
     expect(screen.queryByRole('button', { name: '选择技能' })).toBeNull()
+  })
+})
+
+// Generated files stay visible under the answer even when the reply itself
+// only summarizes them (ADR-0098).
+describe('ArtifactsList', () => {
+  it('lists workspace files and report directories with their paths', async () => {
+    await renderReady(
+      <ArtifactsList artifacts={[
+        { kind: 'file', skill: 'codex-security-review', path: 'notes.md', dir: '/data/skill-workspaces/codex-security-review', bytes: 12 },
+        { kind: 'report', skill: 'codex-security-review', path: '/data/skill-reports/pay/1', dir: '/data/skill-reports/pay/1', files: ['coverage.csv', 'findings.json', 'index.html', 'manifest.json'] },
+      ]} />,
+    )
+    expect(screen.getByText('home.artifactsTitle')).toBeTruthy()
+    expect(screen.getByText('notes.md')).toBeTruthy()
+    expect(screen.getByText('/data/skill-workspaces/codex-security-review')).toBeTruthy()
+    expect(screen.getByText('home.artifactReport')).toBeTruthy()
+    expect(screen.getByText('/data/skill-reports/pay/1')).toBeTruthy()
+    expect(screen.getByText(/index\.html/)).toBeTruthy()
   })
 })

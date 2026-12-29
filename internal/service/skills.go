@@ -328,6 +328,11 @@ func (s *Service) UninstallSkill(name string) error {
 	if err := db.DeleteSkill(s.db, name); err != nil {
 		return err
 	}
+	// The conversation workspace belongs to the package too: removing it keeps
+	// an uninstall complete. Best-effort — a missing directory is not an error.
+	if ws, werr := s.skillWorkspaceDir(name); werr == nil {
+		_ = os.RemoveAll(ws)
+	}
 	return os.RemoveAll(dir)
 }
 
@@ -452,9 +457,27 @@ func (s *Service) skillBodyBlock(name string) string {
 	})
 	gate := ""
 	if s.skillHasBranchPlan(name) {
-		gate = " This package has a branch-plan confirmation gate: run only scripts/branch_plan.py until the user confirms an approval card in Settings → Skills; no git updates or source review before confirmation."
+		gate = " This package has a branch-plan confirmation gate: run only scripts/branch_plan.py until the user confirms an approval card in Settings → Skills; no git updates or source review before confirmation. Use skill_prepare_plan to create that pending card from the workbook/workspace/project (it never approves anything itself) and ask the user to confirm it in Settings → Skills."
 	}
-	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files. Never invoke shell python commands: use skill_run_script for scripts/*.py.%s\n%s\n", name, gate, rewritten)
+	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files. Never invoke shell python commands: use skill_run_script for scripts/*.py.%s\n%s\n%s\n",
+		name, gate, rewritten, skillWorkspaceGuide(name))
+}
+
+// skillWorkspaceGuide is the console-side capability contract appended to
+// every selected skill (ADR-0098). The Anthropic-style SKILL.md was written for
+// an agent that has a filesystem and a shell; Cinder's conversation only has
+// the tools below, so the prompt spells out the replacement for "write the
+// report to a directory": compress into the skill workspace, then finish via
+// skill_write_report, and keep the chat reply a summary.
+func skillWorkspaceGuide(name string) string {
+	return "Console capabilities for this skill (use them to satisfy the skill's report requirements):\n" +
+		"- Information compression: tool results over ~12 KiB are compressed (head + tail); long material must not be pasted into the chat reply. " +
+		"Use skill_write_file to save condensed working notes and structured intermediate findings (e.g. notes.md, findings.json) in the skill workspace, " +
+		"and skill_read_workspace_file / skill_list_workspace_files to recall them on later rounds or later turns.\n" +
+		"- File generation: files written with skill_write_file live under the skill's workspace. To produce the review report, call skill_write_report with the structured findings once the plan card is approved; " +
+		"Cinder writes index.html, findings.json, coverage.csv and manifest.json into its managed report directory (replacing any hard-coded report path in the skill text), redacts secrets and derives manifest.json from the approved card. " +
+		"Do not hand-write manifest.json or paste the whole report into chat.\n" +
+		"- Final answer: give the report directory/files, summarize the key confirmed findings and conditional risks, state what was actually covered, updated or blocked, and point to the workspace notes instead of dumping raw tool logs."
 }
 
 // SkillRunResult is the bounded outcome of one S2 script execution.
@@ -662,12 +685,15 @@ func (s *Service) registerSkillTools(reg *aitools.Registry) {
 	)
 	reg.Register(
 		"skill_read_file",
-		"Read one text file inside an imported skill package (e.g. SKILL.md or references/foo.md). Paths are relative to the package root and cannot escape it.",
+		"Read one text file inside an imported skill package (e.g. SKILL.md or references/foo.md). Paths are relative to the package root and cannot escape it. "+
+			"Pass offset/limit to page a long file by lines; results over ~12 KiB are compressed, so page through large references instead of relying on the truncated middle.",
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
-				"name": map[string]any{"type": "string", "description": "Skill package name"},
-				"path": map[string]any{"type": "string", "description": "File path relative to the skill package root"},
+				"name":   map[string]any{"type": "string", "description": "Skill package name"},
+				"path":   map[string]any{"type": "string", "description": "File path relative to the skill package root"},
+				"offset": map[string]any{"type": "number", "description": "Optional 1-based first line to return"},
+				"limit":  map[string]any{"type": "number", "description": "Optional number of lines to return"},
 			},
 			"required": []string{"name", "path"},
 		},
@@ -677,6 +703,15 @@ func (s *Service) registerSkillTools(reg *aitools.Registry) {
 			content, err := s.SkillReadFile(name, p)
 			if err != nil {
 				return nil, err
+			}
+			offset := argInt(args, "offset")
+			limit := argInt(args, "limit")
+			if offset > 0 || limit > 0 {
+				window, startLine, total, truncated := windowLines(content, offset, limit, 0, 4000)
+				return map[string]any{
+					"name": name, "path": p, "content": window,
+					"start_line": startLine, "total_lines": total, "truncated": truncated,
+				}, nil
 			}
 			return map[string]any{"name": name, "path": p, "content": content}, nil
 		},

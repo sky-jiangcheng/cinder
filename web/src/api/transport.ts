@@ -198,10 +198,12 @@ export interface AskStreamHandlers {
 }
 
 function normalizeDone(ev: Record<string, unknown>): EvidenceAnswer {
+  const artifacts = Array.isArray(ev.artifacts) ? ev.artifacts : undefined
   return {
     reply: String(ev.reply ?? ''),
     evidence: (ev.evidence ?? { items: [], dropped: 0, elapsed_ms: 0, truncated: false }) as Evidence,
     truncated: !!ev.truncated,
+    ...(artifacts && artifacts.length > 0 ? { artifacts: artifacts as EvidenceAnswer['artifacts'] } : {}),
   }
 }
 

@@ -647,6 +647,22 @@ export interface EvidenceAnswer {
   // the model finishing. A half-sentence answer is indistinguishable from a
   // complete one on screen, so the panel has to say so itself.
   truncated?: boolean
+  // Files the model generated during the ask (skill workspace files and
+  // review report directories), rendered separately from the reply text.
+  artifacts?: SkillArtifact[]
+}
+
+/** One file the skill tools generated during an ask (ADR-0098). */
+export interface SkillArtifact {
+  kind: 'file' | 'report'
+  skill: string
+  /** Workspace-relative path for kind "file"; the report directory for "report". */
+  path?: string
+  /** Absolute workspace or report directory. */
+  dir?: string
+  /** Report file names (kind "report"). */
+  files?: string[]
+  bytes?: number
 }
 
 // --- Wiki review & compile jobs (ADR-0015 / ADR-0016) -----------------------
