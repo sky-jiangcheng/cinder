@@ -158,8 +158,10 @@ jobs:
             runner: ubuntu-latest
             goos: linux
             goarch: amd64
+          # Build and sign the Intel macOS target on an Intel runner rather than
+          # cross-compiling inside the Apple Silicon macos-latest image.
           - target: darwin-amd64
-            runner: macos-latest
+            runner: macos-26-intel
             goos: darwin
             goarch: amd64
           - target: darwin-arm64
