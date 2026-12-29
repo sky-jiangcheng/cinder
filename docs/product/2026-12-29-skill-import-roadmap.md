@@ -100,7 +100,7 @@
 | 23 | schema v41 通用三表：`skill_approvals` / `skill_approval_items` / `skill_external_audits`，旧 v38/v39 表保留不 DROP、无行回填 | 迁移幂等、旧测试不破坏 | ✅ P1 |
 | 24 | 服务层接线：闸门识别与入口脚本由 manifest 驱动，Prepare/Confirm/进度/审计/报告切新表；清理旧表函数与旧方法 | 旧夹具升级到 cinder 声明，新表闭环，go test 绿 | ✅ P1/P2-a/P2-b/P3-2 |
 | 25 | 前端表单/进度/报告面板、类型、endpoints、i18n、模型提示词去示例词，按声明渲染 | 前端 test/build/lint 绿，文案不再出现 `branch_plan.py`/分支清单专用词 | ◐ P3-1 文案/提示词/注释中性化；P3-2 后端类型/方法名/JSON 字段通用化，前端 types/endpoints/面板契约同步。剩余：表单仍按当前包固定三输入收集，进度/报告未读 manifest `progress`/`report.files` 声明，PlanRepo/PlanData 仍是样本 plan_json 过渡类型 |
-| 26 | 门禁全绿 + 真实 `codex-security-review` 包端到端回归 | 后端/前端/脚本门禁通过，真实包闭环可跑 | ◐ 后端/前端/全部脚本门禁已绿；真实包端到端回归待 P4 |
+| 26 | 门禁全绿 + 真实 `codex-security-review` 包端到端回归 | 后端/前端/脚本门禁通过，真实包闭环可跑 | ✅ P4 |
 
 **P1 落地记录（2026-12-29）**：新增 `internal/service/skill_manifest.go` 解析 frontmatter 内联 JSON 声明（标准库 JSON，不引 YAML），`SkillManifest` 提供 `HasGate/EntryScript/ReportFiles/Stages/ItemLabel` 默认值；新增 `internal/db/skill_approvals.go` 通用三表 record 与 CRUD，迁移登记 v41；`internal/service/skill_approvals.go` 落通用审批方法骨架（`PrepareSkillApproval/ListSkillApprovals/ConfirmSkillApproval/hasApprovedApproval/latestApprovedApproval`），**暂未接线**。旧 v38/v39 表、旧 service 方法与旧闸门判定保留，行为不变。
 
@@ -112,9 +112,9 @@
 
 **P3-2 落地记录（2026-12-29）**：后端 DTO 与对外契约整块换通用名。db 层删除旧 DTO 与旧适配函数（`SkillPlanRecord/SkillRepoProgress/SkillGitUpdateRecord` 及其 CRUD），service 直接用新 record `SkillApprovalRecord/SkillApprovalItem/SkillExternalAudit`；审批主流程切 `PrepareSkillApproval/ListSkillApprovals/ConfirmSkillApproval`，decision 为通用 JSON 透传，去掉旧的 branches/ack_differences/summary/save_mode 强制校验；报告 `SkillWriteReport` 的 manifest 改为 approval_id/plan_snapshot/plan_sha256/decision/progress，HTML 进度表渲染通用 item_key/status/detail，coverage.csv 列名通用化；进度/审计/受控更新/resume 全部切通用 record 与方法名。`surface.go` 两处方法名集合（能力描述表 + 可调用白名单）同步；前端 `types.ts` / `endpoints.ts` / 面板契约与两个测试 mock 同步。一处行为修正：`hasApprovedApproval` 改为取最新一条卡判定其 status（旧批准卡不能覆盖更新的待决/拒绝卡）。过渡保留：前端表单仍按当前包固定三输入收集，进度/报告未读 manifest `progress`/`report.files` 声明，`PlanRepo/PlanData` 仍是样本 plan_json 形状；后端 `planItemKeys/gitApprovedTarget` 仍从 plan_json 的 `repositories[]` 与 decision 的 `branches`（兼容 `targets`）读取，待第二个不同形态样本出现后以 manifest 声明的路径替换。验证：后端 `go build/vet/test`、前端 tsc + 88 文件 688 例 + vite build、全部脚本门禁（i18n-keys/interpolation、docs-mirror、skill-package、packaging-manifests、version-drift、brand/brand-copy、agent-init-contract）绿；`tool_loop_golden.json` 随工具描述变更再次重生成。
 
----
+**P4 落地记录（2026-12-29）**：真实 `codex-security-review` 包端到端回归。门禁基线：后端 `go build/vet/test`（service 包含真实脚本实跑）、前端 88 文件 688 例 + vite build + eslint、全部脚本门禁（i18n-keys/interpolation、docs-mirror、skill-package、packaging-manifests、version-drift、brand/brand-copy、agent-init-contract）全绿。新增 `internal/service/skill_real_package_e2e_test.go`，真实 `branch_plan.py` 快照入 `internal/service/testdata/`（与本地已装包逐字一致），在服务层跑通两条路径：① **无声明退化**——老包缺 `cinder` 键时 manifest 为空、`HasGate()=false`，`PrepareSkillApproval` 拒绝合成闸门；脚本授权后经通用脚本通道（python3、`--key value`、cwd 锁包根、最小环境、60s 超时）实跑真实脚本，输出 `status/network_accessed/repositories` 契约完整；② **补声明完整闸门**——注入 ADR-0099 示例声明后，Prepare 出 pending 卡并锁定入口外脚本、Confirm 批准后解锁、进度项落 `skill_approval_items`、报告落四件套且敏感值脱敏，manifest 含 `approval_id/plan_snapshot/plan_sha256`。本地已装包 `SKILL.md` 补入同一份 `cinder` 声明（manifest 实时读文件，无需重启即生效）；该声明需随源 zip 固化，否则下次重新导入会被旧包覆盖。过渡保留项不变：前端表单固定三输入、进度/报告未读 manifest `progress`/`report.files` 声明、`PlanRepo/PlanData` 样本 plan_json 形状，后端 `planItemKeys/gitApprovedTarget` 仍读 `repositories[]` 与 decision `branches`（兼容 `targets`），待第二个不同形态样本出现后替换。
 
-## 归档约定
+---
 
 - 本规划只记录 Cinder 侧改动；其他项目自身的体验改进各自归其仓库，不在此互相夹带。
 - 每阶段完成后按 Cinder 既有约定补 ADR 与中英 i18n / 门禁验证；阶段开始以真实 zip 到手与 S1 验收为前提。

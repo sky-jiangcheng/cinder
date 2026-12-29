@@ -67,7 +67,7 @@ ADR-0092~0098 是围绕 `codex-security-review` 这一个示例包跑通的，�
 - **P1**：`SkillManifest` 声明解析 + db 新三表 + v41 迁移（旧表保留）。
 - **P2**：服务层通用化（闸门 / 审批 / 进度 / 报告 / external provider）+ 单测。
 - **P3**：前端表单、进度与报告面板、类型、endpoints、i18n、模型提示词通用化 + 前端测试。
-- **P4**：go test、前端 test/build/lint、门禁脚本全绿；更新 ADR 索引与路线图；真实 `codex-security-review` 包端到端回归。
+- **P4**：go test、前端 test/build/lint、门禁脚本全绿；更新 ADR 索引与路线图；真实 `codex-security-review` 包端到端回归（已完成 2026-12-29：真实脚本快照入 testdata，无声明退化与补声明完整闸门两条路径在服务层跑通）。
 
 ## 过渡保留项（P3 收尾后的现状）
 

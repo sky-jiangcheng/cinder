@@ -66,7 +66,7 @@ The result: a second skill that does not read an xlsx, does not touch git, or em
 - **P1**: `SkillManifest` parsing + new DB tables + v41 migration (old tables retained).
 - **P2**: service-layer generalization (gate / approval / progress / report / external provider) + unit tests.
 - **P3**: frontend form, progress and report panels, types, endpoints, i18n, model prompt generalization + frontend tests.
-- **P4**: go test, frontend test/build/lint, gate scripts green; update ADR index and roadmap; end-to-end regression against the real `codex-security-review` package.
+- **P4**: go test, frontend test/build/lint, gate scripts green; update ADR index and roadmap; end-to-end regression against the real `codex-security-review` package (completed 2026-12-29: the real script snapshot lives in testdata; both the undeclared no-gate degradation path and the declared full gate flow pass the service layer).
 
 ## Transitional leftovers (post-P3 state)
 
