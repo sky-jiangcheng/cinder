@@ -63,7 +63,6 @@ const mocks = vi.mocked({
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.spyOn(window, 'confirm').mockReturnValue(true)
   mocks.isDesktopRuntime.mockReturnValue(true)
   mocks.listSkills.mockResolvedValue([skill])
   mocks.listSkillRuns.mockResolvedValue([])
@@ -86,7 +85,7 @@ beforeEach(() => {
 })
 
 describe('SkillsTab', () => {
-  it('imports, toggles and confirms before uninstalling a skill package', async () => {
+  it('imports, toggles and two-click-confirms before uninstalling a skill package', async () => {
     const showMessage = vi.fn()
     render(<SkillsTab showMessage={showMessage} />)
     await screen.findByText('demo-skill')
@@ -98,9 +97,12 @@ describe('SkillsTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsDisable' }))
     await waitFor(() => expect(mocks.toggleSkill).toHaveBeenCalledWith('demo-skill', false))
 
+    // First click only arms (no window.confirm in the desktop WebView), the
+    // second within the reset window fires the uninstall.
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsUninstall' }))
+    expect(mocks.uninstallSkill).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsUninstallArm' }))
     await waitFor(() => expect(mocks.uninstallSkill).toHaveBeenCalledWith('demo-skill'))
-    expect(window.confirm).toHaveBeenCalled()
   })
 
   it('disables import in browser mode', async () => {
@@ -117,7 +119,12 @@ describe('SkillsTab', () => {
     render(<SkillsTab showMessage={() => {}} />)
     await screen.findByText('demo-skill')
 
+    // Regression for the silent grant bug: the first click only arms — the
+    // desktop WebView never shows window.confirm, which used to return false
+    // and block the grant forever.
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsScriptGrant' }))
+    expect(mocks.setSkillScriptsAllowed).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsScriptArm' }))
     await waitFor(() => expect(mocks.setSkillScriptsAllowed).toHaveBeenCalledWith('demo-skill', true))
 
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsFiles' }))
@@ -130,6 +137,16 @@ describe('SkillsTab', () => {
     expect(await screen.findByText('ok')).toBeTruthy()
   })
 
+  it('revokes script permission with a single click', async () => {
+    mocks.listSkills.mockResolvedValue([{ ...skill, allow_scripts: true }])
+    render(<SkillsTab showMessage={() => {}} />)
+    // findByText would match both the row title and the plan-panel option
+    // here, so wait for the revoke button itself.
+    await screen.findByRole('button', { name: 'settings.skillsScriptRevoke' })
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsScriptRevoke' }))
+    await waitFor(() => expect(mocks.setSkillScriptsAllowed).toHaveBeenCalledWith('demo-skill', false))
+  })
+
   it('supports batch selection and bulk maintenance', async () => {
     render(<SkillsTab showMessage={() => {}} />)
     await screen.findByText('demo-skill')
@@ -137,6 +154,14 @@ describe('SkillsTab', () => {
     fireEvent.click(screen.getByLabelText('settings.skillsSelectSkill demo-skill'))
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsBulkDisable' }))
     await waitFor(() => expect(mocks.skillBulkAction).toHaveBeenCalledWith('disable', ['demo-skill']))
+
+    // Bulk cleanup arms first, fires on the second click. Re-select: the
+    // disable above succeeded and cleared the selection bar.
+    fireEvent.click(screen.getByLabelText('settings.skillsSelectSkill demo-skill'))
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsBulkCleanup' }))
+    expect(mocks.skillBulkAction).not.toHaveBeenCalledWith('cleanup', ['demo-skill'])
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsBulkCleanupArm' }))
+    await waitFor(() => expect(mocks.skillBulkAction).toHaveBeenCalledWith('cleanup', ['demo-skill']))
   })
 
   it('saves cleanup policy, previews candidates and runs policy cleanup', async () => {
@@ -159,8 +184,10 @@ describe('SkillsTab', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsCleanupPreview' }))
     await screen.findByText(/settings\.skillsCleanupIdle/)
+    // Two-click confirm: the first click arms, the second fires the cleanup.
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsCleanupRun' }))
+    expect(mocks.cleanupUnusedSkills).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'settings.skillsCleanupArm' }))
     await waitFor(() => expect(mocks.cleanupUnusedSkills).toHaveBeenCalledWith())
-    expect(window.confirm).toHaveBeenCalled()
   })
 })

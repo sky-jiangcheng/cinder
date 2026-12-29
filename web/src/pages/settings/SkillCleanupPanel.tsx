@@ -5,6 +5,7 @@ import {
   previewSkillCleanup, setSkillCleanupPolicy,
   type SkillCleanupCandidate, type SkillCleanupLogRecord, type SkillCleanupPolicy,
 } from '../../api/client'
+import { useConfirmClick } from '../../hooks/useConfirmClick'
 import s from './SkillsTab.module.css'
 
 interface Props {
@@ -66,9 +67,12 @@ export default function SkillCleanupPanel({ showMessage, onChanged }: Props) {
       .catch(fail)
   }
 
-  const handleRun = () => {
+  // Two-click confirm instead of window.confirm: the desktop WebView never
+  // shows JS dialogs, so window.confirm would always return false and the
+  // cleanup would silently never fire.
+  const { armed, click } = useConfirmClick(() => {
+    if (!policy) return
     setError('')
-    if (!window.confirm(t('settings.skillsCleanupConfirm', { count: preview.length }))) return
     setBusy(true)
     cleanupUnusedSkills()
       .then((res) => {
@@ -79,7 +83,7 @@ export default function SkillCleanupPanel({ showMessage, onChanged }: Props) {
       })
       .catch(fail)
       .finally(() => setBusy(false))
-  }
+  })
 
   return (
     <div className={s.panel}>
@@ -139,11 +143,16 @@ export default function SkillCleanupPanel({ showMessage, onChanged }: Props) {
             </button>
             <button
               type="button" className={`btn btn-secondary btn-sm ${s.danger}`}
-              disabled={busy || preview.length === 0} onClick={handleRun}
+              disabled={busy || preview.length === 0} onClick={click}
             >
-              {t('settings.skillsCleanupRun')}
+              {armed ? t('settings.skillsCleanupArm') : t('settings.skillsCleanupRun')}
             </button>
           </div>
+          {armed && (
+            <p className="form-hint" role="alert">
+              {t('settings.skillsCleanupConfirm', { count: preview.length })}
+            </p>
+          )}
           {preview.length > 0 && (
             <div className={s.previewList}>
               {preview.map((c) => (

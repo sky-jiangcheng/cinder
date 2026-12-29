@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   importSkillZip, isDesktopRuntime, listSkillFiles, listSkillRuns, listSkills,
@@ -23,6 +23,13 @@ function splitArgs(line: string): string[] {
   return out
 }
 
+// Destructive actions arm with a two-click confirm instead of window.confirm:
+// the desktop WebView never shows JS dialogs (Wails does not implement
+// WKWebView's dialog delegate), so window.confirm always returns false and the
+// action would silently never fire. First click swaps the label to a confirm
+// one; the second click within the window fires it.
+const ARM_RESET_MS = 2500
+
 export default function SkillsTab({ showMessage }: Props) {
   const { t } = useTranslation()
   const [skills, setSkills] = useState<SkillRecord[]>([])
@@ -39,7 +46,25 @@ export default function SkillsTab({ showMessage }: Props) {
   const [selected, setSelected] = useState<string[]>([])
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
+  const [armed, setArmed] = useState('')
+  const armTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const desktop = isDesktopRuntime()
+
+  const fail = (e: unknown) => setError(e instanceof Error ? e.message : String(e))
+
+  const armConfirm = (key: string, fn: () => void) => {
+    if (armed === key) {
+      setArmed('')
+      if (armTimer.current) clearTimeout(armTimer.current)
+      fn()
+      return
+    }
+    setArmed(key)
+    if (armTimer.current) clearTimeout(armTimer.current)
+    armTimer.current = setTimeout(() => setArmed(''), ARM_RESET_MS)
+  }
+
+  useEffect(() => () => { if (armTimer.current) clearTimeout(armTimer.current) }, [])
 
   const load = useCallback(() => {
     Promise.all([listSkills(), listSkillRuns(8)])
@@ -76,23 +101,27 @@ export default function SkillsTab({ showMessage }: Props) {
 
   const handleToggleScripts = (rec: SkillRecord) => {
     setError('')
-    if (!rec.allow_scripts && !window.confirm(t('settings.skillsScriptConfirm', { name: rec.name }))) return
-    setSkillScriptsAllowed(rec.name, !rec.allow_scripts)
-      .then(load)
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    if (rec.allow_scripts) {
+      setSkillScriptsAllowed(rec.name, false).then(load).catch(fail)
+      return
+    }
+    armConfirm(`scripts:${rec.name}`, () => {
+      setSkillScriptsAllowed(rec.name, true).then(load).catch(fail)
+    })
   }
 
   const handleUninstall = (name: string) => {
     setError('')
-    if (!window.confirm(t('settings.skillsUninstallConfirm', { name }))) return
-    uninstallSkill(name)
-      .then(() => {
-        showMessage(t('settings.skillsUninstalled', { name }))
-        if (expanded === name) { setExpanded(''); setFiles([]) }
-        if (runner === name) { setRunner(''); setScript(''); setResult(null) }
-        load()
-      })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+    armConfirm(`uninstall:${name}`, () => {
+      uninstallSkill(name)
+        .then(() => {
+          showMessage(t('settings.skillsUninstalled', { name }))
+          if (expanded === name) { setExpanded(''); setFiles([]) }
+          if (runner === name) { setRunner(''); setScript(''); setResult(null) }
+          load()
+        })
+        .catch(fail)
+    })
   }
 
   const handleViewFiles = (rec: SkillRecord) => {
@@ -131,11 +160,7 @@ export default function SkillsTab({ showMessage }: Props) {
   })
   const allVisibleSelected = visible.length > 0 && visible.every((r) => selected.includes(r.name))
 
-  const handleBulk = (action: 'enable' | 'disable' | 'revoke_scripts' | 'cleanup') => {
-    if (selected.length === 0) return
-    setError('')
-    if (action === 'cleanup' &&
-        !window.confirm(t('settings.skillsBulkCleanupConfirm', { count: selected.length }))) return
+  const runBulk = (action: 'enable' | 'disable' | 'revoke_scripts' | 'cleanup') => {
     setBusy(true)
     skillBulkAction(action, selected)
       .then((res) => {
@@ -147,8 +172,18 @@ export default function SkillsTab({ showMessage }: Props) {
         if (runner && res.succeeded.includes(runner)) { setRunner(''); setScript(''); setResult(null) }
         load()
       })
-      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))
+      .catch(fail)
       .finally(() => setBusy(false))
+  }
+
+  const handleBulk = (action: 'enable' | 'disable' | 'revoke_scripts' | 'cleanup') => {
+    if (selected.length === 0) return
+    setError('')
+    if (action === 'cleanup') {
+      armConfirm('bulk-cleanup', () => runBulk(action))
+      return
+    }
+    runBulk(action)
   }
 
   const active = skills.find((r) => r.name === runner)
@@ -224,9 +259,19 @@ export default function SkillsTab({ showMessage }: Props) {
               <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => handleBulk('revoke_scripts')}>
                 {t('settings.skillsBulkRevokeScripts')}
               </button>
-              <button type="button" className={`btn btn-secondary btn-sm ${s.danger}`} disabled={busy} onClick={() => handleBulk('cleanup')}>
-                {t('settings.skillsBulkCleanup')}
+              <button
+                type="button" className={`btn btn-secondary btn-sm ${s.danger}`} disabled={busy}
+                onClick={() => handleBulk('cleanup')}
+              >
+                {armed === 'bulk-cleanup'
+                  ? t('settings.skillsBulkCleanupArm')
+                  : t('settings.skillsBulkCleanup')}
               </button>
+              {armed === 'bulk-cleanup' && (
+                <p className="form-hint" role="alert">
+                  {t('settings.skillsBulkCleanupConfirm', { count: selected.length })}
+                </p>
+              )}
             </div>
           )}
           <ul className={s.list}>
@@ -270,15 +315,34 @@ export default function SkillsTab({ showMessage }: Props) {
                         {rec.enabled ? t('settings.skillsDisable') : t('settings.skillsEnable')}
                       </button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleToggleScripts(rec)}>
-                        {rec.allow_scripts ? t('settings.skillsScriptRevoke') : t('settings.skillsScriptGrant')}
+                        {rec.allow_scripts
+                          ? t('settings.skillsScriptRevoke')
+                          : armed === `scripts:${rec.name}`
+                            ? t('settings.skillsScriptArm')
+                            : t('settings.skillsScriptGrant')}
                       </button>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleViewFiles(rec)}>
                         {expanded === rec.name ? t('settings.skillsFilesHide') : t('settings.skillsFiles')}
                       </button>
-                      <button type="button" className={`btn btn-secondary btn-sm ${s.danger}`} onClick={() => handleUninstall(rec.name)}>
-                        {t('settings.skillsUninstall')}
+                      <button
+                        type="button" className={`btn btn-secondary btn-sm ${s.danger}`}
+                        onClick={() => handleUninstall(rec.name)}
+                      >
+                        {armed === `uninstall:${rec.name}`
+                          ? t('settings.skillsUninstallArm')
+                          : t('settings.skillsUninstall')}
                       </button>
                     </div>
+                    {armed === `scripts:${rec.name}` && (
+                      <p className="form-hint" role="alert">
+                        {t('settings.skillsScriptConfirm', { name: rec.name })}
+                      </p>
+                    )}
+                    {armed === `uninstall:${rec.name}` && (
+                      <p className="form-hint" role="alert">
+                        {t('settings.skillsUninstallConfirm', { name: rec.name })}
+                      </p>
+                    )}
                   </div>
                 </div>
                 {expanded === rec.name && (

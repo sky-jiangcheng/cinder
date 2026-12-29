@@ -6,6 +6,9 @@
 
 ## [Unreleased]
 
+### 修复
+- **技能包授权/卸载/清理在桌面端静默失效**：桌面 WebView（Wails 未实现 WKWebView 的 JS 对话框代理）中 `window.confirm` 恒返回 false 且不弹窗，导致「授权脚本执行」点了没反应、卸载与批量/按策略清理同样被静默拦截（撤销方向无确认所以不受影响）。技能 Tab 的授权、卸载、批量清理与按策略清理改为项目惯例的两击确认（`useConfirmClick` 模式）：首击换「确认xx？」文案并就地显示原警告说明，2.5 秒内再击执行；撤销授权仍单击直达。i18n 增四个确认文案键，测试移除 `window.confirm` mock 并补首击不动 API 的回归断言。
+
 ### 新增
 - **技能管理独立成设置 Tab 与对话台技能入口（ADR-0097）**：设置页新增「技能包」Tab（位于「记忆与集成」与「模型与检索」之间），`SkillsSection` 更名 `SkillsTab` 并提升为顶层设置卡片，「记忆与集成」不再渲染技能区块。对话台新增 `SkillPicker`：触发按钮置于输入框内、发送按钮左侧，点击展开固定定位面板（已启用包 + 描述 + 脚本授权徽标 + 跳转设置入口），替换原先藏在页脚、看不出可点的灰色 chip 组，选中包名随提问提交。受限脚本执行环境增 `PYTHONIOENCODING=utf-8` / `PYTHONUTF8=1`，修 Windows cp1252 代码页下中文输出 `UnicodeEncodeError` 导致的 CI 判红。设置页由 7 项变 8 项；后端绑定、MCP 工具面与 `CoreVersion` 不变。
 - **技能管理台与定时闲置清理（ADR-0096）**：重构设置页「技能包」：表单改带标签两列网格，新增原生文件/目录浏览按钮、审批区可折叠、危险操作二次确认；技能列表展示状态/上次使用时间并支持搜索、筛选、全选与批量启停/撤销脚本/清理。schema v40 增 `skills.last_used_at` 与 `skill_cleanup_log`；`skill_cleanup_policy` 默认关闭，可设闲置天数、检查周期、仅停用与白名单，支持只读预览，清理时移入 `<dataDir>/skills-trash/<timestamp>/<name>`（不硬删除，可恢复）并留审计。新增七条桌面专属绑定，MCP 工具面与 `CoreVersion` 不变。
