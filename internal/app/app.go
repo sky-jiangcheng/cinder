@@ -58,8 +58,8 @@ func WithPicker(p Picker) Option {
 // App is the main application struct whose public methods are exposed to the
 // frontend via Wails Bind. The ctx is set during OnStartup.
 type App struct {
-	ctx  context.Context
-	svc  *service.Service
+	ctx    context.Context
+	svc    *service.Service
 	emit   Emitter
 	open   Opener
 	picker Picker
