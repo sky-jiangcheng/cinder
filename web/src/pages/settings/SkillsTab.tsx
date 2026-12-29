@@ -5,7 +5,7 @@ import {
   runSkillScript, setSkillScriptsAllowed, skillBulkAction, toggleSkill,
   uninstallSkill, type SkillRecord, type SkillRunRecord, type SkillRunResult,
 } from '../../api/client'
-import s from './SkillsSection.module.css'
+import s from './SkillsTab.module.css'
 import SkillCleanupPanel from './SkillCleanupPanel'
 import SkillPlanPanel from './SkillPlanPanel'
 
@@ -23,7 +23,7 @@ function splitArgs(line: string): string[] {
   return out
 }
 
-export default function SkillsSection({ showMessage }: Props) {
+export default function SkillsTab({ showMessage }: Props) {
   const { t } = useTranslation()
   const [skills, setSkills] = useState<SkillRecord[]>([])
   const [runs, setRuns] = useState<SkillRunRecord[]>([])
@@ -172,9 +172,12 @@ export default function SkillsSection({ showMessage }: Props) {
     : t('settings.skillsNeverUsed')
 
   return (
-    <section className="settings-group">
-      <h3 className="settings-group-title">{t('settings.groupSkills')}</h3>
-      <p className="form-hint">{t('settings.skillsDesc')}</p>
+    // A tab of its own, so it is a top-level settings card rather than a
+    // group inside the plugins card. The nav item already names the section,
+    // so there is no heading here — only the paragraph that says what the
+    // section is for.
+    <div className="settings-section">
+      <p className="section-desc">{t('settings.skillsDesc')}</p>
 
       <div className={s.toolbar}>
         <div className={s.toolbarLeft}>
@@ -367,6 +370,6 @@ export default function SkillsSection({ showMessage }: Props) {
           </div>
         ))}
       </div>
-    </section>
+    </div>
   )
 }

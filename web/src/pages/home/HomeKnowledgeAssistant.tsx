@@ -25,6 +25,7 @@ import { useRenderedMarkdown } from '../../hooks/useRenderedMarkdown'
 import { renderMarkdown, splitThinking } from '../../utils/markdown'
 import type { PushToast } from '../../hooks/useToast'
 import { publishAssistantCards } from '../../hooks/assistantCards'
+import SkillPicker from './SkillPicker'
 import s from './HomeKnowledgeAssistant.module.css'
 
 // 首页对话台（ADR-0038 决策 2、3）。
@@ -385,6 +386,8 @@ interface ConsoleInputProps {
   onSubmit: () => void
   onStop: () => void
   footer: React.ReactNode
+  /** Rendered inside the input box, left of the send button. */
+  tools?: React.ReactNode
 }
 
 /**
@@ -404,6 +407,7 @@ function ConsoleInput({
   onSubmit,
   onStop,
   footer,
+  tools,
 }: ConsoleInputProps) {
   const { t } = useTranslation()
   return (
@@ -424,6 +428,7 @@ function ConsoleInput({
           placeholder={placeholder}
           aria-label={placeholder}
         />
+        {tools}
         {busy && stoppable ? (
           <button
             type="button"
@@ -1016,26 +1021,13 @@ export default function HomeKnowledgeAssistant({
   // copies of what the mode switch and the placeholder already say. What is
   // left: the placeholder states the task, the footer states the keys, and the
   // footer's left side speaks only when there is something to warn about.
+  //
+  // The skill entry point is NOT here: it lives inside the input box, next to
+  // the send button (see skillPicker below). A skill list printed in the
+  // footer read as static text, so an installed package looked unusable.
   const inputFooter = (
     <>
       <span className={s.footerLeft}>
-        {skills.length > 0 && (
-          <span className={s.skillChips}>
-            <span className={s.skillPickerLabel}>{t('home.skillPicker', { defaultValue: '选用技能' })}</span>
-            {skills.map(sk => (
-              <button
-                key={sk.name}
-                type="button"
-                className={`${s.skillChip} ${selectedSkill === sk.name ? s.skillChipOn : ''}`}
-                aria-pressed={selectedSkill === sk.name}
-                title={sk.description}
-                onClick={() => setSelectedSkill(cur => (cur === sk.name ? '' : sk.name))}
-              >
-                {sk.name}
-              </button>
-            ))}
-          </span>
-        )}
         {configured === false ? (
           <span className={s.fallbackNotice}>
             <Icon name="warning" size={13} />
@@ -1056,6 +1048,18 @@ export default function HomeKnowledgeAssistant({
         {t('home.enterToSend', { defaultValue: 'Enter 发送 · Shift+Enter 换行' })}
       </span>
     </>
+  )
+
+  // The skill entry point, inside the input box. It renders nothing when no
+  // package is enabled, so the composer stays clean for users who never
+  // installed one.
+  const skillPicker = (
+    <SkillPicker
+      skills={skills}
+      value={selectedSkill}
+      onChange={setSelectedSkill}
+      onManage={() => navigate('/settings?tab=skills')}
+    />
   )
 
   return (
@@ -1138,6 +1142,7 @@ export default function HomeKnowledgeAssistant({
               onSubmit={handleSubmit}
               onStop={handleStop}
               footer={inputFooter}
+              tools={skillPicker}
             />
 
             {/* Three sources, one place. Hot projects and hot tags used to live
@@ -1421,6 +1426,7 @@ export default function HomeKnowledgeAssistant({
               onSubmit={handleSubmit}
               onStop={handleStop}
               footer={inputFooter}
+              tools={skillPicker}
             />
           </>
         )}

@@ -413,37 +413,6 @@
   min-width: 0;
 }
 
-.skillChips {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.skillPickerLabel {
-  color: var(--text-muted);
-}
-
-.skillChip {
-  padding: 2px 8px;
-  border: 1px solid var(--border-subtle);
-  border-radius: 999px;
-  background: var(--bg-tertiary);
-  color: var(--text-secondary);
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.skillChip:hover {
-  background: var(--bg-hover);
-}
-
-.skillChipOn {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--bg-active);
-}
-
 /* The only shortcut hint in the composer. Slightly dimmer than the notice
    beside it so a warning always wins the eye. */
 .keyHint {

@@ -9,7 +9,7 @@ import {
   type SkillRecord, type SkillRepoProgress, type SkillReportResult,
   type SkillResumeSummary,
 } from '../../api/client'
-import s from './SkillsSection.module.css'
+import s from './SkillsTab.module.css'
 
 interface Props {
   skills: SkillRecord[]

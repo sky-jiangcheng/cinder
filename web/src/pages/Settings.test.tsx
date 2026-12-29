@@ -43,11 +43,11 @@ beforeEach(() => {
 })
 
 describe('Settings — consolidated section list', () => {
-  it('shows seven uniformly named sections with no dangling Code Review link', async () => {
+  it('shows eight uniformly named sections with no dangling Code Review link', async () => {
     renderSettings()
     const tabs = await screen.findAllByRole('tab')
     expect(tabs.map(t => t.textContent)).toEqual([
-      '仓库与统计', '外观与语言', '记忆与集成', '模型与检索', '自动审查', '维护操作', '版本更新',
+      '仓库与统计', '外观与语言', '记忆与集成', '技能包', '模型与检索', '自动审查', '维护操作', '版本更新',
     ])
     expect(screen.queryByRole('link', { name: '代码审查' })).toBeNull()
     // The three short git-config pages live together in the merged section.

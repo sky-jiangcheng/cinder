@@ -36,7 +36,7 @@ import {
   previewSkillCleanup, runSkillScript, setSkillCleanupPolicy, setSkillScriptsAllowed,
   skillBulkAction, toggleSkill, uninstallSkill,
 } from '../../api/client'
-import SkillsSection from './SkillsSection'
+import SkillsTab from './SkillsTab'
 
 const skill = {
   name: 'demo-skill',
@@ -85,10 +85,10 @@ beforeEach(() => {
   mocks.skillBulkAction.mockResolvedValue({ succeeded: ['demo-skill'], failed: {} })
 })
 
-describe('SkillsSection', () => {
+describe('SkillsTab', () => {
   it('imports, toggles and confirms before uninstalling a skill package', async () => {
     const showMessage = vi.fn()
-    render(<SkillsSection showMessage={showMessage} />)
+    render(<SkillsTab showMessage={showMessage} />)
     await screen.findByText('demo-skill')
 
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsImport' }))
@@ -105,7 +105,7 @@ describe('SkillsSection', () => {
 
   it('disables import in browser mode', async () => {
     mocks.isDesktopRuntime.mockReturnValue(false)
-    render(<SkillsSection showMessage={() => {}} />)
+    render(<SkillsTab showMessage={() => {}} />)
     await screen.findByText('settings.skillsDesktopOnly')
     expect((screen.getByRole('button', { name: 'settings.skillsImport' }) as HTMLButtonElement).disabled).toBe(true)
   })
@@ -114,7 +114,7 @@ describe('SkillsSection', () => {
     mocks.listSkills
       .mockResolvedValueOnce([skill])
       .mockResolvedValue([{ ...skill, allow_scripts: true }])
-    render(<SkillsSection showMessage={() => {}} />)
+    render(<SkillsTab showMessage={() => {}} />)
     await screen.findByText('demo-skill')
 
     fireEvent.click(screen.getByRole('button', { name: 'settings.skillsScriptGrant' }))
@@ -131,7 +131,7 @@ describe('SkillsSection', () => {
   })
 
   it('supports batch selection and bulk maintenance', async () => {
-    render(<SkillsSection showMessage={() => {}} />)
+    render(<SkillsTab showMessage={() => {}} />)
     await screen.findByText('demo-skill')
 
     fireEvent.click(screen.getByLabelText('settings.skillsSelectSkill demo-skill'))
@@ -147,7 +147,7 @@ describe('SkillsSection', () => {
     mocks.cleanupUnusedSkills.mockResolvedValue({
       cleaned: ['demo-skill'], trash_dir: '/tmp/skills-trash/20261229', failed: {},
     })
-    render(<SkillsSection showMessage={() => {}} />)
+    render(<SkillsTab showMessage={() => {}} />)
     await screen.findByText('settings.skillsCleanupTitle')
 
     fireEvent.click(screen.getByLabelText('settings.skillsCleanupEnable'))

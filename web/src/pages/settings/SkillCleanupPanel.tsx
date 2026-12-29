@@ -5,7 +5,7 @@ import {
   previewSkillCleanup, setSkillCleanupPolicy,
   type SkillCleanupCandidate, type SkillCleanupLogRecord, type SkillCleanupPolicy,
 } from '../../api/client'
-import s from './SkillsSection.module.css'
+import s from './SkillsTab.module.css'
 
 interface Props {
   showMessage: (msg: string) => void

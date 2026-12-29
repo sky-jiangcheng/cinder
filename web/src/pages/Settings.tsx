@@ -10,6 +10,7 @@ import AiTab from './settings/AiTab'
 import AuthorsTab from './settings/AuthorsTab'
 import AppearanceTab from './settings/AppearanceTab'
 import PluginsTab from './settings/PluginsTab'
+import SkillsTab from './settings/SkillsTab'
 import ActionsTab from './settings/ActionsTab'
 import UpdatesTab from './settings/UpdatesTab'
 import ReviewTab from './settings/ReviewTab'
@@ -17,8 +18,8 @@ import ErrorBanner from '../components/ErrorBanner'
 import PageShell from '../components/PageShell'
 import s from './Settings.module.css'
 
-type TabKey = 'workspace' | 'appearance' | 'memory' | 'model' | 'review' | 'actions' | 'updates'
-const TAB_KEYS: TabKey[] = ['workspace', 'appearance', 'memory', 'model', 'review', 'actions', 'updates']
+type TabKey = 'workspace' | 'appearance' | 'memory' | 'skills' | 'model' | 'review' | 'actions' | 'updates'
+const TAB_KEYS: TabKey[] = ['workspace', 'appearance', 'memory', 'skills', 'model', 'review', 'actions', 'updates']
 
 // Old links (?tab=scan|standards|authors|plugins|ai) keep landing on the
 // merged section instead of silently resetting to the first tab.
@@ -206,6 +207,9 @@ function Settings() {
           )}
           {tab === 'memory' && data && (
             <PluginsTab key="plugins" initialAutoImport={data.config.auto_import !== '0'} initialClaudeCapture={data.config.claude_session_capture === '1'} initialTargets={{ openclaw_project: data.config.openclaw_project || '', hermes_project: data.config.hermes_project || '', codebuddy_project: data.config.codebuddy_project || '' }} initialConfig={data.config} showMessage={showMessage} />
+          )}
+          {tab === 'skills' && (
+            <SkillsTab showMessage={showMessage} />
           )}
           {tab === 'model' && data && (
             <AiTab config={data.config} showMessage={showMessage} onSaved={loadConfig} />

@@ -452,7 +452,7 @@ func (s *Service) skillBodyBlock(name string) string {
 	})
 	gate := ""
 	if s.skillHasBranchPlan(name) {
-		gate = " This package has a branch-plan confirmation gate: run only scripts/branch_plan.py until the user confirms an approval card in Settings → Memory & Integrations → Skill packages; no git updates or source review before confirmation."
+		gate = " This package has a branch-plan confirmation gate: run only scripts/branch_plan.py until the user confirms an approval card in Settings → Skills; no git updates or source review before confirmation."
 	}
 	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files. Never invoke shell python commands: use skill_run_script for scripts/*.py.%s\n%s\n", name, gate, rewritten)
 }
@@ -528,7 +528,7 @@ func (s *Service) SkillRunScript(ctx context.Context, name, script string, args 
 		return SkillRunResult{}, fmt.Errorf("skill %q is disabled", name)
 	}
 	if !rec.AllowScripts {
-		return SkillRunResult{}, fmt.Errorf("skill %q has script execution disabled; enable it in Settings → Memory & Integrations → Skill packages", name)
+		return SkillRunResult{}, fmt.Errorf("skill %q has script execution disabled; enable it in Settings → Skills", name)
 	}
 	clean := path.Clean(strings.ReplaceAll(strings.TrimSpace(script), "\\", "/"))
 	if !strings.HasPrefix(clean, "scripts/") || !strings.HasSuffix(clean, ".py") || strings.Contains(clean, "..") {
@@ -575,7 +575,17 @@ func (s *Service) SkillRunScript(ctx context.Context, name, script string, args 
 	cmd := exec.CommandContext(runCtx, "python3", argv...)
 	cmd.Dir = dir
 	// Minimal env: no HOME, no API keys, no inherited proxy credentials.
-	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/local/bin", "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	// PYTHONIOENCODING/PYTHONUTF8 pin stdout/stderr to UTF-8: on Windows the
+	// default console code page is cp1252, so a script printing Chinese
+	// (`ensure_ascii=False`) died with UnicodeEncodeError before the JSON
+	// contract was ever produced.
+	cmd.Env = []string{
+		"PATH=/usr/bin:/bin:/usr/local/bin",
+		"LANG=C.UTF-8",
+		"LC_ALL=C.UTF-8",
+		"PYTHONIOENCODING=utf-8",
+		"PYTHONUTF8=1",
+	}
 	var stdout, stderr cappedBuffer
 	stdout.limit = skillMaxOutputBytes
 	stderr.limit = skillMaxOutputBytes
