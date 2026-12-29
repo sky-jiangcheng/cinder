@@ -135,8 +135,21 @@ fi
 # certificate rather than surviving it.
 echo "::group::Signing $APP_PATH"
 if [ -d "$APP_PATH/Contents/MacOS" ]; then
+  # The staged headless server is a known nested executable. Sign it
+  # explicitly so a `file` classification miss cannot leave it unsigned
+  # when the outer bundle is verified.
+  staged_server="$APP_PATH/Contents/MacOS/cinder-server"
+  if [ -f "$staged_server" ]; then
+    codesign --force --options runtime --timestamp \
+      --sign "$APPLE_SIGNING_IDENTITY" \
+      --keychain "$KEYCHAIN" \
+      "$staged_server"
+  fi
   for binary in "$APP_PATH"/Contents/MacOS/*; do
     [ -f "$binary" ] || continue
+    if [ "$binary" = "$staged_server" ]; then
+      continue
+    fi
     if ! file "$binary" | grep -q "Mach-O"; then
       continue
     fi

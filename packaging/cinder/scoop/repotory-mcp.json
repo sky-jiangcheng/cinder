@@ -1,9 +1,9 @@
 {
-  "version": "2.58.4",
+  "version": "2.58.5",
   "description": "MCP stdio server exposing the Cinder local knowledge base to AI agents",
   "homepage": "https://github.com/sky-jiangcheng/cinder",
   "license": "MIT",
-  "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.58.4/cinder-mcp-2.58.4-windows-amd64.zip",
+  "url": "https://github.com/sky-jiangcheng/cinder/releases/download/v2.58.5/cinder-mcp-2.58.5-windows-amd64.zip",
   "hash": "sha256:e9ce77ee2e6f6f2243ab3272daf641967e41a36c385711e735fef8f9c9d0c70e",
   "bin": ["cinder-mcp.exe", ["cinder-mcp.exe", "repotory-mcp"]],
   "checkver": {
