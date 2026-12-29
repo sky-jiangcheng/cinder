@@ -6,6 +6,11 @@
 
 ## [Unreleased]
 
+## [2.58.4] - 2026-12-29
+
+### 修复
+- **Intel runner 上直接使用原生 Wails CLI**：Intel macOS 任务已在 Intel hosted runner 执行，不再按 Apple Silicon 交叉安装路径复制 `darwin_amd64/wails`；修正旧路径导致的 `No such file or directory` 构建失败。
+
 ## [2.58.3] - 2026-12-29
 
 ### 修复

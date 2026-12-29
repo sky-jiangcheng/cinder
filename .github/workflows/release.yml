@@ -363,9 +363,10 @@ jobs:
             go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
             wails build -platform ${{ matrix.goos }}/${{ matrix.goarch }} -clean -tags webkit2_41 -ldflags "$LDFLAGS"
           elif [ "${{ runner.os }}" = "macOS" ] && [ "${{ matrix.goarch }}" = "amd64" ]; then
-            GOOS=darwin GOARCH=amd64 go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
-            cp $(go env GOPATH)/bin/darwin_amd64/wails $(go env GOPATH)/bin/wails-amd64
-            arch -x86_64 $(go env GOPATH)/bin/wails-amd64 build -platform ${{ matrix.goos }}/${{ matrix.goarch }} -clean -ldflags "$LDFLAGS"
+            # The Intel macOS job now runs on an Intel hosted runner, so the
+            # installed Wails CLI already matches the host and target arch.
+            go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
+            wails build -platform ${{ matrix.goos }}/${{ matrix.goarch }} -clean -ldflags "$LDFLAGS"
           else
             go install github.com/wailsapp/wails/v2/cmd/wails@v2.13.0
             wails build -platform ${{ matrix.goos }}/${{ matrix.goarch }} -clean -ldflags "$LDFLAGS"
