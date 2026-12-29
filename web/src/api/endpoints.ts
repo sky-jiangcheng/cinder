@@ -50,6 +50,8 @@ import type {
   ScanStatus,
   SearchHit,
   SkillRecord,
+  SkillRunRecord,
+  SkillRunResult,
   SourceStatus,
   StatusBarData,
   Summary,
@@ -1408,4 +1410,24 @@ export function toggleSkill(name: string, enabled: boolean): Promise<void> {
 /** Remove a skill package's metadata and assets. */
 export function uninstallSkill(name: string): Promise<void> {
   return call<void>({ method: 'UninstallSkill', args: [name] })
+}
+
+/** Grant or revoke per-skill restricted script execution (default off). */
+export function setSkillScriptsAllowed(name: string, allowed: boolean): Promise<void> {
+  return call<void>({ method: 'SetSkillScriptsAllowed', args: [name, allowed] })
+}
+
+/** List files inside one enabled skill package. */
+export function listSkillFiles(name: string): Promise<string[]> {
+  return call<string[]>({ method: 'ListSkillFiles', args: [name] })
+}
+
+/** Run one scripts/*.py file under a opted-in skill package. */
+export function runSkillScript(name: string, script: string, args: string[]): Promise<SkillRunResult> {
+  return call<SkillRunResult>({ method: 'RunSkillScript', args: [name, script, args] })
+}
+
+/** Recent audited skill script executions. */
+export function listSkillRuns(limit = 10): Promise<SkillRunRecord[]> {
+  return call<SkillRunRecord[]>({ method: 'ListSkillRuns', args: [limit] })
 }

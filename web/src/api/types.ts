@@ -1235,6 +1235,33 @@ export interface SkillRecord {
   version: string
   sha256: string
   enabled: boolean
+  allow_scripts: boolean
   created_at: string
   updated_at: string
+}
+
+/** Bounded result of one S2 restricted skill script execution. */
+export interface SkillRunResult {
+  skill: string
+  script: string
+  args: string[]
+  exit_code: number
+  stdout: string
+  stderr: string
+  duration_ms: number
+  truncated: boolean
+  timed_out: boolean
+}
+
+/** One audited skill script invocation. */
+export interface SkillRunRecord {
+  id: number
+  skill: string
+  script: string
+  args: string
+  exit_code: number
+  output: string
+  duration_ms: number
+  source: string
+  created_at: string
 }

@@ -7,15 +7,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"repotory/internal/aitools"
 	"repotory/internal/db"
@@ -31,6 +35,13 @@ const (
 	skillMaxReadFileBytes  = 256 << 10 // 256 KiB per skill_read_file call
 	skillMaxPromptBytes    = 32 << 10  // 32 KiB SKILL.md injected in a prompt
 	skillMaxCatalogEntries = 60
+
+	skillScriptTimeout   = 60 * time.Second
+	skillMaxScriptArgs   = 16
+	skillMaxArgBytes     = 2048
+	skillMaxOutputBytes  = 256 << 10 // per stream, before truncation
+	skillMaxAuditOutput  = 4 << 10   // excerpt stored in skill_runs
+	skillMaxRunListLimit = 100
 )
 
 var (
@@ -87,6 +98,29 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		rel  string
 		data []byte
 	}
+	// macOS Finder creates __MACOSX/ AppleDouble metadata alongside real
+	// entries. They carry no skill content and would otherwise look like a
+	// second top-level directory with disallowed "._" extensions.
+	isAppleDouble := func(clean string) bool {
+		return clean == "__MACOSX" || strings.HasPrefix(clean, "__MACOSX/") ||
+			(strings.HasPrefix(path.Base(clean), "._") && !strings.HasPrefix(path.Base(clean), "._."))
+	}
+
+	// Standard Agent Skills zips may carry either one wrapper directory
+	// (<name>/SKILL.md) or a flat root (SKILL.md at the archive root). Both
+	// are accepted; multiple real wrapper directories are still rejected.
+	flat := false
+	for _, f := range zr.File {
+		clean := path.Clean(f.Name)
+		if isAppleDouble(clean) || f.FileInfo().IsDir() || strings.HasSuffix(f.Name, "/") {
+			continue
+		}
+		if !strings.Contains(clean, "/") {
+			flat = true
+			break
+		}
+	}
+
 	entries := []entry{}
 	top := ""
 	total := 0
@@ -102,11 +136,16 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		if f.Mode()&os.ModeSymlink != 0 || f.Mode()&fs.ModeIrregular != 0 {
 			return db.SkillRecord{}, fmt.Errorf("symlink/special file rejected in skill zip: %q", name)
 		}
+		if isAppleDouble(clean) {
+			continue
+		}
 		parts := strings.Split(clean, "/")
-		if top == "" {
-			top = parts[0]
-		} else if parts[0] != top {
-			return db.SkillRecord{}, fmt.Errorf("skill zip has multiple top-level directories: %q and %q", top, parts[0])
+		if !flat {
+			if top == "" {
+				top = parts[0]
+			} else if parts[0] != top {
+				return db.SkillRecord{}, fmt.Errorf("skill zip has multiple top-level directories: %q and %q", top, parts[0])
+			}
 		}
 		if f.FileInfo().IsDir() || strings.HasSuffix(name, "/") {
 			continue
@@ -128,9 +167,13 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		if total > skillMaxUnpackBytes {
 			return db.SkillRecord{}, fmt.Errorf("skill zip exceeds %d MiB unpacked", skillMaxUnpackBytes>>20)
 		}
-		entries = append(entries, entry{rel: strings.TrimPrefix(clean, top+"/"), data: data})
+		rel := clean
+		if !flat {
+			rel = strings.TrimPrefix(clean, top+"/")
+		}
+		entries = append(entries, entry{rel: rel, data: data})
 	}
-	if top == "" {
+	if len(entries) == 0 {
 		return db.SkillRecord{}, fmt.Errorf("skill zip is empty")
 	}
 
@@ -142,13 +185,13 @@ func (s *Service) ImportSkillZip(zipPath string) (db.SkillRecord, error) {
 		}
 	}
 	if skillMD == "" {
-		return db.SkillRecord{}, fmt.Errorf("skill zip is missing %s/SKILL.md", top)
+		return db.SkillRecord{}, fmt.Errorf("skill zip is missing SKILL.md")
 	}
 	name, description, version, err := parseSkillFrontmatter(skillMD)
 	if err != nil {
 		return db.SkillRecord{}, err
 	}
-	if name != top {
+	if !flat && name != top {
 		return db.SkillRecord{}, fmt.Errorf("SKILL.md frontmatter name %q does not match top-level directory %q", name, top)
 	}
 
@@ -369,7 +412,7 @@ func (s *Service) skillCatalogBlock() string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("\nAvailable imported skills (use skill_list_files / skill_read_file to inspect their assets; when selected, that skill's SKILL.md is injected below):\n")
+	b.WriteString("\nAvailable imported skills (use skill_list_files / skill_read_file to inspect their assets; when selected, that skill's SKILL.md is injected below; scripts/*.py can only be run via skill_run_script after the user enables script permission for that package in Settings):\n")
 	for i, rec := range skills {
 		if i >= skillMaxCatalogEntries {
 			break
@@ -401,18 +444,178 @@ func (s *Service) skillBodyBlock(name string) string {
 			strings.HasPrefix(target, "#") || strings.HasPrefix(target, "/") {
 			return m
 		}
+		if strings.HasPrefix(target, "scripts/") && strings.HasSuffix(target, ".py") {
+			return fmt.Sprintf("%s (package path: %s, run with skill_run_script after script permission is enabled in Settings; never run shell commands)", sub[1], target)
+		}
 		return fmt.Sprintf("%s (package path: %s, read with skill_read_file)", sub[1], target)
 	})
-	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files.\n%s\n", name, rewritten)
+	return fmt.Sprintf("\nSelected skill: %s. Follow its methodology; relative references are package paths, not local files. Never invoke shell python commands: use skill_run_script for scripts/*.py.\n%s\n", name, rewritten)
 }
 
-// registerSkillTools exposes S1's read-only skill asset tools to the AI
-// conversation. They stay on the service-internal registry and never enter the
-// MCP tool surface (ADR-0079).
+// SkillRunResult is the bounded outcome of one S2 script execution.
+type SkillRunResult struct {
+	Skill      string   `json:"skill"`
+	Script     string   `json:"script"`
+	Args       []string `json:"args"`
+	ExitCode   int      `json:"exit_code"`
+	Stdout     string   `json:"stdout"`
+	Stderr     string   `json:"stderr"`
+	DurationMs int64    `json:"duration_ms"`
+	Truncated  bool     `json:"truncated"`
+	TimedOut   bool     `json:"timed_out"`
+}
+
+type cappedBuffer struct {
+	buf       bytes.Buffer
+	limit     int
+	truncated bool
+}
+
+func (w *cappedBuffer) Write(p []byte) (int, error) {
+	n := len(p)
+	room := w.limit - w.buf.Len()
+	if room > 0 {
+		chunk := p
+		if len(chunk) > room {
+			chunk = chunk[:room]
+			w.truncated = true
+		}
+		_, _ = w.buf.Write(chunk)
+	} else if n > 0 {
+		w.truncated = true
+	}
+	return n, nil
+}
+
+// ToggleSkillScripts grants or revokes script execution for one imported
+// package. It is always off on import and upgrade; enabling it is a human
+// decision made in Settings.
+func (s *Service) ToggleSkillScripts(name string, allowed bool) error {
+	if _, err := s.skillDir(name); err != nil {
+		return err
+	}
+	if _, err := db.GetSkill(s.db, name); err != nil {
+		return err
+	}
+	return db.SetSkillScriptsAllowed(s.db, name, allowed)
+}
+
+// ListSkillRuns returns recent audited script invocations.
+func (s *Service) ListSkillRuns(limit int) ([]db.SkillRunRecord, error) {
+	return db.ListSkillRuns(s.db, limit)
+}
+
+// SkillRunScript executes one scripts/*.py file inside an enabled, opted-in
+// skill package. No shell is involved: python3 receives the absolute script
+// path and an argument slice directly, runs with the skill root as cwd and a
+// minimal environment that never inherits AI API keys. Every invocation is
+// audited, including blocked and failed ones.
+func (s *Service) SkillRunScript(ctx context.Context, name, script string, args []string, source string) (SkillRunResult, error) {
+	dir, err := s.skillDir(name)
+	if err != nil {
+		return SkillRunResult{}, err
+	}
+	rec, err := db.GetSkill(s.db, name)
+	if err != nil {
+		return SkillRunResult{}, err
+	}
+	if !rec.Enabled {
+		return SkillRunResult{}, fmt.Errorf("skill %q is disabled", name)
+	}
+	if !rec.AllowScripts {
+		return SkillRunResult{}, fmt.Errorf("skill %q has script execution disabled; enable it in Settings → Memory & Integrations → Skill packages", name)
+	}
+	clean := path.Clean(strings.ReplaceAll(strings.TrimSpace(script), "\\", "/"))
+	if !strings.HasPrefix(clean, "scripts/") || !strings.HasSuffix(clean, ".py") || strings.Contains(clean, "..") {
+		return SkillRunResult{}, fmt.Errorf("script %q must be a .py file under scripts/", script)
+	}
+	target := filepath.Join(dir, filepath.FromSlash(clean))
+	check, err := filepath.Rel(dir, target)
+	if err != nil || check == ".." || strings.HasPrefix(check, ".."+string(filepath.Separator)) {
+		return SkillRunResult{}, fmt.Errorf("script %q is outside the skill package", script)
+	}
+	info, err := os.Stat(target)
+	if err != nil {
+		return SkillRunResult{}, err
+	}
+	if info.IsDir() || info.Size() > skillMaxReadFileBytes {
+		return SkillRunResult{}, fmt.Errorf("script %q is a directory or too large", script)
+	}
+	if len(args) > skillMaxScriptArgs {
+		return SkillRunResult{}, fmt.Errorf("too many script arguments (limit %d)", skillMaxScriptArgs)
+	}
+	for _, a := range args {
+		if len(a) > skillMaxArgBytes || strings.ContainsRune(a, 0) {
+			return SkillRunResult{}, fmt.Errorf("invalid script argument")
+		}
+	}
+	if source == "" {
+		source = "conversation"
+	}
+	argv := append([]string{target}, args...)
+	runCtx, cancel := context.WithTimeout(ctx, skillScriptTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(runCtx, "python3", argv...)
+	cmd.Dir = dir
+	// Minimal env: no HOME, no API keys, no inherited proxy credentials.
+	cmd.Env = []string{"PATH=/usr/bin:/bin:/usr/local/bin", "LANG=C.UTF-8", "LC_ALL=C.UTF-8"}
+	var stdout, stderr cappedBuffer
+	stdout.limit = skillMaxOutputBytes
+	stderr.limit = skillMaxOutputBytes
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+
+	started := time.Now()
+	err = cmd.Run()
+	res := SkillRunResult{
+		Skill:      name,
+		Script:     clean,
+		Args:       append([]string{}, args...),
+		Stdout:     stdout.buf.String(),
+		Stderr:     stderr.buf.String(),
+		DurationMs: time.Since(started).Milliseconds(),
+		Truncated:  stdout.truncated || stderr.truncated,
+		TimedOut:   errors.Is(runCtx.Err(), context.DeadlineExceeded),
+	}
+	var exitErr *exec.ExitError
+	switch {
+	case err == nil:
+		res.ExitCode = 0
+	case errors.As(err, &exitErr):
+		res.ExitCode = exitErr.ExitCode()
+	default:
+		res.ExitCode = -1
+	}
+
+	excerpt := res.Stdout
+	if strings.TrimSpace(excerpt) == "" {
+		excerpt = res.Stderr
+	}
+	if len(excerpt) > skillMaxAuditOutput {
+		excerpt = excerpt[:skillMaxAuditOutput] + "\n[truncated]"
+	}
+	argsJSON, _ := json.Marshal(args)
+	_ = db.InsertSkillRun(s.db, db.SkillRunRecord{
+		Skill: name, Script: clean, Args: string(argsJSON), ExitCode: res.ExitCode,
+		Output: excerpt, DurationMs: res.DurationMs, Source: source,
+	})
+
+	if err != nil && !errors.As(err, &exitErr) {
+		if res.TimedOut {
+			return res, fmt.Errorf("skill script %q timed out after %s", clean, skillScriptTimeout)
+		}
+		return res, fmt.Errorf("skill script %q failed to start: %w", clean, err)
+	}
+	return res, nil
+}
+
+// registerSkillTools exposes the skill asset and restricted execution tools to
+// the AI conversation. They stay on the service-internal registry and never
+// enter the MCP tool surface (ADR-0079).
 func (s *Service) registerSkillTools(reg *aitools.Registry) {
 	reg.Register(
 		"skill_list_files",
-		"List files inside an imported skill package. CALL THIS before skill_read_file to discover SKILL.md, references/ and scripts/. Read-only: S1 never executes scripts.",
+		"List files inside an imported skill package. CALL THIS before skill_read_file or skill_run_script to discover SKILL.md, references/ and scripts/.",
 		map[string]any{
 			"type": "object",
 			"properties": map[string]any{
@@ -448,6 +651,35 @@ func (s *Service) registerSkillTools(reg *aitools.Registry) {
 				return nil, err
 			}
 			return map[string]any{"name": name, "path": p, "content": content}, nil
+		},
+	)
+	reg.Register(
+		"skill_run_script",
+		"Run one scripts/*.py file inside an imported skill package with a minimal environment (no shell, no API keys, 60s timeout). Requires the user to enable script permission for this package in Settings; otherwise it returns a permission error. Pass arguments as a string array.",
+		map[string]any{
+			"type": "object",
+			"properties": map[string]any{
+				"name":   map[string]any{"type": "string", "description": "Skill package name"},
+				"script": map[string]any{"type": "string", "description": "Script path relative to the skill package root, e.g. scripts/branch_plan.py"},
+				"args":   map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Argument list passed to the script"},
+				"reason": map[string]any{"type": "string", "description": "Short human-readable reason for running this script"},
+			},
+			"required": []string{"name", "script"},
+		},
+		func(ctx context.Context, args map[string]any) (any, error) {
+			name, _ := args["name"].(string)
+			script, _ := args["script"].(string)
+			var argv []string
+			if raw, ok := args["args"].([]any); ok {
+				for _, v := range raw {
+					str, ok := v.(string)
+					if !ok {
+						return nil, fmt.Errorf("skill_run_script args must be strings")
+					}
+					argv = append(argv, str)
+				}
+			}
+			return s.SkillRunScript(ctx, name, script, argv, "conversation")
 		},
 	)
 }

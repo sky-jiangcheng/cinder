@@ -9,14 +9,31 @@ import (
 // (SKILL.md, scripts/, references/) live on disk under the data directory's
 // skills/<name>/ — never inside SQLite.
 type SkillRecord struct {
-	Name        string `json:"name"`
-	Description string `json:"description"`
-	Version     string `json:"version"`
-	SHA256      string `json:"sha256"`
-	Enabled     bool   `json:"enabled"`
-	CreatedAt   string `json:"created_at"`
-	UpdatedAt   string `json:"updated_at"`
+	Name         string `json:"name"`
+	Description  string `json:"description"`
+	Version      string `json:"version"`
+	SHA256       string `json:"sha256"`
+	Enabled      bool   `json:"enabled"`
+	AllowScripts bool   `json:"allow_scripts"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
+
+// SkillRunRecord is one audited script invocation (S2). Output is an excerpt,
+// never a full unbounded transcript.
+type SkillRunRecord struct {
+	ID         int64  `json:"id"`
+	Skill      string `json:"skill"`
+	Script     string `json:"script"`
+	Args       string `json:"args"`
+	ExitCode   int    `json:"exit_code"`
+	Output     string `json:"output"`
+	DurationMs int64  `json:"duration_ms"`
+	Source     string `json:"source"`
+	CreatedAt  string `json:"created_at"`
+}
+
+const skillSelectCols = `name, description, version, sha256, enabled, allow_scripts, created_at, updated_at`
 
 // EnsureSkills creates the skills metadata table (schema v36).
 func EnsureSkills(database *sql.DB) error {
@@ -35,9 +52,59 @@ func EnsureSkills(database *sql.DB) error {
 	return nil
 }
 
+// EnsureSkillsS2 upgrades schema to v37: per-skill script opt-in plus the
+// append-only execution audit log. Columns are added defensively so re-running
+// against an already-upgraded database is a no-op.
+func EnsureSkillsS2(database *sql.DB) error {
+	if err := EnsureSkills(database); err != nil {
+		return err
+	}
+	rows, err := database.Query(`PRAGMA table_info(skills)`)
+	if err != nil {
+		return err
+	}
+	hasAllow := false
+	for rows.Next() {
+		var cid, notnull, pk int
+		var name, typ string
+		var dflt sql.NullString
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if name == "allow_scripts" {
+			hasAllow = true
+		}
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	if !hasAllow {
+		if _, err := database.Exec(`ALTER TABLE skills ADD COLUMN allow_scripts INTEGER NOT NULL DEFAULT 0`); err != nil {
+			return fmt.Errorf("add skills.allow_scripts: %w", err)
+		}
+	}
+	_, err = database.Exec(`CREATE TABLE IF NOT EXISTS skill_runs (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		skill_name TEXT NOT NULL,
+		script TEXT NOT NULL,
+		args TEXT NOT NULL DEFAULT '',
+		exit_code INTEGER NOT NULL DEFAULT 0,
+		output TEXT NOT NULL DEFAULT '',
+		duration_ms INTEGER NOT NULL DEFAULT 0,
+		source TEXT NOT NULL DEFAULT '',
+		created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+	);`)
+	if err != nil {
+		return fmt.Errorf("ensure skill_runs: %w", err)
+	}
+	_, err = database.Exec(`CREATE INDEX IF NOT EXISTS idx_skill_runs_skill ON skill_runs(skill_name, id DESC)`)
+	return err
+}
+
 // UpsertSkill inserts or updates a skill's metadata, preserving created_at on
-// upgrade. Enabled is kept on re-import so an upgrade does not silently
-// re-enable a skill the user turned off.
+// upgrade. Enabled and AllowScripts are kept on re-import so an upgrade does
+// not silently re-enable a skill or grant script permission the user withheld.
 func UpsertSkill(database *sql.DB, rec SkillRecord) error {
 	_, err := database.Exec(`INSERT INTO skills(name, description, version, sha256, enabled)
 		VALUES (?, ?, ?, ?, ?)
@@ -56,7 +123,7 @@ func UpsertSkill(database *sql.DB, rec SkillRecord) error {
 // ListSkills returns imported skills ordered by name. When enabledOnly is true
 // only enabled packages are returned.
 func ListSkills(database *sql.DB, enabledOnly bool) ([]SkillRecord, error) {
-	query := `SELECT name, description, version, sha256, enabled, created_at, updated_at FROM skills`
+	query := `SELECT ` + skillSelectCols + ` FROM skills`
 	if enabledOnly {
 		query += ` WHERE enabled = 1`
 	}
@@ -68,12 +135,10 @@ func ListSkills(database *sql.DB, enabledOnly bool) ([]SkillRecord, error) {
 	defer func() { _ = rows.Close() }()
 	out := []SkillRecord{}
 	for rows.Next() {
-		var r SkillRecord
-		var enabled int
-		if err := rows.Scan(&r.Name, &r.Description, &r.Version, &r.SHA256, &enabled, &r.CreatedAt, &r.UpdatedAt); err != nil {
+		r, err := scanSkill(rows)
+		if err != nil {
 			return nil, err
 		}
-		r.Enabled = enabled != 0
 		out = append(out, r)
 	}
 	return out, rows.Err()
@@ -81,14 +146,29 @@ func ListSkills(database *sql.DB, enabledOnly bool) ([]SkillRecord, error) {
 
 // GetSkill returns one skill's metadata, or sql.ErrNoRows.
 func GetSkill(database *sql.DB, name string) (SkillRecord, error) {
-	var r SkillRecord
-	var enabled int
-	err := database.QueryRow(`SELECT name, description, version, sha256, enabled, created_at, updated_at FROM skills WHERE name = ?`, name).
-		Scan(&r.Name, &r.Description, &r.Version, &r.SHA256, &enabled, &r.CreatedAt, &r.UpdatedAt)
+	row := database.QueryRow(`SELECT `+skillSelectCols+` FROM skills WHERE name = ?`, name)
+	r, err := scanSkill(row)
+	if err == sql.ErrNoRows {
+		return SkillRecord{}, err
+	}
 	if err != nil {
+		return SkillRecord{}, fmt.Errorf("get skill %q: %w", name, err)
+	}
+	return r, nil
+}
+
+type skillScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanSkill(row skillScanner) (SkillRecord, error) {
+	var r SkillRecord
+	var enabled, allow int
+	if err := row.Scan(&r.Name, &r.Description, &r.Version, &r.SHA256, &enabled, &allow, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		return SkillRecord{}, err
 	}
 	r.Enabled = enabled != 0
+	r.AllowScripts = allow != 0
 	return r, nil
 }
 
@@ -98,11 +178,17 @@ func SetSkillEnabled(database *sql.DB, name string, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
+	return requireSkillRow(res, name)
+}
+
+// SetSkillScriptsAllowed is the per-skill opt-in for S2 script execution.
+// It defaults to off and is never granted by import or upgrade.
+func SetSkillScriptsAllowed(database *sql.DB, name string, allowed bool) error {
+	res, err := database.Exec(`UPDATE skills SET allow_scripts = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`, boolToInt(allowed), name)
+	if err != nil {
+		return err
 	}
-	return nil
+	return requireSkillRow(res, name)
 }
 
 // DeleteSkill removes a skill's metadata row. The caller removes its asset
@@ -112,11 +198,45 @@ func DeleteSkill(database *sql.DB, name string) error {
 	if err != nil {
 		return err
 	}
+	return requireSkillRow(res, name)
+}
+
+func requireSkillRow(res sql.Result, name string) error {
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return sql.ErrNoRows
 	}
 	return nil
+}
+
+// InsertSkillRun appends one script-execution audit row.
+func InsertSkillRun(database *sql.DB, r SkillRunRecord) error {
+	_, err := database.Exec(`INSERT INTO skill_runs(skill_name, script, args, exit_code, output, duration_ms, source)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		r.Skill, r.Script, r.Args, r.ExitCode, r.Output, r.DurationMs, r.Source)
+	return err
+}
+
+// ListSkillRuns returns the most recent script executions, newest first.
+func ListSkillRuns(database *sql.DB, limit int) ([]SkillRunRecord, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	rows, err := database.Query(`SELECT id, skill_name, script, args, exit_code, output, duration_ms, source, created_at
+		FROM skill_runs ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	out := []SkillRunRecord{}
+	for rows.Next() {
+		var r SkillRunRecord
+		if err := rows.Scan(&r.ID, &r.Skill, &r.Script, &r.Args, &r.ExitCode, &r.Output, &r.DurationMs, &r.Source, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 func boolToInt(b bool) int {

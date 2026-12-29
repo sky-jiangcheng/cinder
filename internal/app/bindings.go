@@ -1336,8 +1336,8 @@ func (a *App) RecordAnswerFeedback(question, answer string, vote int, refs []str
 }
 
 // ImportSkillZip opens the desktop file dialog and imports the chosen skill
-// package. Cancelling the dialog returns (nil, nil). S1 imports and reads only:
-// no script execution is exposed here.
+// package. Cancelling the dialog returns (nil, nil). Script execution stays
+// opt-in per package (S2).
 func (a *App) ImportSkillZip() (*db.SkillRecord, error) {
 	if a.picker == nil || a.ctx == nil {
 		return nil, fmt.Errorf("skill import requires the desktop file dialog")
@@ -1366,4 +1366,27 @@ func (a *App) ToggleSkill(name string, enabled bool) error {
 // UninstallSkill removes an imported skill's metadata and assets.
 func (a *App) UninstallSkill(name string) error {
 	return a.svc.UninstallSkill(name)
+}
+
+// SetSkillScriptsAllowed grants or revokes restricted script execution for
+// one imported package (S2, default off).
+func (a *App) SetSkillScriptsAllowed(name string, allowed bool) error {
+	return a.svc.ToggleSkillScripts(name, allowed)
+}
+
+// ListSkillFiles lists the files inside one enabled skill package.
+func (a *App) ListSkillFiles(name string) ([]string, error) {
+	return a.svc.SkillFiles(name)
+}
+
+// RunSkillScript executes one scripts/*.py file under the skill root with a
+// minimal environment, bounded output and an audit record.
+func (a *App) RunSkillScript(name, script string, args []string) (*service.SkillRunResult, error) {
+	res, err := a.svc.SkillRunScript(a.context(), name, script, args, "settings")
+	return &res, err
+}
+
+// ListSkillRuns returns recent audited script executions.
+func (a *App) ListSkillRuns(limit int) ([]db.SkillRunRecord, error) {
+	return a.svc.ListSkillRuns(limit)
 }

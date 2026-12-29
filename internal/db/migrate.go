@@ -513,6 +513,7 @@ func upgradeSchema(db *sql.DB) error {
 		// live under the data directory's skills/<name>/ so upgrades replace
 		// files without ever putting zip contents into the database.
 		{id: 36, fn: EnsureSkills},
+		{id: 37, fn: EnsureSkillsS2},
 	}
 
 	for _, m := range migrations {

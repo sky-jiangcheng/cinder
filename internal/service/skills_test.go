@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -120,7 +121,7 @@ func TestImportSkillZipRejectsUnsafeEntries(t *testing.T) {
 		{"bad-extension", map[string]string{"demo-skill/SKILL.md": sampleSkillMD, "demo-skill/run.sh": "rm -rf /"}, "disallowed file extension"},
 		{"multiple-top-dirs", map[string]string{"demo-skill/SKILL.md": sampleSkillMD, "other/a.md": "x"}, "multiple top-level directories"},
 		{"name-mismatch", map[string]string{"demo-skill/SKILL.md": strings.Replace(sampleSkillMD, "name: demo-skill", "name: other-skill", 1)}, "does not match top-level directory"},
-		{"no-skill-md", map[string]string{"demo-skill/readme.md": "x"}, "missing demo-skill/SKILL.md"},
+		{"no-skill-md", map[string]string{"demo-skill/readme.md": "x"}, "missing SKILL.md"},
 		{"no-frontmatter", map[string]string{"demo-skill/SKILL.md": "# just markdown"}, "missing YAML frontmatter"},
 	}
 	for _, c := range cases {
@@ -189,9 +190,93 @@ func TestSkillToolsRegisteredInternally(t *testing.T) {
 	for _, d := range defs {
 		names[d.Function.Name] = true
 	}
-	for _, want := range []string{"skill_list_files", "skill_read_file"} {
+	for _, want := range []string{"skill_list_files", "skill_read_file", "skill_run_script"} {
 		if !names[want] {
 			t.Errorf("missing service-internal tool %q", want)
 		}
+	}
+}
+
+func TestImportSkillZipFlatRootWithAppleDouble(t *testing.T) {
+	svc, _ := setupService(t)
+	svc.skillsDir = t.TempDir()
+
+	rec, err := svc.ImportSkillZip(makeSkillZip(t, map[string]string{
+		"SKILL.md":                       sampleSkillMD,
+		"references/guide.md":            "guide body",
+		"scripts/plan.py":                "print('ok')\n",
+		"__MACOSX/._SKILL.md":            "appledouble",
+		"__MACOSX/references/._guide.md": "appledouble",
+	}))
+	if err != nil {
+		t.Fatalf("flat zip with AppleDouble metadata must import: %v", err)
+	}
+	if rec.Name != "demo-skill" || rec.AllowScripts {
+		t.Fatalf("unexpected record: %+v", rec)
+	}
+	files, err := svc.SkillFiles(rec.Name)
+	if err != nil || len(files) != 3 {
+		t.Fatalf("SkillFiles = %v, %v; want only the 3 real files", files, err)
+	}
+	for _, f := range files {
+		if strings.Contains(f, "__MACOSX") || strings.HasPrefix(path.Base(f), "._") {
+			t.Errorf("AppleDouble file leaked into package: %s", f)
+		}
+	}
+}
+
+func TestSkillRunScriptOptInAuditAndConfinement(t *testing.T) {
+	svc, _ := setupService(t)
+	svc.skillsDir = t.TempDir()
+	py := "import os, sys\nprint('ARGS=' + '|'.join(sys.argv[1:]))\nprint('KEY=' + str('OPENAI_API_KEY' in os.environ))\n"
+	files := sampleSkillFiles()
+	files["demo-skill/scripts/plan.py"] = py
+	if _, err := svc.ImportSkillZip(makeSkillZip(t, files)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.SkillRunScript(context.Background(), "demo-skill", "scripts/plan.py", []string{"--project", "pay"}, "conversation"); err == nil {
+		t.Fatal("script execution must be refused until opted in")
+	}
+	if err := svc.ToggleSkillScripts("demo-skill", true); err != nil {
+		t.Fatal(err)
+	}
+	res, err := svc.SkillRunScript(context.Background(), "demo-skill", "scripts/plan.py", []string{"--project", "pay"}, "conversation")
+	if err != nil || res.ExitCode != 0 {
+		t.Fatalf("SkillRunScript = %+v, %v", res, err)
+	}
+	if !strings.Contains(res.Stdout, "ARGS=--project|pay") || !strings.Contains(res.Stdout, "KEY=False") {
+		t.Fatalf("unexpected script output: %q", res.Stdout)
+	}
+	runs, err := svc.ListSkillRuns(10)
+	if err != nil || len(runs) < 1 || runs[0].Skill != "demo-skill" || !strings.Contains(runs[0].Args, "pay") {
+		t.Fatalf("audit log = %+v, %v", runs, err)
+	}
+	for _, bad := range []string{"SKILL.md", "scripts/../SKILL.md", "scripts/run.sh", "/etc/passwd"} {
+		if _, err := svc.SkillRunScript(context.Background(), "demo-skill", bad, nil, "conversation"); err == nil {
+			t.Errorf("SkillRunScript(%q) should have been rejected", bad)
+		}
+	}
+	if err := svc.ToggleSkill("demo-skill", false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SkillRunScript(context.Background(), "demo-skill", "scripts/plan.py", nil, "conversation"); err == nil {
+		t.Fatal("disabled skill must not run scripts")
+	}
+}
+
+func TestSkillPromptInjectionRewritesPythonScriptLinks(t *testing.T) {
+	svc, _ := setupService(t)
+	svc.skillsDir = t.TempDir()
+	md := strings.Replace(sampleSkillMD, "Read [the guide](references/guide.md) before running scripts/plan.py.",
+		"Read [the guide](references/guide.md) and run [the planner](scripts/plan.py).", 1)
+	files := sampleSkillFiles()
+	files["demo-skill/SKILL.md"] = md
+	if _, err := svc.ImportSkillZip(makeSkillZip(t, files)); err != nil {
+		t.Fatal(err)
+	}
+	msg := svc.evidenceMessagesWithPrefetch(context.Background(), 0, "q", "", nil, "", "demo-skill")
+	if !strings.Contains(msg[0].Content, "the planner (package path: scripts/plan.py, run with skill_run_script") {
+		t.Fatalf("python script link was not rewritten for skill_run_script: %s", msg[0].Content)
 	}
 }

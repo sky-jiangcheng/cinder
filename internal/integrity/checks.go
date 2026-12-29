@@ -82,7 +82,7 @@ const schemaVersionKey = "schema_version"
 // <environment_context> chain out of their "## 首次指令" section and renames
 // the junk titles ("<environment_context> · <id8>") to the current formula's
 // shape — so search and semantic recall stop surfacing boilerplate.
-const ExpectedSchemaVersion = 36
+const ExpectedSchemaVersion = 37
 
 // StaleAfterDays is the age at which the repo_meta knowledge cache is reported
 // as stale. The cache feeds generated knowledge (tech stack, readme excerpt,

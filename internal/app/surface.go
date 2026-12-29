@@ -235,11 +235,15 @@ var bindingSurfaces = map[string]BindingSurface{
 	"ListSessionLogTimeline":     {SurfaceDesktopOnly, "", "knowledge page's timeline view over imported session logs (kind=log); the same reader shape as ListHandoffTimeline and no agent capability either"},
 	"RebuildEmbeddings":          {SurfaceDesktopOnly, "", "bulk sends note text to a configured endpoint; the gate lives in settings, not in an agent call"},
 
-	// ---- imported skill packages (S1: import/read only, no execution) --------
-	"ImportSkillZip": {SurfaceDesktopOnly, "", "opens the desktop file dialog; importing a zip is a human decision and S1 exposes no script execution"},
-	"ListSkills":     {SurfaceDesktopOnly, "", "settings/conversation skill picker; reading metadata is not an agent capability"},
-	"ToggleSkill":    {SurfaceDesktopOnly, "", "enabling a skill changes what gets injected into the desktop conversation, not the knowledge base"},
-	"UninstallSkill": {SurfaceDesktopOnly, "", "removes local skill assets; a human-gate maintenance action"},
+	// ---- imported skill packages (S2: opt-in restricted script execution) ----
+	"ImportSkillZip":         {SurfaceDesktopOnly, "", "opens the desktop file dialog; importing a zip is a human decision"},
+	"ListSkills":             {SurfaceDesktopOnly, "", "settings/conversation skill picker; reading metadata is not an agent capability"},
+	"ToggleSkill":            {SurfaceDesktopOnly, "", "enabling a skill changes what gets injected into the desktop conversation, not the knowledge base"},
+	"UninstallSkill":         {SurfaceDesktopOnly, "", "removes local skill assets; a human-gate maintenance action"},
+	"SetSkillScriptsAllowed": {SurfaceDesktopOnly, "", "per-skill script opt-in is a human security decision made in Settings"},
+	"ListSkillFiles":         {SurfaceDesktopOnly, "", "inspects package assets in the settings management panel; the agent twin is the internal skill_list_files tool"},
+	"RunSkillScript":         {SurfaceDesktopOnly, "", "runs a human-triggered script from the settings management panel; the agent twin is the internal skill_run_script tool"},
+	"ListSkillRuns":          {SurfaceDesktopOnly, "", "reads the script execution audit log for the settings management panel"},
 
 	// ---- AI ------------------------------------------------------------------
 	"AskAI":                         {SurfaceDesktopOnly, "", "the agent-facing twin is repotory_ask, which has no binding (served straight off the service)"},
@@ -362,6 +366,7 @@ var bindingWrites = map[string]bool{
 	"ImportMemoryPack": true,
 	// imported skill packages (metadata in SQLite)
 	"ImportSkillZip": true, "ToggleSkill": true, "UninstallSkill": true,
+	"SetSkillScriptsAllowed": true, "RunSkillScript": true,
 	// embeddings
 	"RebuildEmbeddings": true, "RebuildPageEmbeddings": true,
 	// review
