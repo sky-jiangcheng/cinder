@@ -101,6 +101,8 @@ assets/releases/
 .mcp.json
 .cursor/
 .vscode/mcp.json
+# OpenIDEA 本机 shelf/changelists 会话状态目录（个人工作区状态，不入库）
+.openidea/
 
 # 本地 MCP 冒烟脚本（spawn 本机构建的 repotory-mcp，含机器本地路径，纯复查用）
 scratch-ui-test/

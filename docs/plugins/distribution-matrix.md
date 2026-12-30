@@ -100,13 +100,13 @@ Claude Code、Codex、Cursor、Windsurf、Trae、Qoder、WorkBuddy、Gemini CLI�
 
 ### 5.1 结论：现阶段不发原生插件，走标准 MCP 接入
 
-**不投入 OpenIDEA WASM 原生插件**。当前边际成本≈0 的路径是把现有 Cinder MCP server（`cmd/mcp`）通过 OpenIDEA 内嵌 agent（Claude Code / Codex / OpenCode，走 ACP）的标准 MCP 配置（`.mcp.json` / `.cursor/mcp.json` / `.vscode/mcp.json`）接入，复用已有 MCP 渠道，不新建第三套前端栈。
+**不投入 OpenIDEA WASM 原生插件**。当前边际成本≈0 的路径是把现有 Cinder MCP server（`cmd/mcp`）通过 OpenIDEA 本体的外部 MCP 面板登记（已实测，见 5.5），或由内嵌 agent（Claude Code / Codex / OpenCode，走 ACP）的标准 MCP 配置（`.mcp.json` / `.cursor/mcp.json` / `.vscode/mcp.json`）接入，复用已有 MCP 渠道，不新建第三套前端栈。
 
 ### 5.2 两条路径对照
 
 | 路径 | 做什么 | 成本 | 当前判断 |
 |---|---|---|---|
-| **A. 标准 MCP 接入（推荐）** | 在 OpenIDEA 内嵌 agent 的 MCP 配置里登记现有 `cinder-mcp`，让 agent 直接消费 Cinder 的记忆/知识/上下文工具 | 边际成本≈0，复用现有 MCP server 与工具面 | **采用**；仅需实测确认内嵌 agent 能识别外部 stdio MCP server |
+| **A. 标准 MCP 接入（推荐，已实测通过）** | 在 OpenIDEA 本体的外部 MCP 面板登记现有 `cinder-mcp`（stdio），让所有 agent 消费 Cinder 的记忆/知识/上下文工具；也可由内嵌 agent 的 `.mcp.json` / `.cursor/mcp.json` / `.vscode/mcp.json` 接入 | 边际成本≈0，复用现有 MCP server 与工具面 | **采用**；本机 0.1.63 实测：本体原生支持外部 stdio MCP，测试连接列出 26 个工具（见 5.5） |
 | **B. WASM 原生插件（暂缓）** | 写一个 WASM 组件（Rust/Python/Go via componentize），用 WIT `plugin` world 贡献工具窗口/命令，或通过 `mcpTools`/`mcp-provider.call` 把工具挂到 IDE 内置 MCP server | 第三套独立技术栈（非 TS webview、非 Kotlin Swing）；要学 WIT API、跟 Preview 演进；插件市场导流价值低 | **暂缓**，挂观察清单 |
 
 ### 5.3 不做原生插件的理由（事实）
@@ -123,9 +123,23 @@ Claude Code、Codex、Cursor、Windsurf、Trae、Qoder、WorkBuddy、Gemini CLI�
 - WASM 工具链有稳定 SDK，且能复用现有客户端/内核逻辑；
 - OpenIDEA 在 Java/后端群体形成稳定留存（届时可考虑把 JetBrains 端策略平移或替换过去）。
 
-### 5.5 待实测项
+### 5.5 本机实测记录（OpenIDEA 0.1.63，2026-12-30）
 
-- OpenIDEA 本体（而非内嵌 agent）是否原生支持添加外部 stdio MCP server；若不支持，确认内嵌 agent 的 MCP 配置文件路径与登记方式。
+**结论：路径 A 可行，OpenIDEA 本体原生支持外部 stdio MCP server，无需写原生插件。**
+
+- **入口**：设置 › 智能体 › MCP › 外部服务器；分「已安装」「注册表」两个视图，配置范围可切换全局 / 此项目。
+- **持久化三层**（与官方文档一致）：全局写 `~/Library/Application Support/ai.l0ng.openidea/settings.toml`；项目写 `.openidea/settings.toml`（外部写入的项目服务器在批准启用前保持关闭）；会话级 `/mcp` 开关。
+- **自动发现**：面板会从 `~/.claude.json`、`~/.codex/config.toml`、`~/.cursor/mcp.json`、`~/.gemini/settings.json`、`~/.jetbrains/mcp/mcp.json`、`.mcp.json`、`.vscode/mcp.json`、`~/.copilot/mcp-config.json` 等读取，未导入的列在「从 Agent 配置检测到」分组，可一键「导入到全局 / 项目」。
+- **实测结果**：把检测到的 `repotory`（来源 Claude Code，`~/.claude.json`，命令 `repotory-mcp`，stdio）导入全局后点「测试连接」，**45 ms 返回 26 个工具**，serverInfo `repotory-mcp v2.6.0`；工具含 `repotory_context`、`repotory_ask`、`repotory_notes_search`、`repotory_wiki_search`、`repotory_projects_list`、`repotory_scan` 等，与命令行冒烟一致。
+- **持久化格式**（全局 `settings.toml`，紧凑 TOML 表）：
+
+  ```toml
+  [agents]
+  mcpServers = { repotory = { command = "repotory-mcp", enabled = true, transport = "stdio" } }
+  ```
+
+- **本机别名现状**：`/usr/local/bin/repotory-mcp` 是指向 `cinder-mcp` 的符号链接，二者同一二进制；serverInfo 名与工具前缀仍为 `repotory_*`（实现层标识保留，见产品记忆约定）。接入侧无需区分，走 `repotory-mcp` 或 `cinder-mcp` 均可。
+- **遗留待清理**：本机个人 IDE 工作区的三份未跟踪 MCP 样例（`.mcp.json`、`.cursor/mcp.json`、`.vscode/mcp.json`）命令仍写旧 `repotory-mcp` / `build/bin/repotory-mcp` 路径；当前因符号别名可用，后续品牌收尾时一并改为主名 `cinder-mcp`。它们不进 git，不影响交付物。
 
 ## 附录：关键代码与配置位置
 
