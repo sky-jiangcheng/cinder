@@ -427,6 +427,7 @@ export default function SkillsTab({ showMessage }: Props) {
               <label className={s.fieldLabel} htmlFor="skill-script-select">{t('settings.skillsRunScript')}</label>
               <select
                 id="skill-script-select"
+                className="form-select"
                 value={script}
                 onChange={(e) => { setScript(e.target.value); setResult(null) }}
               >
@@ -440,6 +441,7 @@ export default function SkillsTab({ showMessage }: Props) {
               <input
                 id="skill-script-args"
                 type="text"
+                className="form-input"
                 value={argsText}
                 onChange={(e) => setArgsText(e.target.value)}
                 placeholder={t('settings.skillsRunArgs')}

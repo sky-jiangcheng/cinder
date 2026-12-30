@@ -104,7 +104,7 @@ export default function SkillCleanupPanel({ showMessage, onChanged }: Props) {
             <div className={s.field}>
               <label className={s.fieldLabel} htmlFor="skill-cleanup-idle">{t('settings.skillsCleanupIdleDays')}</label>
               <select
-                id="skill-cleanup-idle" value={policy.idle_days}
+                id="skill-cleanup-idle" className="form-select" value={policy.idle_days}
                 onChange={(e) => patch({ idle_days: Number(e.target.value) })}
               >
                 {idleOptions.map((d) => <option key={d} value={d}>{d}</option>)}
@@ -113,7 +113,7 @@ export default function SkillCleanupPanel({ showMessage, onChanged }: Props) {
             <div className={s.field}>
               <label className={s.fieldLabel} htmlFor="skill-cleanup-interval">{t('settings.skillsCleanupInterval')}</label>
               <select
-                id="skill-cleanup-interval" value={policy.interval_hours}
+                id="skill-cleanup-interval" className="form-select" value={policy.interval_hours}
                 onChange={(e) => patch({ interval_hours: Number(e.target.value) })}
               >
                 {intervalOptions.map((h) => <option key={h} value={h}>{h}</option>)}
@@ -129,7 +129,7 @@ export default function SkillCleanupPanel({ showMessage, onChanged }: Props) {
             <div className={`${s.field} ${s.fieldWide}`}>
               <label className={s.fieldLabel} htmlFor="skill-cleanup-whitelist">{t('settings.skillsCleanupWhitelist')}</label>
               <textarea
-                id="skill-cleanup-whitelist" rows={2} value={whitelistText}
+                id="skill-cleanup-whitelist" className="form-input" rows={2} value={whitelistText}
                 onChange={(e) => setWhitelistText(e.target.value)}
               />
             </div>
