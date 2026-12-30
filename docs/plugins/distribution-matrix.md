@@ -42,7 +42,7 @@ Claude Code、Codex、Cursor、Windsurf、Trae、Qoder、WorkBuddy、Gemini CLI�
 - **通用开发者大盘**（Stack Overflow 2026，n=13193）：VS Code 71%、IntelliJ IDEA 24%、Cursor 15%。
 - **Java/后端仍是 IDEA 基本盘**：Perforce JRebel 2025 为 84%（2024 年 71%，不降反升），VS Code 31%，Eclipse 28%；Joker State of Java 2026 为 IDEA 83.2%、VS Code 29.8%。
 - **真正分流 IDE 的是 AI Agent 脱离 IDE 与 AI-native 编辑器**，不是单个开源复刻项目；JetBrains 2026-12-01 启动自愿离职计划、重心转向跨 IDE 的 JetBrains Air。
-- OpenIDEA（`l0ng-ai/openidea`，Rust+Tauri，建仓 2026-10-21）：17.9k star，但版本 0.1.x、插件 API 预览版、Java 分析走 jdtls（非自研 PSI）、大型多模块项目不成熟、不能复用 JetBrains/VSCode 扩展。短期不构成对 IDEA 的替代盘面，暂不投入原生插件。
+- OpenIDEA（`l0ng-ai/openidea`，Rust 核心 + Tauri，建仓 2026-10-21，Apache-2.0）：17.9k star / 1.8k fork / 733 open issues，最新 release v0.1.64（2026-12-29，nightly 频仍），仍 0.1.x。插件是自研 **WASM 组件**（wasmtime + component model + WASI preview 2，WIT `openidea:plugin@1.26.0`，官方仍标 Preview），**不能复用**现有 VS Code 扩展或 JetBrains 插件；语言分析走 LSP/jdtls（非自研 PSI），大型多模块与 Java 深度不成熟。短期不构成对 IDEA 的替代盘面，暂不投入原生插件，先以标准 MCP server 被其内嵌 agent 接入（详见第五节）。
 
 ## 三、JetBrains 上架链路：逐环节拆解
 
@@ -96,12 +96,36 @@ Claude Code、Codex、Cursor、Windsurf、Trae、Qoder、WorkBuddy、Gemini CLI�
 7. JetBrains 端维持 thin client 最低维护，不追桌面端 UI 对齐；补丁应用器是其独有差异化能力，保留。
 8. OpenIDEA / 新轻量编辑器挂观察清单：等 1.0、插件 API 脱离 Preview、第三方生态成规模后再评估；优先以标准 MCP server 被接入，不写原生面板。
 
-## 五、观察 OpenIDEA 是否值得跟进的信号（6–12 个月）
+## 五、OpenIDEA 是否值得发原生插件（2026-12-30 评估）
 
-- 版本进入 1.0，插件 API 脱离 Preview；
-- 插件市场出现成规模第三方插件与 Java 企业项目案例；
-- 大型多模块项目稳定性与 Java 分析深度补齐；
-- 出现可复用的扩展规范（可复用 VS Code 扩展，或开放外部 MCP 接入）。
+### 5.1 结论：现阶段不发原生插件，走标准 MCP 接入
+
+**不投入 OpenIDEA WASM 原生插件**。当前边际成本≈0 的路径是把现有 Cinder MCP server（`cmd/mcp`）通过 OpenIDEA 内嵌 agent（Claude Code / Codex / OpenCode，走 ACP）的标准 MCP 配置（`.mcp.json` / `.cursor/mcp.json` / `.vscode/mcp.json`）接入，复用已有 MCP 渠道，不新建第三套前端栈。
+
+### 5.2 两条路径对照
+
+| 路径 | 做什么 | 成本 | 当前判断 |
+|---|---|---|---|
+| **A. 标准 MCP 接入（推荐）** | 在 OpenIDEA 内嵌 agent 的 MCP 配置里登记现有 `cinder-mcp`，让 agent 直接消费 Cinder 的记忆/知识/上下文工具 | 边际成本≈0，复用现有 MCP server 与工具面 | **采用**；仅需实测确认内嵌 agent 能识别外部 stdio MCP server |
+| **B. WASM 原生插件（暂缓）** | 写一个 WASM 组件（Rust/Python/Go via componentize），用 WIT `plugin` world 贡献工具窗口/命令，或通过 `mcpTools`/`mcp-provider.call` 把工具挂到 IDE 内置 MCP server | 第三套独立技术栈（非 TS webview、非 Kotlin Swing）；要学 WIT API、跟 Preview 演进；插件市场导流价值低 | **暂缓**，挂观察清单 |
+
+### 5.3 不做原生插件的理由（事实）
+
+- **版本与 API 不成熟**：0.1.64，插件 API 仍 Preview，WIT 版本已从 1.4 到 1.26.0，演进快、有 breaking change 风险；733 open issues 反映成熟度不足。
+- **技术栈不可复用**：WASM 组件模型与现有 VS Code（TS webview）、JetBrains（Kotlin Swing）互不通用，等于再维护一套客户端。
+- **渠道盘子早期**：star 多为关注/尝鲜，缺真实装机与留存数据；市场第三方内容以主题、图标、语言示例为主。
+- **Cinder 价值主要由 MCP tools 承载**，内嵌面板是 thin client；OpenIDEA 用户先用 MCP 拿到核心能力即可，面板跟随其他 IDE 渠道节奏。
+
+### 5.4 重启原生插件的触发信号（6–12 个月复核）
+
+- 版本进入 1.0，插件 API 脱离 Preview 且连续若干版本无 breaking change；
+- 插件市场出现成规模第三方插件、真实装机/DAU 与 Java 企业项目案例；
+- WASM 工具链有稳定 SDK，且能复用现有客户端/内核逻辑；
+- OpenIDEA 在 Java/后端群体形成稳定留存（届时可考虑把 JetBrains 端策略平移或替换过去）。
+
+### 5.5 待实测项
+
+- OpenIDEA 本体（而非内嵌 agent）是否原生支持添加外部 stdio MCP server；若不支持，确认内嵌 agent 的 MCP 配置文件路径与登记方式。
 
 ## 附录：关键代码与配置位置
 
