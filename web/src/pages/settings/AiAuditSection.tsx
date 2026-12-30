@@ -219,7 +219,7 @@ export default function AiAuditSection({ config, showMessage }: Props) {
           value={rules}
           onChange={(e) => setRules(e.target.value)}
           className={`form-input ${css.auditRules}`}
-          rows={4}
+          rows={6}
           placeholder={t('settings.audit.rulesPlaceholder', {
             defaultValue: '身份证\n客户手机号\n-----BEGIN',
           })}

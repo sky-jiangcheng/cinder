@@ -18,8 +18,8 @@ import WikiReviewSection from './WikiReviewSection'
 
 const SECRET_MASK = '********'
 
-// 预留钩子类：`ai-url-row` —— 目前全站没有对应样式定义（P35 复核确认），
-// 保留在 markup 里作为将来挂样式的锚点，删留都不影响行为。
+// `.input-row` is the shared flex row: input stretches, the action button
+// keeps its intrinsic width. Defined in the design-system shared stylesheet.
 
 interface Props {
   /** Flat key/value config record (data.config from GetConfig). */
@@ -339,7 +339,7 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
 
       <div className="form-group">
         <label htmlFor="ai-base-url">{t('settings.ai.baseUrl')}</label>
-        <div className="ai-url-row">
+        <div className="input-row">
           <input
             id="ai-base-url"
             type="text"
@@ -453,10 +453,10 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
       </div>
 
       <div className="empty-actions">
-        <button className="btn btn-primary" onClick={testModel} disabled={testing || !model.trim()}>
+        <button className="btn btn-secondary" onClick={testModel} disabled={testing || !model.trim()}>
           {testing ? t('settings.ai.testing') : t('settings.ai.testModel')}
         </button>
-        <button className="btn btn-secondary" onClick={save} disabled={saving || testing}>
+        <button className="btn btn-primary" onClick={save} disabled={saving || testing}>
           {savedFlash
             ? t('settings.configSaved')
             : saving
@@ -484,7 +484,7 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
 
       <div className="form-group">
         <label htmlFor="embedding-base-url">{t('settings.semantic.baseUrl')}</label>
-        <div className="ai-url-row">
+        <div className="input-row">
           <input
             id="embedding-base-url"
             type="text"
@@ -643,7 +643,7 @@ export default function AiTab({ config, showMessage, onSaved }: Props) {
 
       <div className="empty-actions">
         <button
-          className="btn btn-primary"
+          className="btn btn-secondary"
           onClick={testEmbModel}
           disabled={embTesting || !embeddingModel.trim() || !embeddingBaseURL.trim()}
         >

@@ -142,7 +142,7 @@ export default function SkillCleanupPanel({ showMessage, onChanged }: Props) {
               {t('settings.skillsCleanupPreview')}
             </button>
             <button
-              type="button" className={`btn btn-secondary btn-sm ${s.danger}`}
+              type="button" className="btn btn-danger btn-sm"
               disabled={busy || preview.length === 0} onClick={click}
             >
               {armed ? t('settings.skillsCleanupArm') : t('settings.skillsCleanupRun')}

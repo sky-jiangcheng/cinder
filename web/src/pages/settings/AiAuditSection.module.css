@@ -65,6 +65,7 @@
   font-family: var(--font-mono);
   font-size: 12px;
   resize: vertical;
+  min-height: 120px;
 }
 
 /* The counters read as one strip rather than as five separate numbers —

@@ -23,6 +23,21 @@ function splitArgs(line: string): string[] {
   return out
 }
 
+// Descriptions come from third-party SKILL.md frontmatter, which may carry
+// markdown the list view cannot render. Strip the common inline constructs
+// ([text](url) -> text, `code`, **bold**) so symbols like `**`, backticks and
+// empty pipes do not show through as raw punctuation.
+function cleanMarkdown(src: string): string {
+  return src
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/^\s*\|+\s*$/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
 // Destructive actions arm with a two-click confirm instead of window.confirm:
 // the desktop WebView never shows JS dialogs (Wails does not implement
 // WKWebView's dialog delegate), so window.confirm always returns false and the
@@ -50,6 +65,8 @@ export default function SkillsTab({ showMessage }: Props) {
   const [localCandidates, setLocalCandidates] = useState<LocalSkillCandidate[]>([])
   const [discovering, setDiscovering] = useState(false)
   const [discovered, setDiscovered] = useState(false)
+  const [localQuery, setLocalQuery] = useState('')
+  const [hideInstalled, setHideInstalled] = useState(false)
   const armTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const desktop = isDesktopRuntime()
 
@@ -189,6 +206,17 @@ export default function SkillsTab({ showMessage }: Props) {
   })
   const allVisibleSelected = visible.length > 0 && visible.every((r) => selected.includes(r.name))
 
+  const localVisible = localCandidates
+    .filter((c) => !hideInstalled || !c.installed)
+    .filter((c) => {
+      if (!localQuery.trim()) return true
+      const q = localQuery.trim().toLowerCase()
+      return (c.name + ' ' + (c.description ?? '')).toLowerCase().includes(q)
+    })
+    .slice()
+    .sort((a, b) => Number(a.installed) - Number(b.installed))
+  const localInstalledCount = localCandidates.filter((c) => c.installed).length
+
   const runBulk = (action: 'enable' | 'disable' | 'revoke_scripts' | 'cleanup') => {
     setBusy(true)
     skillBulkAction(action, selected)
@@ -255,10 +283,10 @@ export default function SkillsTab({ showMessage }: Props) {
         </div>
         <div className={s.toolbarRight}>
           <input
-            type="text" value={query} onChange={(e) => setQuery(e.target.value)}
+            type="text" className="search-input" value={query} onChange={(e) => setQuery(e.target.value)}
             placeholder={t('settings.skillsSearch')} aria-label={t('settings.skillsSearch')}
           />
-          <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)}
+          <select className="form-select" value={filter} onChange={(e) => setFilter(e.target.value as Filter)}
             aria-label={t('settings.skillsFilter')}>
             <option value="all">{t('settings.skillsFilterAll')}</option>
             <option value="enabled">{t('settings.skillsFilterEnabled')}</option>
@@ -268,7 +296,7 @@ export default function SkillsTab({ showMessage }: Props) {
         </div>
       </div>
 
-      {error && <p className="form-hint" role="alert">{error}</p>}
+      {error && <p className={s.errorText} role="alert">{error}</p>}
       {skills.length === 0 ? (
         <p className="form-hint">{t('settings.skillsEmpty')}</p>
       ) : (
@@ -289,7 +317,7 @@ export default function SkillsTab({ showMessage }: Props) {
                 {t('settings.skillsBulkRevokeScripts')}
               </button>
               <button
-                type="button" className={`btn btn-secondary btn-sm ${s.danger}`} disabled={busy}
+                type="button" className="btn btn-danger btn-sm" disabled={busy}
                 onClick={() => handleBulk('cleanup')}
               >
                 {armed === 'bulk-cleanup'
@@ -337,7 +365,7 @@ export default function SkillsTab({ showMessage }: Props) {
                         {rec.allow_scripts ? t('settings.skillsScriptAllow') : t('settings.skillsScriptForbid')}
                       </span>
                     </div>
-                    {rec.description && <div className={s.desc}>{rec.description}</div>}
+                    {rec.description && <div className={s.desc}>{cleanMarkdown(rec.description)}</div>}
                     <div className={s.meta}>SHA256 {rec.sha256.slice(0, 12)} · {lastUsed(rec)}</div>
                     <div className={s.rowActions}>
                       <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleToggle(rec)}>
@@ -354,7 +382,7 @@ export default function SkillsTab({ showMessage }: Props) {
                         {expanded === rec.name ? t('settings.skillsFilesHide') : t('settings.skillsFiles')}
                       </button>
                       <button
-                        type="button" className={`btn btn-secondary btn-sm ${s.danger}`}
+                        type="button" className="btn btn-danger btn-sm"
                         onClick={() => handleUninstall(rec.name)}
                       >
                         {armed === `uninstall:${rec.name}`
@@ -459,34 +487,55 @@ export default function SkillsTab({ showMessage }: Props) {
           localCandidates.length === 0 ? (
             <p className="form-hint">{t('settings.skillsLocalEmpty')}</p>
           ) : (
-            <ul className={s.list}>
-              {localCandidates.map((c) => (
-                <li key={c.name} className={s.item}>
-                  <div className={s.rowMain}>
-                    <div className={s.rowBody}>
-                      <div className={s.rowBadges}>
-                        <strong>{c.name}</strong>
-                        {c.version && <span className={s.meta}>{c.version}</span>}
-                        <span className={s.meta}>{c.source}</span>
-                        {c.installed && (
-                          <span className={`${s.badge} ${s.badgeOn}`}>{t('settings.skillsLocalInstalled')}</span>
-                        )}
-                      </div>
-                      {c.description && <div className={s.desc}>{c.description}</div>}
-                      <div className={s.rowActions}>
-                        <button
-                          type="button" className="btn btn-primary btn-sm"
-                          disabled={c.installed || busy}
-                          onClick={() => handleInstallLocal(c)}
-                        >
-                          {busy ? t('settings.skillsImporting') : t('settings.skillsLocalInstall')}
-                        </button>
+            <>
+              <div className={s.localBar}>
+                <input
+                  type="text" className="search-input"
+                  value={localQuery} onChange={(e) => setLocalQuery(e.target.value)}
+                  placeholder={t('settings.skillsLocalSearch')}
+                  aria-label={t('settings.skillsLocalSearch')}
+                />
+                <label className={s.check}>
+                  <input
+                    type="checkbox" checked={hideInstalled}
+                    onChange={(e) => setHideInstalled(e.target.checked)}
+                  />
+                  {t('settings.skillsLocalHideInstalled')}
+                </label>
+                <span className={s.localCount}>
+                  {t('settings.skillsLocalCount', { total: localCandidates.length, installed: localInstalledCount })}
+                </span>
+              </div>
+              <p className="form-hint">{t('settings.skillsLocalNotice')}</p>
+              <ul className={s.list}>
+                {localVisible.map((c) => (
+                  <li key={c.name} className={s.item}>
+                    <div className={s.rowMain}>
+                      <div className={s.rowBody}>
+                        <div className={s.rowBadges}>
+                          <strong>{c.name}</strong>
+                          {c.version && <span className={s.meta}>v{c.version}</span>}
+                          <span className={s.sourceTag}>{c.source}</span>
+                          {c.installed && (
+                            <span className={`${s.badge} ${s.badgeOn}`}>{t('settings.skillsLocalInstalled')}</span>
+                          )}
+                        </div>
+                        {c.description && <div className={s.desc}>{cleanMarkdown(c.description)}</div>}
+                        <div className={s.rowActions}>
+                          <button
+                            type="button" className="btn btn-primary btn-sm"
+                            disabled={c.installed || busy}
+                            onClick={() => handleInstallLocal(c)}
+                          >
+                            {busy ? t('settings.skillsImporting') : t('settings.skillsLocalInstall')}
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                </li>
-              ))}
-            </ul>
+                  </li>
+                ))}
+              </ul>
+            </>
           )
         )}
       </details>

@@ -106,6 +106,28 @@
   color: var(--text-tertiary);
 }
 
+/* File picker: the native <input type=file> keeps its OS button and English
+   "no file selected" text, which clashes with the dark theme. Hide the input
+   and drive it from a themed button plus a filename line. */
+.fileRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.hiddenFile {
+  display: none;
+}
+
+.fileName {
+  font-size: 12px;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
 /* The AI client wiring block. It is a form with a picker, a set of clients
    and two switches, so it needs its own grid rather than the action row the
    one-button groups use. */
@@ -136,16 +158,27 @@
 
 .agentClients legend {
   font-size: 13px;
-  color: var(--text-tertiary);
+  font-weight: 500;
+  color: var(--text-secondary);
   padding: 0;
   margin-bottom: 6px;
 }
 
 .agentCheck {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 6px;
   font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.agentCheck input {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.agentCheck span {
+  line-height: 1.4;
 }
 
 .agentResult {

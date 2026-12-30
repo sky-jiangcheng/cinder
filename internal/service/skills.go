@@ -58,10 +58,14 @@ type skillAssetEntry struct {
 }
 
 // skillAssetExts is the S1 import allowlist. Executables and native binaries
-// are rejected at the boundary even though S1 never executes anything.
+// are rejected at the boundary even though S1 never executes anything. Image
+// formats are non-executable assets (icons, diagrams) that real third-party
+// packages ship under assets/; they are kept alongside the docs and scripts.
 var skillAssetExts = map[string]bool{
 	".md": true, ".py": true, ".json": true, ".yaml": true,
 	".csv": true, ".html": true, ".txt": true,
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true,
+	".svg": true, ".webp": true, ".ico": true, ".avif": true,
 }
 
 // skillsRoot returns the on-disk root for imported skill packages. Tests

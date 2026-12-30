@@ -7,6 +7,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -133,6 +134,28 @@ func TestImportSkillZipRejectsUnsafeEntries(t *testing.T) {
 				t.Fatalf("ImportSkillZip error = %v, want substring %q", err, c.want)
 			}
 		})
+	}
+}
+
+func TestImportSkillZipAcceptsImageAssets(t *testing.T) {
+	svc, _ := setupService(t)
+	svc.skillsDir = t.TempDir()
+
+	files := map[string]string{
+		"demo-skill/SKILL.md":     sampleSkillMD,
+		"demo-skill/assets/icon.png": "PNG-BYTES",
+		"demo-skill/assets/banner.svg": "<svg/>",
+	}
+	rec, err := svc.ImportSkillZip(makeSkillZip(t, files))
+	if err != nil {
+		t.Fatalf("image assets must be accepted: %v", err)
+	}
+	list, err := svc.SkillFiles(rec.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(list, "assets/icon.png") || !slices.Contains(list, "assets/banner.svg") {
+		t.Fatalf("image assets missing from file list: %v", list)
 	}
 }
 

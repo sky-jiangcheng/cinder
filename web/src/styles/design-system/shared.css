@@ -69,8 +69,18 @@
 }
 
 
-.btn:disabled {
-  opacity: 0.5;
+/* Disabled controls read as a muted grey surface, not a faded primary fill.
+   A half-opacity accent button still advertises an actionable accent color;
+   swap the fill for the quiet tertiary surface and mute the label instead.
+   :disabled outranks the variant classes, so the accent-fill is overridden. */
+.btn:disabled,
+.btn:disabled:hover,
+.btn:disabled:active {
+  background: var(--bg-tertiary);
+  color: var(--text-muted);
+  border-color: transparent;
+  filter: none;
+  opacity: 1;
   cursor: not-allowed;
 }
 
@@ -306,6 +316,12 @@
 [data-theme="dark"] .form-select,
 [data-theme="dark"] .sort-select {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a8a8a8' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+}
+
+/* Native checkboxes otherwise render the browser's default blue; pin the
+   selected state to the accent token so it matches the rest of the theme. */
+input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 
 .form-group {

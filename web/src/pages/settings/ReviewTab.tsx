@@ -153,7 +153,8 @@ export default function ReviewTab({ showMessage }: Props) {
               checked={!!cfg.rules[id]}
               onChange={e => patch({ rules: { ...cfg.rules, [id]: e.target.checked } })}
             />{' '}
-            <code>{id}</code>
+            <span>{t(`settings.review.ruleNames.${id}`, { defaultValue: id })}</span>{' '}
+            <code style={{ color: 'var(--text-muted)', fontSize: 'var(--text-small)' }}>{id}</code>
           </label>
         ))}
         <span className="form-hint">{t('settings.review.rulesHint')}</span>

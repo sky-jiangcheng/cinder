@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import {
@@ -94,6 +94,7 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
   const [importingPack, setImportingPack] = useState(false)
   const [packFile, setPackFile] = useState<File | null>(null)
   const [packTarget, setPackTarget] = useState('')
+  const packFileInput = useRef<HTMLInputElement>(null)
   const [backingUp, setBackingUp] = useState(false)
   const [checking, setChecking] = useState(false)
   const [health, setHealth] = useState<IntegrityReport | null>(null)
@@ -725,15 +726,29 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
               ))}
             </select>
           </label>
-          <label className={s.packLabel}>
+          <div className={s.packLabel}>
             <span>{t('settings.memoryPackPickFile')}</span>
-            <input
-              className="form-input"
-              type="file"
-              accept="application/json,.json"
-              onChange={(e) => setPackFile(e.target.files?.[0] ?? null)}
-            />
-          </label>
+            <div className={s.fileRow}>
+              <input
+                ref={packFileInput}
+                type="file"
+                accept="application/json,.json"
+                aria-label={t('settings.memoryPackPickFile')}
+                className={s.hiddenFile}
+                onChange={(e) => setPackFile(e.target.files?.[0] ?? null)}
+              />
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={() => packFileInput.current?.click()}
+              >
+                {t('settings.memoryPackChooseFile')}
+              </button>
+              <span className={s.fileName}>
+                {packFile ? packFile.name : t('settings.memoryPackNoFile')}
+              </span>
+            </div>
+          </div>
           <div className={s.actionRow}>
             <button
               className="btn btn-secondary"
