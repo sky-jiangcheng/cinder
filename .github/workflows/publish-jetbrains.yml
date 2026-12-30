@@ -1,11 +1,9 @@
 # 手动补发 JetBrains 插件到 Marketplace / Manual re-publish of the IDE plugin
 #
-# 为什么需要这个入口：插件的上传原本只挂在 release.yml 的 tag 上，而那个 job
-# 又受「相对上个 tag 是否有 ide/jetbrains 变更」的判断约束。2026-12-21 的实测
-# 结果是这条路径从 v2.50.1 之后就再没走通过（v2.51.0 … v2.56.5 全部 skipped），
-# 而市场公开版本停在 2.26.0，卡在审核里的恰好是修好之前的那一版。补发一个已
-# 存在的 tag 不需要重跑整条发布流水线（不打 GitHub Release、不重编桌面端），
-# 所以这里给它一个独立入口。
+# 为什么需要这个入口：补发一个已存在的 tag 不需要重跑整条发布流水线（不打
+# GitHub Release、不重编桌面端），所以这里给它一个独立入口，用于自动流水线
+# 未放行或需要重推某版本时手动兜底。自动流水线的 skip 问题（缺 !cancelled()
+# 导致的跳过级联）已在 release.yml 修复，见 docs/plugins/distribution-matrix.md。
 #
 # 发布前必过 verifyPlugin：与 release.yml 的 publish job 一致，本流程先跑
 # verifyPlugin（钉 build.gradle.kts 里声明的底线 2024.2，兼容性问题会让构建
@@ -79,6 +77,7 @@ jobs:
       - name: Build and publish
         working-directory: ide/jetbrains
         env:
+          TAG: ${{ inputs.tag }}
           JETBRAINS_MARKETPLACE_TOKEN: ${{ secrets.JETBRAINS_MARKETPLACE_TOKEN }}
           CERTIFICATE_CHAIN: ${{ secrets.JETBRAINS_CERTIFICATE_CHAIN }}
           PRIVATE_KEY: ${{ secrets.JETBRAINS_PRIVATE_KEY }}
@@ -86,6 +85,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
           set -euo pipefail
+          VER="${TAG#v}"
           if [ "${DRY_RUN}" = "true" ]; then
             echo "::notice::dry_run —— 只构建，不上传。"
             gradle buildPlugin --console=plain
@@ -102,5 +102,24 @@ jobs:
           fi
           # publishPlugin 失败即红：版本重复、token 失效、网络问题都应当被看见，
           # 而不是像上一条被跳过的流水线那样安静地什么都不做。
+          UPLOAD_START="$(date +%s)"
           gradle publishPlugin --console=plain
-          echo "已上传 ide/jetbrains/build.gradle.kts 的版本；JetBrains 审核通过后才会出现在公开更新列表。"
+          echo "已上传 ${VER}；JetBrains 审核通过后才会出现在公开更新列表。"
+
+          # 落地校验（对齐 release.yml 的后置三态判断）：publishPlugin 成功只代表
+          # 上传被接受，不等于已上架。三种结果：
+          #   - 公开更新列表里能查到该版本       -> listed，可安装
+          #   - 插件记录有待审核更新且 cdate 本次上传刷新 -> 已上传，等待审核，暂不可安装
+          #   - 其余                                -> 上传可能没落地，需要人工核实
+          # 仅告警不失败：审核节奏不在仓库掌控内，Release 本身已经发出。
+          PLUGIN_ID=35396
+          UPDATES="$(curl -sS --max-time 30 "https://plugins.jetbrains.com/api/plugins/${PLUGIN_ID}/updates?size=50" || echo '[]')"
+          INFO="$(curl -sS --max-time 30 "https://plugins.jetbrains.com/api/plugins/${PLUGIN_ID}" || echo '{}')"
+          if printf '%s' "$UPDATES" | jq -e --arg v "$VER" '.[] | select(.version == $v)' >/dev/null 2>&1; then
+            echo "JetBrains Marketplace: ${VER} is listed and installable."
+          elif jq -e '.hasUnapprovedUpdate == true' >/dev/null 2>&1 <<<"$INFO" \
+               && [ "$(jq -r '.cdate // 0' <<<"$INFO")" -ge "$(( (UPLOAD_START - 300) * 1000 ))" ]; then
+            echo "::notice::JetBrains Marketplace: ${VER} was uploaded but is PENDING APPROVAL — it is not installable from the marketplace yet. The zip on the GitHub Release is the installable artifact until JetBrains reviews it."
+          else
+            echo "::warning::JetBrains Marketplace: ${VER} does not appear after publishPlugin — the upload may not have landed. The zip on the GitHub Release is still the installable artifact."
+          fi

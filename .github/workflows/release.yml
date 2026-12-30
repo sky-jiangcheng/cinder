@@ -1033,7 +1033,7 @@ jobs:
     name: Publish to VS Code Marketplace
     needs: [create-release, detect-ide-changes]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' && needs.detect-ide-changes.outputs.vscode_changed == 'true'
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' && needs.detect-ide-changes.outputs.vscode_changed == 'true' }}
 
     steps:
       - name: Checkout
@@ -1094,7 +1094,11 @@ jobs:
     name: Publish to JetBrains Marketplace
     needs: [create-release]
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success'
+    # `!cancelled()` is load-bearing here, same as fill-sha256: without it, a
+    # skipped upstream IDE job (e.g. the VS Code extension skipped by the
+    # change-detection gate) cascades the skip onto this job even though
+    # create-release succeeded — 0 steps, instant skipped, green-looking.
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.create-release.result == 'success' }}
 
     steps:
       - name: Checkout
