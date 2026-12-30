@@ -13,6 +13,7 @@ vi.mock('react-i18next', async (importOriginal) => {
 })
 
 import AppearanceTab from './AppearanceTab'
+import { setContextRailVisible } from '../../hooks/contextRailLayout'
 
 const renderTab = () => {
   const onThemeChange = vi.fn()
@@ -25,20 +26,22 @@ const renderTab = () => {
 
 beforeEach(() => {
   localStorage.clear()
+  setContextRailVisible(true)
   for (const attr of ['data-theme', 'data-palette', 'data-density']) {
     document.documentElement.removeAttribute(attr)
   }
 })
 
 describe('AppearanceTab', () => {
-  it('offers palette, mode, density and language as four separate groups', () => {
+  it('offers palette, mode, density, rail and language as five separate groups', () => {
     renderTab()
     expect(screen.getByText('settings.paletteTitle')).toBeTruthy()
     expect(screen.getByText('settings.modeTitle')).toBeTruthy()
     expect(screen.getByText('settings.densityTitle')).toBeTruthy()
+    expect(screen.getByText('settings.railTitle')).toBeTruthy()
     expect(screen.getByText('settings.languageTitle')).toBeTruthy()
-    // 2 palettes + 3 modes + 2 densities + 2 languages
-    expect(screen.getAllByRole('button')).toHaveLength(9)
+    // 2 palettes + 3 modes + 2 densities + 2 rail + 2 languages
+    expect(screen.getAllByRole('button')).toHaveLength(11)
   })
 
   it('switches the interface language from settings', () => {
@@ -64,6 +67,23 @@ describe('AppearanceTab', () => {
     fireEvent.click(screen.getByText('settings.densities.compact'))
     expect(document.documentElement.getAttribute('data-density')).toBe('compact')
     expect(localStorage.getItem('repotory-density')).toBe('compact')
+  })
+
+  it('stores the context rail visibility preference', () => {
+    renderTab()
+    fireEvent.click(screen.getByText('settings.railHide'))
+    expect(localStorage.getItem('repotory-context-rail-visible')).toBe('0')
+    fireEvent.click(screen.getByText('settings.railShow'))
+    expect(localStorage.getItem('repotory-context-rail-visible')).toBe('1')
+  })
+
+  it('marks the stored rail visibility as the active option', () => {
+    setContextRailVisible(false)
+    renderTab()
+    const pressed = (label: string) =>
+      screen.getByRole('button', { name: new RegExp(label) }).getAttribute('aria-pressed')
+    expect(pressed('settings.railHide')).toBe('true')
+    expect(pressed('settings.railShow')).toBe('false')
   })
 
   it('applies the chosen mode and reports it upward', () => {

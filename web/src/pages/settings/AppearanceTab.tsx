@@ -1,5 +1,6 @@
 import { useState, type CSSProperties } from 'react'
 import { useTranslation } from 'react-i18next'
+import Icon, { type IconName } from '../../components/Icon'
 import { getCurrentLanguage, setLanguage } from '../../i18n'
 import {
   applyDensity,
@@ -14,6 +15,7 @@ import {
   type Palette,
   type ThemeMode,
 } from '../../utils/theme'
+import { setContextRailVisible, useContextRailVisible } from '../../hooks/contextRailLayout'
 import s from './AppearanceTab.module.css'
 
 interface Props {
@@ -43,6 +45,11 @@ const LANGUAGE_OPTIONS: { value: string; labelKey: string; glyph: string; descKe
   { value: 'en', labelKey: 'settings.languageEn', glyph: 'EN', descKey: 'settings.languageDesc' },
 ]
 
+const RAIL_OPTIONS: { value: boolean; labelKey: string; descKey: string; icon: IconName }[] = [
+  { value: true, labelKey: 'settings.railShow', descKey: 'settings.railShowDesc', icon: 'panel-right' },
+  { value: false, labelKey: 'settings.railHide', descKey: 'settings.railHideDesc', icon: 'close' },
+]
+
 /**
  * A miniature of the app drawn in one palette × mode combination.
  *
@@ -66,6 +73,7 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
   const { t } = useTranslation()
   const [palette, setPalette] = useState<Palette>(getStoredPalette)
   const [density, setDensity] = useState<Density>(getStoredDensity)
+  const railVisible = useContextRailVisible()
   const [language, setLanguageState] = useState(getCurrentLanguage)
 
   const handleModeChange = (mode: ThemeMode) => {
@@ -86,6 +94,11 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
     setDensity(next)
     storeDensity(next)
     applyDensity(next)
+    showMessage(t('settings.themeApplied'))
+  }
+
+  const handleRailChange = (visible: boolean) => {
+    setContextRailVisible(visible)
     showMessage(t('settings.themeApplied'))
   }
 
@@ -170,6 +183,27 @@ export default function AppearanceTab({ themeMode, onThemeChange, showMessage }:
               <span />
               <span />
               <span />
+            </div>
+            <div className={s.info}>
+              <span className={s.label}>{t(opt.labelKey)}</span>
+              <span className={s.desc}>{t(opt.descKey)}</span>
+            </div>
+          </button>
+        ))}
+      </div>
+
+      <h3 className={s.groupTitle}>{t('settings.railTitle')}</h3>
+      <p className={s.groupDesc}>{t('settings.railDesc')}</p>
+      <div className={s.options} role="group" aria-label={t('settings.railTitle')}>
+        {RAIL_OPTIONS.map((opt) => (
+          <button
+            key={String(opt.value)}
+            className={railVisible === opt.value ? `${s.option} ${s.optionActive}` : s.option}
+            aria-pressed={railVisible === opt.value}
+            onClick={() => handleRailChange(opt.value)}
+          >
+            <div className={s.iconSlot}>
+              <Icon name={opt.icon} size={18} />
             </div>
             <div className={s.info}>
               <span className={s.label}>{t(opt.labelKey)}</span>

@@ -29,13 +29,15 @@ interface Props {
   onOpenPalette: () => void
   /** True when the inspector is folded to its handle. */
   inspectorCollapsed: boolean
+  /** False when the inspector rail is hidden by the settings preference. */
+  inspectorVisible: boolean
   onToggleInspector: () => void
   /** macOS hides the native title bar; the traffic lights sit over the bar's
       left corner, so the tool row must start after them. */
   windowControls?: boolean
 }
 
-export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInspector, windowControls = false }: Props) {
+export default function TopBar({ onOpenPalette, inspectorCollapsed, inspectorVisible, onToggleInspector, windowControls = false }: Props) {
   const { t } = useTranslation()
   const { pathname } = useLocation()
   const navigate = useNavigate()
@@ -107,7 +109,7 @@ export default function TopBar({ onOpenPalette, inspectorCollapsed, onToggleInsp
         <kbd className={s.kbd}>⌘K</kbd>
       </button>
 
-      {inspectorCollapsed ? (
+      {!inspectorVisible || inspectorCollapsed ? (
         <span className={s.iconSlot} aria-hidden="true" />
       ) : (
         <button

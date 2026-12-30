@@ -5,6 +5,7 @@ import CommandPalette from './components/CommandPalette'
 import ToastHost, { type ToastItem } from './components/Toast'
 import { listenImportCompleted } from './api/transport'
 import { applyDensity, applyPalette, applyTheme, getStoredDensity, getStoredPalette, getStoredTheme, listenSystemTheme } from './utils/theme'
+import { useContextRailVisible } from './hooks/contextRailLayout'
 import ErrorBoundary from './components/ErrorBoundary'
 import { getConnectionKind, subscribeConnection, startHealthPoll, isDesktopRuntime } from './api/transport'
 import { startUpdateCheck } from './api/updateStatus'
@@ -108,6 +109,7 @@ function App() {
   const [toasts, setToasts] = useState<ToastItem[]>([])
   const [connKind, setConnKind] = useState(getConnectionKind())
   const [contextCollapsed, setContextCollapsed] = useState(readContextRailCollapsed)
+  const contextRailVisible = useContextRailVisible()
 
   // Global unsaved-changes guard. A surface holding a draft reports it with a
   // `cinder:dirty` event so closing the tab warns instead of dropping the work.
@@ -237,12 +239,14 @@ function App() {
           <div
             className={`${s.shell} ${MAC_DESKTOP ? s.shellWithControls : ''}`}
             data-inspector-collapsed={contextCollapsed || undefined}
+            data-inspector-hidden={contextRailVisible ? undefined : ''}
           >
             <SideRail />
             <div className={s.mainColumn}>
               <TopBar
                 onOpenPalette={() => setPaletteOpen(true)}
                 inspectorCollapsed={contextCollapsed}
+                inspectorVisible={contextRailVisible}
                 onToggleInspector={() => toggleContextRail(!contextCollapsed)}
                 windowControls={MAC_DESKTOP}
               />
@@ -250,7 +254,9 @@ function App() {
                 <RoutedApp />
               </main>
             </div>
-            <ContextRail collapsed={contextCollapsed} onToggle={toggleContextRail} />
+            {contextRailVisible && (
+              <ContextRail collapsed={contextCollapsed} onToggle={toggleContextRail} />
+            )}
           </div>
           <StatusBar />
           <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />

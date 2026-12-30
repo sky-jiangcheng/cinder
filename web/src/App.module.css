@@ -47,6 +47,12 @@
   --inspector-now: var(--inspector-collapsed-width);
 }
 
+/* The rail is hidden by the settings preference: no column and no handle, so
+   the inspector width collapses to zero and the centre column takes the full row. */
+.shell[data-inspector-hidden] {
+  --inspector-now: 0;
+}
+
 /* The top bar's rule is ONE line — the bar of the T — spanning the left rail
    and centre column only. It stops at the inspector's left edge (right:
    --inspector-now), so it never slices through the right rail's collapse
@@ -112,6 +118,9 @@
 @media (max-width: 1024px) {
   .shell {
     --inspector-now: var(--inspector-collapsed-width);
+  }
+  .shell[data-inspector-hidden] {
+    --inspector-now: 0;
   }
 }
 

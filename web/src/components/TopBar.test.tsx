@@ -15,7 +15,7 @@ import i18n from '../i18n'
 import TopBar from './TopBar'
 import { setRailCollapsed } from '../hooks/railLayout'
 
-const renderBar = (pathname: string, inspectorCollapsed = true, windowControls = false) => {
+const renderBar = (pathname: string, inspectorCollapsed = true, inspectorVisible = true, windowControls = false) => {
   const onOpenPalette = vi.fn()
   const onToggleInspector = vi.fn()
   render(
@@ -23,6 +23,7 @@ const renderBar = (pathname: string, inspectorCollapsed = true, windowControls =
       <TopBar
         onOpenPalette={onOpenPalette}
         inspectorCollapsed={inspectorCollapsed}
+        inspectorVisible={inspectorVisible}
         onToggleInspector={onToggleInspector}
         windowControls={windowControls}
       />
@@ -78,6 +79,14 @@ describe('TopBar', () => {
     expect(onToggleInspector).toHaveBeenCalledTimes(1)
   })
 
+  it('draws no rail switch when the rail is hidden by preference', () => {
+    // The settings preference hides the whole column; the bar must not keep a
+    // second toggle that would point at a rail that does not exist.
+    renderBar('/', false, false)
+    expect(screen.queryByRole('button', { name: '展开上下文栏' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '收起上下文栏' })).toBeNull()
+  })
+
   it('carries the panel switch and back/forward tools on one row', () => {
     renderBar('/')
     // The left rail's fold switch moved here from the rail's own footer.
@@ -92,6 +101,7 @@ describe('TopBar', () => {
         <TopBar
           onOpenPalette={() => {}}
           inspectorCollapsed
+          inspectorVisible
           onToggleInspector={() => {}}
           windowControls
         />
