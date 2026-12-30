@@ -147,4 +147,16 @@ describe('UpdatesTab', () => {
     fireEvent.click(screen.getByRole('button', { name: 'settings.save' }))
     await waitFor(() => expect(updateConfig).toHaveBeenCalledWith('update_proxy', 'http://127.0.0.1:7890'))
   })
+
+  it('dispatches the onboarding-open event when reopening the guide', () => {
+    const onOpen = vi.fn()
+    window.addEventListener('cinder:onboarding-open', onOpen)
+    try {
+      renderTab()
+      fireEvent.click(screen.getByRole('button', { name: 'settings.updates.guideButton' }))
+      expect(onOpen).toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('cinder:onboarding-open', onOpen)
+    }
+  })
 })

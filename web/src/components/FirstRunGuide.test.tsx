@@ -32,8 +32,16 @@ beforeEach(() => {
 })
 
 describe('first-run guide', () => {
+  it('does not open on launch; only after the manual reopen event', () => {
+    renderGuide()
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => openFirstRunGuide())
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
   it('walks all three steps, stores the scenario and orders the first action', async () => {
     renderGuide()
+    act(() => openFirstRunGuide())
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'onboarding.next' }) as HTMLButtonElement).disabled).toBe(true)
 
@@ -56,6 +64,7 @@ describe('first-run guide', () => {
 
   it('stays gone after skip, even on a fresh mount', () => {
     const view = renderGuide()
+    act(() => openFirstRunGuide())
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.skip' }))
     expect(screen.queryByRole('dialog')).toBeNull()
     view.unmount()
@@ -75,6 +84,7 @@ describe('first-run guide', () => {
   it('offers configuration instead of a false "connected" state', async () => {
     mockGetConfig.mockResolvedValue({ config: {}, scan_roots: [] })
     renderGuide()
+    act(() => openFirstRunGuide())
     fireEvent.click(screen.getByRole('button', { name: /onboarding.scenario.explore/ }))
     fireEvent.click(screen.getByRole('button', { name: 'onboarding.next' }))
     expect(await screen.findByText('onboarding.aiMissing')).toBeTruthy()

@@ -27,19 +27,25 @@ function store(key: string, value: string) {
   }
 }
 
-/** Reopen the guide from anywhere (currently Settings → Operations). */
+/** Reopen the guide from anywhere (Settings → Updates → 新手引导). */
 export function openFirstRunGuide() {
   window.dispatchEvent(new CustomEvent(ONBOARD_OPEN_EVENT))
 }
 
 /**
- * Three-step first-run guide. It never blocks the workbench: every step can be
+ * Three-step guide. It never blocks the workbench: every step can be
  * skipped, and the choices only reorder the suggested first action — no new
  * backend state is involved.
+ *
+ * The guide does NOT open on launch anymore. An automatic modal on startup
+ * overlays the workbench before the user has done anything, which reads as a
+ * flicker; the entry point lives in Settings → Updates, where users looking
+ * for help tend to land. The guide is opened on demand through
+ * `openFirstRunGuide()`.
  */
 export default function FirstRunGuide() {
   const { t } = useTranslation()
-  const [open, setOpen] = useState(() => readStored(ONBOARD_DONE_KEY) !== '1')
+  const [open, setOpen] = useState(false)
   const [step, setStep] = useState(0)
   const [scenario, setScenario] = useState<Scenario | null>(() => {
     const stored = readStored(ONBOARD_SCENARIO_KEY)

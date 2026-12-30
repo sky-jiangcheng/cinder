@@ -18,6 +18,7 @@ import {
   type UpdateState,
 } from '../../api/client'
 import { copyText } from '../../utils/clipboard'
+import { openFirstRunGuide } from '../../components/FirstRunGuide'
 import s from './UpdatesTab.module.css'
 
 interface Props {
@@ -367,6 +368,19 @@ export default function UpdatesTab({ initialConfig, showMessage }: Props) {
             <span className={s.pathLabel}>{t('settings.updates.downloadDirLabel')}</span>
             <span className={s.pathValue}>{installInfo?.download_dir || t('settings.updates.pathUnknown')}</span>
           </div>
+        </div>
+      </section>
+
+      {/* The guide no longer pops up on launch. This is the manual way back:
+          users who skipped it, or who want the walkthrough again, reopen it
+          here instead of a modal interrupting the workbench. */}
+      <section className="settings-group">
+        <h3 className="settings-group-title">{t('settings.updates.guideTitle')}</h3>
+        <p className="section-desc">{t('settings.updates.guideDesc')}</p>
+        <div className={s.actionRow}>
+          <button className="btn btn-secondary" onClick={openFirstRunGuide}>
+            {t('settings.updates.guideButton')}
+          </button>
         </div>
       </section>
     </div>

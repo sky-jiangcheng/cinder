@@ -475,9 +475,6 @@
     "previewFailed": "预览失败: {{msg}}",
     "actionsDesc": "手动触发全量重新扫描，刷新所有仓库的统计数据。",
     "rescanAll": "立即重新扫描所有项目",
-    "guideTitle": "新手引导",
-    "guideDesc": "三步了解 Cinder 的核心路径。随时可以重看，不会修改已有配置。",
-    "guideReplay": "重看首次引导",
     "healthTitle": "知识库体检",
     "healthDesc": "只读检查索引漂移、孤儿数据、扫描覆盖与缓存新鲜度。FTS 漂移会让搜索悄悄漏结果，这是唯一能发现它的地方。",
     "healthRun": "运行体检",
@@ -937,7 +934,10 @@
       "methodUnknown": "手动放入目录",
       "methodMissing": "未安装",
       "componentCheckFailed": "组件检查失败：{{msg}}",
-      "componentCopyFailed": "升级命令复制失败：{{msg}}"
+      "componentCopyFailed": "升级命令复制失败：{{msg}}",
+      "guideTitle": "新手引导",
+      "guideDesc": "想再看一遍分步介绍？随时从这里重新打开引导，不会在启动时自动弹出。",
+      "guideButton": "重新打开引导"
     },
     "audit": {
       "title": "AI 调用审计与内容审查",

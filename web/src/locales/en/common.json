@@ -476,9 +476,6 @@
     "previewFailed": "Preview failed: {{msg}}",
     "actionsDesc": "Manually trigger a full rescan to refresh all repository statistics.",
     "rescanAll": "Rescan all projects now",
-    "guideTitle": "Getting started",
-    "guideDesc": "A three-step tour of the core paths. Safe to replay; it never changes existing configuration.",
-    "guideReplay": "Replay first-run guide",
     "healthTitle": "Knowledge base health",
     "healthDesc": "Read-only checks for index drift, orphans, scan coverage and cache freshness. FTS drift is the one failure that silently hides notes from search.",
     "healthRun": "Run checks",
@@ -938,7 +935,10 @@
       "methodUnknown": "Copied into folder",
       "methodMissing": "Not installed",
       "componentCheckFailed": "Component check failed: {{msg}}",
-      "componentCopyFailed": "Could not copy upgrade command: {{msg}}"
+      "componentCopyFailed": "Could not copy upgrade command: {{msg}}",
+      "guideTitle": "Getting started guide",
+      "guideDesc": "Want to walk through the intro again? Reopen it here on demand — it no longer pops up on launch.",
+      "guideButton": "Reopen guide"
     },
     "audit": {
       "title": "AI call audit and content review",

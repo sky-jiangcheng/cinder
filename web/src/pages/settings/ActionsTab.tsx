@@ -26,7 +26,6 @@ import type {
 import { useApiData } from '../../hooks/useApiData'
 import { useScanPolling } from '../../hooks/useScanPolling'
 import CodeText from '../../components/CodeText'
-import { openFirstRunGuide } from '../../components/FirstRunGuide'
 import s from './ActionsTab.module.css'
 
 interface Props {
@@ -421,16 +420,6 @@ export default function ActionsTab({ initialConfig, showMessage }: Props) {
             ))}
           </ul>
         )}
-      </section>
-
-      <section className="settings-group">
-        <h3 className="settings-group-title">{t('settings.guideTitle')}</h3>
-        <p className="section-desc">{t('settings.guideDesc')}</p>
-        <div className={s.actionRow}>
-          <button className="btn btn-secondary" onClick={openFirstRunGuide}>
-            {t('settings.guideReplay')}
-          </button>
-        </div>
       </section>
 
       <section className="settings-group">
