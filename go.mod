@@ -12,11 +12,11 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/klauspost/compress v1.20.5
-	github.com/mark3labs/mcp-go v1.8.0
+	github.com/klauspost/compress v1.21.0
+	github.com/mark3labs/mcp-go v1.10.0
 	github.com/minio/minio-go/v7 v7.4.1
 	github.com/philippgille/chromem-go v0.7.0
-	github.com/wailsapp/wails/v2 v2.17.2
+	github.com/wailsapp/wails/v2 v2.17.7
 	golang.org/x/sys v0.51.0
 	modernc.org/sqlite v1.64.0
 )
@@ -66,6 +66,7 @@ require (
 	golang.org/x/crypto v0.60.0 // indirect
 	golang.org/x/net v0.64.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/time v0.15.0 // indirect
 	gopkg.in/ini.v1 v1.67.3 // indirect
 	modernc.org/libc v1.80.1 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
